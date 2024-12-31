@@ -1,0 +1,27 @@
+{
+	"folders": [
+		{
+			"path": ".."
+		},
+		{
+			"path": "../../aos_pr4"
+		},
+		{
+			"path": "../../sicc-pr3"
+		},
+		{
+			"path": "../../rust-projects/rust-cookbook"
+		},
+		{
+			"path": "../../rust-projects/rust-mapreduce"
+		}
+	],
+	"settings": {
+		"rust-analyzer.linkedProjects": [
+			"rust-mapreduce/rust_mapreduce/Cargo.toml",
+			"rust-cookbook/rust_cookbook/Cargo.toml"
+		],
+		"python.testing.pytestEnabled": true,
+		"python.formatting.provider": "black",
+	}
+}
