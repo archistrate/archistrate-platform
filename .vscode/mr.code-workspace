@@ -1,27 +1,48 @@
 {
 	"folders": [
 		{
+			"name": ".vscode",
+			"path": "../../dotfiles/.vscode"
+		},
+		{
+			"name": ".venv",
+			"path": "../../dotfiles/devenv/python/.venv"
+		},
+		{
+			"name": "dotfiles",
 			"path": ".."
 		},
 		{
+			"name": "rust-cookbook",
+			"path": "../../rust-cookbook"
+		},
+		{
+			"name": "rust-mapreduce",
+			"path": "../../rust-mapreduce"
+		},
+		{
+			"name": "aos_pr4",
 			"path": "../../aos_pr4"
 		},
 		{
+			"name": "sicc-pr3",
 			"path": "../../sicc-pr3"
 		},
-		{
-			"path": "../../rust-projects/rust-cookbook"
-		},
-		{
-			"path": "../../rust-projects/rust-mapreduce"
-		}
 	],
 	"settings": {
 		"rust-analyzer.linkedProjects": [
 			"rust-mapreduce/rust_mapreduce/Cargo.toml",
 			"rust-cookbook/rust_cookbook/Cargo.toml"
 		],
+		"python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+
 		"python.testing.pytestEnabled": true,
-		"python.formatting.provider": "black",
+		"macros": {  // Note: this requires macros extension by publisher:"geddski" 
+			"pythonExecSelectionAndCursorDown": [
+				"python.execSelectionInTerminal", 
+				"cursorDown" 
+			]
+    	},
 	}
 }
+ 
