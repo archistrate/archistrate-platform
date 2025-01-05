@@ -23,12 +23,27 @@ echo "Dev Environment Script Directory: $SCRIPT_DIR"
     sed -i 's|import xxx_pb2 as xxx__pb2|from . import xxx_pb2 as xxx__pb2|g' ./python/xxx_pb2_grpc.py
 END
 
-    cp -r ../../aos_prelab .
-    cp -r ../../aos_pr3 .
-    cp -r ../../aos_pr4 .
-    docker build -f Dockerfile -t rustmr-dev-env:latest .
+    cp -r ~/repos/aos_prelab .
+    cp -r ~/repos/aos_pr3 .
+    cp -r ~/repos/aos_pr4 .
+    cp ../python/requirements.txt .
+    # Docker Desktop Version (with buildx)
+    
+    # The following two commands both worked
+    #docker buildx build --no-cache --progress=plain --platform linux/arm64 -f Dockerfile.arm64 -t mr-dev-env:latest .
+    docker buildx build --progress=plain --platform linux/arm64 -f Dockerfile.test -t mr-dev-env-test:latest .
+
+    #docker buildx build --no-cache --progress=plain --platform linux/amd64,linux/arm64 -f Dockerfile -t mr-dev-env:latest .
+    #docker buildx build --no-cache --progress=plain --platform linux/amd64,linux/arm64 -f Dockerfile -t mr-dev-env:latest .
+    #docker buildx build --progress=plain --platform linux/amd64,linux/arm64 --build-arg TARGETPLATFORM=linux/arm64 -f Dockerfile -t mr-dev-env:latest .
+    #--build-arg TARGETPLATFORM=linux/arm64
+    # Colima version (without buildx)
+    #docker build --no-cache --progress=plain --platform linux/arm64 -f Dockerfile -t mr-dev-env:latest .
+    #docker build --progress=plain --platform linux/arm64 -f Dockerfile -t mr-dev-env:latest .
     rm -rf aos_prelab
     rm -rf aos_pr3
     rm -rf aos_pr4
-    
+    rm requirements.txt
 )
+
+#docker buildx build --build-arg TARGETPLATFORM=linux/arm64 -t your-image-name .

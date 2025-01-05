@@ -1,5 +1,6 @@
 # TODO: Switch user steve, TZ, #proc to env variables passed to the docker build command
 ARG DEBIAN_FRONTEND=noninteractive
+ARG TARGETPLATFORM=linux/arm64
 ARG NPROC=4
 ARG DOCKERUSER=steve
 ARG TZ=America/Chicago
@@ -13,6 +14,7 @@ ARG MY_REPOS_DIR="/home/${DOCKERUSER}/repos"
 FROM ubuntu:22.04 AS builder
 
 ARG DEBIAN_FRONTEND
+ARG TARGETPLATFORM
 ARG NPROC
 ARG DOCKERUSER
 ARG TZ
@@ -24,9 +26,11 @@ ARG MY_INSTALL_DIR
 ARG MY_REPOS_DIR
 
 # Install Python from Source (first install dependencies)
+RUN rm -rf /var/lib/apt/lists/* && apt-get clean
 RUN apt-get update && apt-get install -qq \
     curl \
     gcc \
+    # g++ \
     libbz2-dev \
     libev-dev \
     libffi-dev \
@@ -98,6 +102,7 @@ ENV PATH="/opt/python/${PYTHON_VERSION}/bin:${PATH}"
 WORKDIR "/"
 
 # Install basic dependencies
+RUN rm -rf /var/lib/apt/lists/* && apt-get clean
 RUN apt-get update && apt-get install -qq \
     tzdata \
     sudo \
@@ -110,8 +115,8 @@ RUN apt-get update && apt-get install -qq \
     libssl-dev \
     ca-certificates \
     # TODO: Determine if these need to be installed and remove if not needed
-    #libprotobuf-dev \
-    #protobuf-compiler \
+    libprotobuf-dev \
+    protobuf-compiler \
     zookeeper \
     libzookeeper-mt2 \
     zookeeperd \
@@ -174,19 +179,24 @@ RUN python -m venv "${HOME}/python/envs/py${PYTHON_VERSION_SHORT}" \
     && deactivate
 
 RUN mkdir -p ${MY_INSTALL_DIR}
+ENV PATH=${MY_INSTALL_DIR}/bin:${PATH}
 RUN mkdir -p ${MY_REPOS_DIR}
 RUN mkdir -p "${HOME}/downloads"
+
+# Install gRPC for C++
 RUN mkdir -p "${MY_REPOS_DIR}/grpc"
-
-ENV PATH=${MY_INSTALL_DIR}/bin:${PATH}
-
 WORKDIR "${HOME}/downloads"
 
 # TODO: Move the following into build stage if possible!
 # The following is required until we figure out how to tell cmake configuration of aos_pr4 to look for cmake in system library
-RUN wget -q -O cmake-linux.sh https://github.com/Kitware/CMake/releases/download/v3.30.3/cmake-3.30.3-linux-x86_64.sh
-RUN sh cmake-linux.sh -- --skip-license --prefix="${MY_INSTALL_DIR}"
-RUN rm cmake-linux.sh
+# Under Linux, the version of the system-wide cmake can often be too old.
+# You can install a more recent version into your local installation directory as follows:
+# See https://grpc.io/docs/languages/cpp/quickstart/
+#RUN wget -q -O cmake-linux.sh https://github.com/Kitware/CMake/releases/download/v3.30.6/cmake-3.30.6-linux-aarch64.sh
+#RUN wget -q -O cmake-linux.sh https://github.com/Kitware/CMake/releases/download/v3.23.3/cmake-3.23.3-linux-aarch64.sh
+#RUN sh cmake-linux.sh -- --skip-license --prefix="${MY_INSTALL_DIR}"
+#RUN rm cmake-linux.sh
+
 WORKDIR "${MY_REPOS_DIR}"
 # Build gRPC binaries
 RUN git clone \
@@ -229,7 +239,9 @@ COPY --chown=${DOCKERUSER}:root "aos_prelab" "/home/${DOCKERUSER}/repos/aos_prel
 COPY --chown=${DOCKERUSER}:root "aos_pr3" "/home/${DOCKERUSER}/repos/aos_pr3/"
 COPY --chown=${DOCKERUSER}:root "aos_pr4" "/home/${DOCKERUSER}/repos/aos_pr4/"
 
+# gRPC and warp ports
 EXPOSE 50051
+EXPOSE 3030
 
 #ENTRYPOINT ["/bin/bash"]
 ENTRYPOINT ["sh", "-c", "tail -f /dev/null"]

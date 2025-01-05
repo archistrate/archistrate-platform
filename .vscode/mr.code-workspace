@@ -34,8 +34,8 @@
 			"rust-mapreduce/rust_mapreduce/Cargo.toml",
 			"rust-cookbook/rust_cookbook/Cargo.toml"
 		],
+		"python.terminal.activateEnvInCurrentTerminal": true,
 		"python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
-
 		"python.testing.pytestEnabled": true,
 		"macros": {  // Note: this requires macros extension by publisher:"geddski" 
 			"pythonExecSelectionAndCursorDown": [

@@ -1,3 +1,4 @@
+### Rust ###
 # will have compiled files and executables
 debug/
 target/
@@ -19,6 +20,7 @@ Cargo.lock
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
+### Python
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
