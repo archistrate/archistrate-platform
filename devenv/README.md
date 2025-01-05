@@ -1,5 +1,18 @@
 
 
+# VSCode Extensions
+* Docker
+* rust-analyzer
+* ShellCheck (by Timon Wong)
+* macros (by geddski)
+* YAML (by Red Hat)
+* vscode-k8s-quick-attach (by mtsmfm)
+    You can do this through k9s
+* Python
+* Jupyter
+* C/C++
+* GitHub Copilot
+* GitHub Copilot Chat
 
    
 ### Why we need to use a relative import in the generated protoc files when using Python scripts rather than packages:

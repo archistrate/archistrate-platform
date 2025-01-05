@@ -115,8 +115,8 @@ RUN apt-get update && apt-get install -qq \
     libssl-dev \
     ca-certificates \
     # TODO: Determine if these need to be installed and remove if not needed
-    libprotobuf-dev \
-    protobuf-compiler \
+    #libprotobuf-dev \
+    #protobuf-compiler \
     zookeeper \
     libzookeeper-mt2 \
     zookeeperd \
