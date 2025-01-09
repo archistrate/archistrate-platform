@@ -31,7 +31,16 @@ END
     
     # The following two commands both worked
     #docker buildx build --no-cache --progress=plain --platform linux/arm64 -f Dockerfile.arm64 -t mr-dev-env:latest .
-    docker buildx build --progress=plain --platform linux/arm64 -f Dockerfile.test -t mr-dev-env-test:latest .
+    #docker buildx build --progress=plain --platform linux/arm64 -f Dockerfile.test -t mr-dev-env-test:latest .
+    docker buildx build \
+        --progress=plain \
+        --platform linux/arm64 \
+        --build-arg TARGETPLATFORM=linux/arm64 \
+        --build-arg NPROC=6 \
+        --build-arg DOCKERUSER=steve \
+        --build-arg TZ=America/Chicago \
+        -f Dockerfile.ubuntu22 \
+        -t mr-dev-env-test2:latest .
 
     #docker buildx build --no-cache --progress=plain --platform linux/amd64,linux/arm64 -f Dockerfile -t mr-dev-env:latest .
     #docker buildx build --no-cache --progress=plain --platform linux/amd64,linux/arm64 -f Dockerfile -t mr-dev-env:latest .
