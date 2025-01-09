@@ -114,9 +114,9 @@ RUN apt-get update && apt-get install -qq \
     checkinstall \
     libssl-dev \
     ca-certificates \
-    # TODO: Determine if these need to be installed and remove if not needed
-    #libprotobuf-dev \
-    #protobuf-compiler \
+    # System protobuf is not required for gRPC C++ from source given that we installed it from source during gRPC build
+    # libprotobuf-dev \
+    # protobuf-compiler \
     zookeeper \
     libzookeeper-mt2 \
     zookeeperd \
@@ -232,7 +232,6 @@ RUN make install
 #RUN update-ca-certificates
 
 WORKDIR /home/${DOCKERUSER}/repos
-RUN mkdir -p /home/${DOCKERUSER}/repos/aos_pr4
 
 #RUN git clone https://git-codecommit.us-east-2.amazonaws.com/v1/repos/aos_pr4
 COPY --chown=${DOCKERUSER}:root "aos_prelab" "/home/${DOCKERUSER}/repos/aos_prelab/"

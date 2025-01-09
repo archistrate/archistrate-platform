@@ -96,6 +96,12 @@ sudo rm -rf /var/log/docker
 
 
 
+
+
+
+
+
+
 # Docker without Docker Desktop
 brew install docker
 echo >> /Users/stevenenglehardt/.zprofile
