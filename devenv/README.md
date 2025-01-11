@@ -11,6 +11,7 @@
 * Python
 * Jupyter
 * C/C++
+* C/C++ Extension Pack
 * GitHub Copilot
 * GitHub Copilot Chat
 

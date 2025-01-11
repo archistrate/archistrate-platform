@@ -269,9 +269,9 @@ WORKDIR /home/${DOCKERUSER}/repos
 
 # TODO: replace this with a bind mount to local repos when running container
 #RUN git clone https://git-codecommit.us-east-2.amazonaws.com/v1/repos/aos_pr4
-COPY --chown=${DOCKERUSER}:root "aos_prelab" "/home/${DOCKERUSER}/repos/aos_prelab/"
-COPY --chown=${DOCKERUSER}:root "aos_pr3" "/home/${DOCKERUSER}/repos/aos_pr3/"
-COPY --chown=${DOCKERUSER}:root "aos_pr4" "/home/${DOCKERUSER}/repos/aos_pr4/"
+#COPY --chown=${DOCKERUSER}:root "aos_prelab" "/home/${DOCKERUSER}/repos/aos_prelab/"
+#COPY --chown=${DOCKERUSER}:root "aos_pr3" "/home/${DOCKERUSER}/repos/aos_pr3/"
+#COPY --chown=${DOCKERUSER}:root "aos_pr4" "/home/${DOCKERUSER}/repos/aos_pr4/"
 
 # gRPC and warp ports
 EXPOSE 50051
