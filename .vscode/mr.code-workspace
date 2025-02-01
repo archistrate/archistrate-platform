@@ -31,9 +31,9 @@
 	],
 	"settings": {
 		"rust-analyzer.linkedProjects": [
-			"rust-mapreduce/rust_mapreduce/Cargo.toml",
-			"rust-cookbook/rust_cookbook/Cargo.toml"
-		],
+			"${workspaceFolder}/../../rust-mapreduce/rust_mapreduce/Cargo.toml",
+			"${workspaceFolder}/../../rust-mapreduce/rust_mapreduce/Cargo.toml",
+			],
 		"python.terminal.activateEnvInCurrentTerminal": true,
 		"python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
 		"python.testing.pytestEnabled": true,

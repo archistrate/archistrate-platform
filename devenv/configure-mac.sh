@@ -85,7 +85,8 @@ brew install k9s
 # Kind
 brew install kind
 
-
+# Protobuf
+brew install protobuf
 
 # Uninstalling docker after running brew install --cask docker
 brew uninstall --cask docker

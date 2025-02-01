@@ -19,5 +19,5 @@ docker run --rm -it  --entrypoint /bin/bash mr-dev-env-test:latest
 
 If mounting local directory to container directory:
 `
-docker run --rm -it  --entrypoint --mount type=bind,source=/Users/stevenenglehardt/repos/aos_pr4,destination=/home/steve/repos/aos_pr4 /bin/bash mr-dev-env-test:latest
+docker run --rm -it --mount type=bind,source=/Users/stevenenglehardt/repos,destination=/home/steve/repos --entrypoint /bin/bash dev-env:latest
 `
