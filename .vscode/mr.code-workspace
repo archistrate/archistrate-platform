@@ -28,6 +28,14 @@
 			"name": "sicc-pr3",
 			"path": "../../sicc-pr3"
 		},
+		{
+			"name": "cohere-toolkit",
+			"path": "../../cohere-toolkit"
+		},
+		{
+			"name": "open-webui",
+			"path": "../../open-webui"
+		},
 	],
 	"settings": {
 		"rust-analyzer.linkedProjects": [

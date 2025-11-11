@@ -1,6 +1,7 @@
 #!/bin/sh
 
-export KUBECONFIG=~/.kube/config
+KUBECONFIG_PATH="$(cd "$(dirname "$0")/../kind" && pwd)/kind-config.yaml"
+export KUBECONFIG="$KUBECONFIG_PATH"
 
 export namespace=distributed
 export cluster=distributed-cluster

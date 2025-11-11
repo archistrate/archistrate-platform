@@ -1,5 +1,20 @@
 #!/bin/sh
 
+# Configure zshrc
+zshrc_lines=$(cat << 'EOF'
+export CLICOLOR=1
+export LSCOLORS=ExFxBxDxCxegedabagacad
+alias ls='ls -G'
+EOF
+)
+
+if ! grep -Fxq "$zshrc_lines" ~/.zshrc; then
+    echo "$zshrc_lines" >> ~/.zshrc
+fi
+
+. ~/.zshrc
+
+
 # Homebrew
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
@@ -93,14 +108,6 @@ brew uninstall --cask docker
 rm -rf ~/.docker
 sudo rm -rf /var/lib/docker
 sudo rm -rf /var/log/docker
-
-
-
-
-
-
-
-
 
 
 # Docker without Docker Desktop

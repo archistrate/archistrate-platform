@@ -238,7 +238,9 @@ COPY --chown=${DOCKERUSER}:root "aos_prelab" "/home/${DOCKERUSER}/repos/aos_prel
 COPY --chown=${DOCKERUSER}:root "aos_pr3" "/home/${DOCKERUSER}/repos/aos_pr3/"
 COPY --chown=${DOCKERUSER}:root "aos_pr4" "/home/${DOCKERUSER}/repos/aos_pr4/"
 
+# gRPC and warp ports
 EXPOSE 50051
+EXPOSE 3030
 
 #ENTRYPOINT ["/bin/bash"]
 ENTRYPOINT ["sh", "-c", "tail -f /dev/null"]

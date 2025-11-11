@@ -171,7 +171,7 @@ COPY --from=builder /opt/python /opt/python
 RUN ln -s "/opt/python/${PYTHON_VERSION}/bin/python${PYTHON_VERSION_MAJOR}" /usr/bin/python
 
 ENV PATH="/opt/python/${PYTHON_VERSION}/bin:${PATH}"
-    
+
 WORKDIR "/"
 
 RUN rm -rf /var/lib/apt/lists/* && apt-get clean
@@ -221,14 +221,6 @@ RUN apt-get update && apt-get install -qq \
 RUN ln -fs /usr/share/zoneinfo/$TZ /etc/localtime && dpkg-reconfigure -f noninteractive tzdata
 # https://stackoverflow.com/questions/57607381/how-do-i-change-timezone-in-a-docker-container
 
-# Rust
-RUN curl --proto '=https' --tlsv1.3 https://sh.rustup.rs -sSf | sh -s -- -y && \
-    . "$HOME/.cargo/env" && \
-    rustup component add rust-src && \
-    echo 'export RUST_SRC_PATH="$(rustc --print sysroot)/lib/rustlib/src/rust/src"' >> ~/.bashrc
-ENV PATH="/root/.cargo/bin:${PATH}"
-ENV RUST_SRC_PATH="$(rustc --print sysroot)/lib/rustlib/src/rust/src"
-
 # grpCurl
 RUN wget "https://github.com/fullstorydev/grpcurl/releases/download/v${GRPC_CURL_VERSION}/grpcurl_${GRPC_CURL_VERSION}_linux_x86_64.tar.gz"
 RUN tar -xvzf "grpcurl_${GRPC_CURL_VERSION}_linux_x86_64.tar.gz" -C /usr/local/bin
@@ -241,7 +233,15 @@ RUN useradd -m -s /bin/bash ${DOCKERUSER} && \
 ENV HOME="/home/${DOCKERUSER}"
 ENV USER=${DOCKERUSER}
 RUN echo "${DOCKERUSER}:${DOCKERUSER}" | sudo chpasswd
+
 USER ${DOCKERUSER}
+
+# Rust
+RUN curl --proto '=https' --tlsv1.3 https://sh.rustup.rs -sSf | sh -s -- -y && \
+    . "$HOME/.cargo/env" && \
+    rustup component add rust-src && \
+    echo 'export RUST_SRC_PATH="$(rustc --print sysroot)/lib/rustlib/src/rust/src"' >> ~/.bashrc
+ENV RUST_SRC_PATH="$(rustc --print sysroot)/lib/rustlib/src/rust/src"
 
 # Create custom Python 3.11 environment
 # TODO: Figure out how to make this work without dependency on local folder structure

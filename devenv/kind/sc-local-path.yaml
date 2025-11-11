@@ -1,0 +1,33 @@
+# KIND uses rancher/local-path-provisioner for local storage
+# See: kubectl get storageclass
+# local-path only supports ReadWriteOnce; use multiple PVs in case you need ReadWriteMany
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-path
+provisioner: rancher.io/local-path
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: local-path-pv
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: /shared_storage
+  persistentVolumeClaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: local-path-pvc
+spec:
+  storageClassName: local-path
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
