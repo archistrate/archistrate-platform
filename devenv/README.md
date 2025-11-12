@@ -25,13 +25,12 @@ https://stackoverflow.com/questions/16004076/python-importing-a-module-that-impo
 
 # TODO:
 - Remove mr.code from workspace name to make this dotfile generic
-- Fix PATH so that when you enter python it works
-- Update kind-config.yaml to have all the bells and whistles including subnet, new version of k8s, mount to local path, and script to update local path using sed
 - When using rust, locally, make sure debugging works
 - when using rust in a container, make sure debugging works
-- Get kagent running
 - Call install files from configure-mac.sh; first make sure they match what is already being called in configure-mac.sh
 - rust map reduce implementation
+
+- Get kagent running
 - argo cd
 - argo workflows
 - argo events

@@ -1,6 +1,7 @@
 #!/bin/bash
 
-SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
+#SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
+SCRIPT_DIR="$(cd "$(dirname "$0")/../docker" && pwd)/"
 echo "Dev Environment Script Directory: $SCRIPT_DIR"
 
 # Use subshell to prevent changing the directory when called by parnet script

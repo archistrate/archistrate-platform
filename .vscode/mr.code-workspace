@@ -36,6 +36,14 @@
 			"name": "open-webui",
 			"path": "../../open-webui"
 		},
+		{
+			"name": "kagent",
+			"path": "../../kagent"
+		},
+		{
+			"name": "kagent_demo",
+			"path": "../../kubecon-2025-kagent-demos"
+		}
 	],
 	"settings": {
 		"rust-analyzer.linkedProjects": [

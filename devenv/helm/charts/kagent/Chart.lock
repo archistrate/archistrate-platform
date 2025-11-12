@@ -1,0 +1,45 @@
+dependencies:
+- name: kmcp
+  repository: oci://ghcr.io/kagent-dev/kmcp/helm
+  version: 0.1.8
+- name: kagent-tools
+  repository: oci://ghcr.io/kagent-dev/tools/helm
+  version: 0.0.12
+- name: grafana-mcp
+  repository: file://../tools/grafana-mcp
+  version: 0.7.4
+- name: querydoc
+  repository: file://../tools/querydoc
+  version: 0.7.4
+- name: k8s-agent
+  repository: file://../agents/k8s
+  version: 0.7.4
+- name: kgateway-agent
+  repository: file://../agents/kgateway
+  version: 0.7.4
+- name: istio-agent
+  repository: file://../agents/istio
+  version: 0.7.4
+- name: promql-agent
+  repository: file://../agents/promql
+  version: 0.7.4
+- name: observability-agent
+  repository: file://../agents/observability
+  version: 0.7.4
+- name: argo-rollouts-agent
+  repository: file://../agents/argo-rollouts
+  version: 0.7.4
+- name: helm-agent
+  repository: file://../agents/helm
+  version: 0.7.4
+- name: cilium-policy-agent
+  repository: file://../agents/cilium-policy
+  version: 0.7.4
+- name: cilium-manager-agent
+  repository: file://../agents/cilium-manager
+  version: 0.7.4
+- name: cilium-debug-agent
+  repository: file://../agents/cilium-debug
+  version: 0.7.4
+digest: sha256:00a3e789047f04afaea4c40eae4eea78d816a04d6a73933d0d36f52157bdad90
+generated: "2025-11-04T21:22:12.567861932Z"
