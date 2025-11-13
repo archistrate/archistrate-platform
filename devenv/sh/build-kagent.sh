@@ -1,5 +1,7 @@
 #!/bin/sh
 
+export KUBECONFIG=~/.kube/config_kind
+
 # --- Install kagent (CRDs and controller) ---
 if ! kubectl get crd agents.kagent.dev &> /dev/null; then
     echo "kagent CRDs not found. Installing kagent CRDs via Helm (OCI)..."

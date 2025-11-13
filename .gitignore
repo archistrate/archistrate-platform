@@ -1,4 +1,5 @@
 local_mount/
+*.bak
 
 ### Local ###
 .DS_Store

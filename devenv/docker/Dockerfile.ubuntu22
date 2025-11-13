@@ -10,6 +10,7 @@ ARG GRPC_CURL_VERSION=1.8.8
 ARG MY_INSTALL_DIR="/home/${DOCKERUSER}/.local"
 ARG MY_REPOS_DIR="/home/${DOCKERUSER}/repos"
 
+### STAGE 1: base image
 FROM ubuntu:22.04 AS builder
 
 ARG DEBIAN_FRONTEND
@@ -28,34 +29,34 @@ RUN rm -rf /var/lib/apt/lists/* && apt-get clean
 
 # Install Python from Source (first install dependencies)
 RUN apt-get update && apt-get install -qq \
-    sudo \
+    sudo                \
     # gRPC requirements
-    cmake \
-    build-essential \
-    autoconf \
-    libtool \
-    pkg-config \
-    git \
+    cmake               \
+    build-essential     \
+    autoconf            \
+    libtool             \
+    pkg-config          \
+    git                 \
     # Python from source requirements
-    curl \
-    gcc \
-    # g++ \
-    libbz2-dev \
-    libev-dev \
-    libffi-dev \
-    libgdbm-dev \
-    liblzma-dev \
-    libncurses-dev \
-    libreadline-dev \
-    libsqlite3-dev \
-    libssl-dev \
-    make \
-    tk-dev \
-    wget \
-    zlib1g-dev \
+    curl                \
+    gcc                 \
+    # g++                 \
+    libbz2-dev          \
+    libev-dev           \
+    libffi-dev          \
+    libgdbm-dev         \
+    liblzma-dev         \
+    libncurses-dev      \
+    libreadline-dev     \
+    libsqlite3-dev      \
+    libssl-dev          \
+    make                \
+    tk-dev              \
+    wget                \
+    zlib1g-dev          \
     # The following are not strictly required, but set the system up cleanly for the altinstall command
-    python3 \
-    python3-pip \
+    python3             \
+    python3-pip         \
     python3-venv
 
 # Install Python >= 3.11 to Support Python asyncio TaskGroups
@@ -120,12 +121,15 @@ RUN if [ "$TARGETPLATFORM" = "linux/amd64" ]; then \
 
 WORKDIR "${MY_REPOS_DIR}"
 # Build gRPC binaries
-RUN git clone \
-    --recurse-submodules \
-    -b v1.66.0 \
-    --depth 1 \
-    --shallow-submodules \
-    https://github.com/grpc/grpc
+RUN git config --global http.postBuffer 524288000 && \
+    git config --global http.lowSpeedLimit 0 && \
+    git config --global http.lowSpeedTime 999999 && \
+    git clone \
+        --recurse-submodules \
+        -b v1.66.0 \
+        --depth 1 \
+        --shallow-submodules \
+        https://github.com/grpc/grpc
     
 WORKDIR "${MY_REPOS_DIR}/grpc"
 
@@ -147,7 +151,6 @@ RUN make install
 # checkinstall is an alternative to make install - search Copilot for difference - not currently specified on gRPC QuickStart
 #RUN checkinstall -y --pkgname grpc
 #RUN ldconfig
-
 
 FROM ubuntu:22.04
 
@@ -178,43 +181,43 @@ RUN rm -rf /var/lib/apt/lists/* && apt-get clean
 
 # Install basic dependencies
 RUN apt-get update && apt-get install -qq \
-    tzdata \
-    sudo \
-    build-essential \
-    cmake \
-    autoconf \
-    libtool \
-    pkg-config \
-    checkinstall \
-    libssl-dev \
-    ca-certificates \
+    tzdata                  \
+    sudo                    \
+    build-essential         \
+    cmake                   \
+    autoconf                \
+    libtool                 \
+    pkg-config              \
+    checkinstall            \
+    libssl-dev              \
+    ca-certificates         \
     # System protobuf is not required for gRPC C++ from source given that we installed it from source during gRPC build
-    # libprotobuf-dev \
-    # protobuf-compiler \
-    zookeeper \
-    libzookeeper-mt2 \
-    zookeeperd \
-    zookeeper-bin \
-    libzookeeper-mt-dev \
-    python3 \
-    python3-pip \
-    python3-venv \
+    # libprotobuf-dev         \
+    # protobuf-compiler       \
+    zookeeper               \
+    libzookeeper-mt2        \
+    zookeeperd              \
+    zookeeper-bin           \
+    libzookeeper-mt-dev     \
+    python3                 \
+    python3-pip             \
+    python3-venv            \
     # Add Python dependencies here for compiling from source
     # Network utilities
-    iputils-ping \
-    dialog \
-    openssh-server \
-    telnet \
-    host \
-    net-tools \
+    iputils-ping            \
+    dialog                  \
+    openssh-server          \
+    telnet                  \
+    host                    \
+    net-tools               \
     # Other tools
-    nano \
-    vim \
-    git \
+    nano                    \
+    vim                     \
+    git                     \
     # Installing cmake from source into home directory below
-    #cmake \
-    curl \
-    wget \
+    #cmake                     \
+    curl                    \
+    wget                    \
     && rm -rf /var/lib/apt/lists/*
 
 # Central Time

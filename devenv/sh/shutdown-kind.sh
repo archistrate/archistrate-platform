@@ -1,21 +1,27 @@
 #!/bin/sh
 
-KUBECONFIG_PATH="$(cd "$(dirname "$0")/../kind" && pwd)/kind-config.yaml"
-export KUBECONFIG="$KUBECONFIG_PATH"
+export NAMESPACE=distributed
+export CLUSTER_NAME="distributed-cluster"
 
-export namespace=distributed
-export cluster=distributed-cluster
+# Cluster name can be overridden via environment; default to "kind"
+#CLUSTER_NAME=${CLUSTER_NAME:-kind}
 
-# TODO: add logic in case no namespaces exist
-# Check if the KIND cluster is running
-if kubectl cluster-info > /dev/null 2>&1; then
+# --- Check for Kind Cluster ---
+# Capture active clusters
+activeClusters=$(kind get clusters 2>/dev/null || true)
+
+# If the desired kind cluster exists already, skip creation
+# TODO: handle when namespace does not exist
+if [[ "$activeClusters" =~ (^|[[:space:]])"$CLUSTER_NAME"($|[[:space:]]) ]]; then
     echo "Deleting Namespace Resources"
-    kubectl delete all --all --namespace $namespace --ignore-not-found
+    kubectl delete all --all --namespace $NAMESPACE --ignore-not-found
     echo "Deleting Namespace"
-    kubectl delete namespace $namespace --ignore-not-found
+    kubectl delete namespace $NAMESPACE --ignore-not-found
+else
+    echo "Kind cluster '$CLUSTER_NAME' does not exist."
 fi
 
 if [ "$1" = "cluster" ]; then
     echo "Deleting Cluster"
-    kind delete cluster --name $cluster # Delete if exists
+    kind delete cluster --name "$CLUSTER_NAME" # Delete if exists
 fi
