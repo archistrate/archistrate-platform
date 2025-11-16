@@ -2,6 +2,9 @@
 
 export NAMESPACE=distributed
 export CLUSTER_NAME="distributed-cluster"
+KINDCONFIG_PATH="$(cd "$(dirname "$0")/../kind" && pwd)/kind-config.yaml"
+echo "$KINDCONFIG_PATH"
+export KINDCONFIG="$KINDCONFIG_PATH"
 
 # Cluster name can be overridden via environment; default to "kind"
 #CLUSTER_NAME=${CLUSTER_NAME:-kind}
@@ -25,3 +28,5 @@ if [ "$1" = "cluster" ]; then
     echo "Deleting Cluster"
     kind delete cluster --name "$CLUSTER_NAME" # Delete if exists
 fi
+
+sed -i.bak -E "s|(^[[:space:]]*- hostPath:).*|\1|" "$KINDCONFIG_PATH"

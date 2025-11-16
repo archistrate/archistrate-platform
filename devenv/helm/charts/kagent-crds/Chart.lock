@@ -1,0 +1,6 @@
+dependencies:
+- name: kmcp-crds
+  repository: oci://ghcr.io/kagent-dev/kmcp/helm
+  version: 0.1.8
+digest: sha256:77999ef864c39f3e74b29663f66b98b0e44c185090df4d8ac9d0edd0221f3f3e
+generated: "2025-11-04T21:22:13.808029648Z"

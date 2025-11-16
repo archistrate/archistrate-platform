@@ -20,6 +20,12 @@ export CLICOLOR=1
 export LSCOLORS=ExFxBxDxCxegedabagacad
 alias ls='ls -G'
 
+# Only create if it doesn't exist
+if [ ! -d /mnt/my_directory ]; then
+    mkdir -p ~/mnt/kind_local_storage
+    chown $USER:$(id -gn) ~/mnt/kind_local_storage
+fi
+
 # Custom PATH
 export PATH="/opt/homebrew/opt/curl/bin:$PATH"
 
@@ -28,7 +34,7 @@ export DEFAULT_USER=$USER
 alias ll='ls -la'
 alias gs='git status'
 
-export KUBECONFIG="~/.kube/config-kind"
+export KUBECONFIG=~/.kube/config_kind
 source $HOME/.cargo/env
-export RUST_SRC_PATH="$(rustc --print sysroot)/lib/rustlib/src/rust/src"
-export OPENAI_API_KEY="your-api-key-here"
+export RUST_SRC_PATH="$(rustc --print sysroot)/lib/rustlib/src/rust/src"export OPENAI_API_KEY="your-api-key-here"
+export ANTHROPIC_API_KEY="your-anthropic-api-key-here"

@@ -19,7 +19,7 @@ export CLUSTER=distributed-cluster
 ./shutdown-kind.sh #cluster
 kind delete cluster --name "$CLUSTER"
 
-sed -i.bak "s|hostPath:.*|hostPath: |" "$KINDCONFIG_PATH"
+sed -i.bak -E "s|(^[[:space:]]*- hostPath:).*|\1|" "$KINDCONFIG_PATH"
 #sed -i '' '1,/^\s*- hostPath:\s*$/s|^\(\s*\)- hostPath:\s*$|\1- hostPath: '"$LOCAL_MOUNT"'|' "$KINDCONFIG_PATH"
 sed -i '' -E '1,/^[[:space:]]*- hostPath:[[:space:]]*$/s|^([[:space:]]*- hostPath:)[[:space:]]*$|\1 '"$LOCAL_MOUNT"'|' "$KINDCONFIG_PATH"
 
@@ -28,7 +28,7 @@ kind create cluster \
     --kubeconfig "$KUBECONFIG" \
     --config "$KINDCONFIG_PATH"
 
-sed -i.bak "s|hostPath:.*|hostPath: |" "$KINDCONFIG_PATH"
+sed -i.bak -E "s|(^[[:space:]]*- hostPath:).*|\1|" "$KINDCONFIG_PATH"
 
 # Load Images into K8s (as proxy for downloading from container registry)
 #kind load docker-image XXX:latest --name $cluster

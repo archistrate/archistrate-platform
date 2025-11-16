@@ -30,7 +30,6 @@ https://stackoverflow.com/questions/16004076/python-importing-a-module-that-impo
 - Call install files from configure-mac.sh; first make sure they match what is already being called in configure-mac.sh
 - rust map reduce implementation
 
-- Get kagent running
 - argo cd
 - argo workflows
 - argo events
