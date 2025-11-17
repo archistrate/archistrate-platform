@@ -31,5 +31,5 @@ nodes:
   #image: kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
   extraMounts:
   - hostPath:
-    containerPath: ~/mnt/kubernetes_local_storage
+    containerPath: /mnt/kubernetes_local_storage
     #readOnly: false

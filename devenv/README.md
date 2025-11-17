@@ -31,5 +31,11 @@ https://stackoverflow.com/questions/16004076/python-importing-a-module-that-impo
 - rust map reduce implementation
 
 - argo cd
+    - Get ingress set up
+    - Get values.yaml setup
 - argo workflows
 - argo events
+
+- build-kind.sh
+    - metrics server
+    - prometheus
