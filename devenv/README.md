@@ -39,3 +39,10 @@ https://stackoverflow.com/questions/16004076/python-importing-a-module-that-impo
 - build-kind.sh
     - metrics server
     - prometheus
+
+
+./build-kind.sh
+./build-argo-cd.sh
+
+
+./shutdown-kind.sh

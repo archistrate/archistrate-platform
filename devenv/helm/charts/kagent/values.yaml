@@ -142,7 +142,7 @@ ui:
 # https://kagent.dev/docs/getting-started/configuring-providers
 
 providers:
-  default: openAI
+  default: anthropic
   openAI:
     provider: OpenAI
     model: "gpt-4.1-mini"
@@ -155,6 +155,7 @@ providers:
     config:
       host: host.docker.internal:11434
   anthropic:
+    enabled: true
     provider: Anthropic
     model: "claude-3-5-haiku-20241022"
     apiKeySecretRef: kagent-anthropic

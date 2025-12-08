@@ -21,8 +21,10 @@ echo "Installing/Upgrading kagent via Helm (OCI)..."
 helm upgrade --install kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent \
     --namespace kagent \
     --set providers.default=anthropic \
-    --set providers.openAI.apiKey="$OPENAI_API_KEY" \
     --set providers.anthropic.enabled=true \
     --set providers.anthropic.apiKey="$ANTHROPIC_API_KEY" \
+    --set providers.openAI.apiKey="$OPENAI_API_KEY" \
     --set cilium.enabled=false \
     --wait
+
+# helm uninstall kagent -n kagent
