@@ -25,8 +25,8 @@ ssh-add -K ~/.ssh/id_rsa
 # Create an entry in ~/.ssh/config with AWS configuration in it
 
 # Python
-cd ~/repos/dotfiles || exit
-git clone git@github.com:senglehardt/dotfiles.git
+cd ~/repos/devenv || exit
+git clone git@github.com:senglehardt/devenv.git
 brew install python@3.11
 python -m venv .venv # within dotfiles
 # shellcheck disable=SC1090

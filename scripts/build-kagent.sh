@@ -8,14 +8,14 @@ if ! kubectl get crd agents.kagent.dev &> /dev/null; then
     helm upgrade --install kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds \
         --namespace kagent \
         --create-namespace \
-        --values /Users/stevenenglehardt/repos/dotfiles/devenv/helm/charts/kagent-crds/values.yaml \
+        --values ../helm/charts/kagent-crds/values.yaml \
         --wait
 else
     echo "kagent CRDs already present. Ensuring they are up to date..."
     helm upgrade --install kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds \
         --namespace kagent \
         --create-namespace \
-        --values /Users/stevenenglehardt/repos/dotfiles/devenv/helm/charts/kagent-crds/values.yaml \
+        --values ../helm/charts/kagent-crds/values.yaml \
         --wait
 fi
 
@@ -33,7 +33,7 @@ fi
 echo "Installing/Upgrading kagent via Helm (OCI)..."
 helm upgrade --install kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent \
     --namespace kagent \
-    --values /Users/stevenenglehardt/repos/dotfiles/devenv/helm/charts/kagent/values.yaml \
+    --values ../helm/charts/kagent/values.yaml \
     --set cilium.enabled=false \
     --wait
 
