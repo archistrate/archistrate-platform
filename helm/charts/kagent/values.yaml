@@ -142,10 +142,13 @@ ui:
 # https://kagent.dev/docs/getting-started/configuring-providers
 
 providers:
-  default: anthropic
+  default: openAI
+  # default: anthropic
   openAI:
+    enabled: true
     provider: OpenAI
-    model: "gpt-4.1-mini"
+    model: "gpt-5"
+    # model: "gpt-4o"
     apiKeySecretRef: kagent-openai
     apiKeySecretKey: OPENAI_API_KEY
     # apiKey: ""
@@ -155,12 +158,18 @@ providers:
     config:
       host: host.docker.internal:11434
   anthropic:
-    enabled: true
+    enabled: false
     provider: Anthropic
-    model: "claude-3-5-haiku-20241022"
+    model: "claude-3-5-sonnet-20241022"
+    # model: "claude-3-5-haiku-20241022"
     apiKeySecretRef: kagent-anthropic
     apiKeySecretKey: ANTHROPIC_API_KEY
     # apiKey: ""
+    config:
+      maxTokens: 2000
+      # temperature: "0.7"  # Optional: Controls randomness (0.0-1.0)
+      # topK: 40            # Optional: Top-K sampling
+      # topP: "0.9"         # Optional: Top-P (nucleus) sampling
   azureOpenAI:
     provider: AzureOpenAI
     model: "gpt-4.1-mini"

@@ -2,48 +2,57 @@
 	"folders": [
 		{
 			"name": ".vscode",
-			"path": "../../dotfiles/.vscode"
+			"path": "../../../devenv/dotfiles/.vscode"
 		},
 		{
 			"name": ".venv",
-			"path": "../../dotfiles/devenv/python/.venv"
+			"path": "../../../devenv/python/.venv"
 		},
 		{
-			"name": "dotfiles",
-			"path": ".."
+			"name": "devenv",
+			"path": "../../../devenv"
 		},
 		{
 			"name": "rust-cookbook",
-			"path": "../../rust-cookbook"
+			"path": "../../../rust-cookbook"
 		},
 		{
 			"name": "rust-mapreduce",
-			"path": "../../rust-mapreduce"
+			"path": "../../../rust-mapreduce"
 		},
 		{
 			"name": "aos_pr4",
-			"path": "../../aos_pr4"
+			"path": "../../../aos_pr4"
 		},
 		{
 			"name": "sicc-pr3",
-			"path": "../../sicc-pr3"
+			"path": "../../../sicc-pr3"
 		},
 		{
 			"name": "cohere-toolkit",
-			"path": "../../cohere-toolkit"
+			"path": "../../../cohere-toolkit"
 		},
 		{
 			"name": "open-webui",
-			"path": "../../open-webui"
+			"path": "../../../open-webui"
 		},
 		{
 			"name": "kagent",
-			"path": "../../kagent"
+			"path": "../../../kagent"
+		},
+		{
+			"name": "cohere-edu",
+			"path": "../../../cohere"
 		},
 		{
 			"name": "kagent_demo",
-			"path": "../../kubecon-2025-kagent-demos"
+			"path": "../../../kubecon-2025-kagent-demos"
+		},
+		{
+			"name": "argocdupandrunning",
+			"path": "../../../argocd-up-and-running-book"
 		}
+
 	],
 	"settings": {
 		"rust-analyzer.linkedProjects": [
@@ -61,4 +70,3 @@
 		},
 	}
 }
- 

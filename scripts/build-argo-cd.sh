@@ -20,11 +20,21 @@ else
     echo "Entry added successfully!"
 fi
 
+# Wait for argocd-server to be ready
+kubectl wait --for=condition=available --timeout=300s deployment/argo-cd-argocd-server -n argocd
+
 # admin username: password
-echo "Admin password: $(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d; echo)"
-PASSWORD=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d)
-# kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
-argocd login --insecure --grpc-web argocd.local --username admin --password "$PASSWORD"
+# Check if the secret exists
+if kubectl -n argocd get secret argocd-initial-admin-secret &>/dev/null; then
+    echo "Admin password: $(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d; echo)"
+    PASSWORD=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d)
+    # kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+    argocd login --insecure --grpc-web argocd.local --username admin --password "$PASSWORD"
+else
+    echo "Warning: argocd-initial-admin-secret not found. Please retrieve the password manually or it may have been deleted."
+    echo "You can login manually with: argocd login --insecure --grpc-web argocd.local --username admin"
+    exit 1
+fi
 # File created at:
 # $HOME/.config/argocd/config
 
@@ -69,7 +79,7 @@ https://argocd.local/api/v1/settings | jq -r
 # helm template <options> | kubectl apply -f -
 
 # Creating an application (through Argo CD):
-kubectl apply -f quarkus-app.yaml
+# kubectl apply -f quarkus-app.yaml
 
 # Stop an application from being managed by Argo CD:
 # kubectl delete application quarkus-app -n argocd
@@ -92,3 +102,40 @@ kubectl apply -f quarkus-app.yaml
 # SyncWaves: order manifests are applied within a sync operation.
 # Resources with lower wave values are applied before resources with higher wave values.
 
+# Database schema setup example using SyncWaves and sync options:
+cat <<EOF | kubectl apply -f -
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pricelist-app
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    path: ch05/manifests/
+    repoURL: https://github.com/senglehardt/argocd-up-and-running-book
+    targetRevision: main
+  destination:
+    namespace: pricelist
+    name: in-cluster
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+EOF
+#kubectl patch deployment mysql -n pricelist -p '{"spec":{"template":{"spec":{"containers":[{"name":"mysql","image":"mysql:8.0"}]}}}}'
+
+
+kubectl delete application pricelist-app -n argocd --cascade=foreground --wait=false
+
+echo "Admin password: $(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d; echo)"

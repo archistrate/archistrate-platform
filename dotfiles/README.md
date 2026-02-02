@@ -24,7 +24,6 @@ https://stackoverflow.com/questions/10533679/python-import-a-module-from-a-direc
 https://stackoverflow.com/questions/16004076/python-importing-a-module-that-imports-a-module
 
 # TODO:
-- Remove mr.code from workspace name to make this dotfile generic
 - When using rust, locally, make sure debugging works
 - when using rust in a container, make sure debugging works
 - Call install files from configure-mac.sh; first make sure they match what is already being called in configure-mac.sh
