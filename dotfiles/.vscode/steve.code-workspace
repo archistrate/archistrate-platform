@@ -52,9 +52,10 @@
 			"name": "argocdupandrunning",
 			"path": "../../../argocd-up-and-running-book"
 		}
-
 	],
 	"settings": {
+		"files.autoSave": "afterDelay",
+		"files.autoSaveDelay": 100,
 		"rust-analyzer.linkedProjects": [
 			"${workspaceFolder}/../../rust-mapreduce/rust_mapreduce/Cargo.toml",
 			"${workspaceFolder}/../../rust-mapreduce/rust_mapreduce/Cargo.toml",
