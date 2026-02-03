@@ -1,4 +1,5 @@
 #!/bin/sh
+
 brew install docker
 brew install docker-cli
 mkdir -p ~/.docker
