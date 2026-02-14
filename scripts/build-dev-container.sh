@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# Accept architecture as first parameter, default to arm64
+ARCH="${1:-arm64}"
+echo "Building for architecture: $ARCH"
+
 #SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 SCRIPT_DIR="$(cd "$(dirname "$0")/../docker" && pwd)/"
 echo "Dev Environment Script Directory: $SCRIPT_DIR"
@@ -35,8 +39,8 @@ END
     #docker buildx build --progress=plain --platform linux/arm64 -f Dockerfile.test -t mr-dev-env-test:latest .
     docker buildx build \
         --progress=plain \
-        --platform linux/arm64 \
-        --build-arg TARGETPLATFORM=linux/arm64 \
+        --platform linux/"$ARCH" \
+        --build-arg TARGETPLATFORM=linux/"$ARCH" \
         --build-arg NPROC=6 \
         --build-arg DOCKERUSER=steve \
         --build-arg TZ=America/Chicago \
