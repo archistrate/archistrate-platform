@@ -61,9 +61,9 @@
 		"files.autoSave": "afterDelay",
 		"files.autoSaveDelay": 100,
 		"rust-analyzer.linkedProjects": [
-			"${workspaceFolder}/../../../rust-mapreduce/Cargo.toml",
-			"${workspaceFolder}/../../../rust-cookbook/Cargo.toml",
-			],
+			"/home/steve/repos/rust-mapreduce/rust_mapreduce/Cargo.toml",
+			"/home/steve/repos/rust-cookbook/Cargo.toml"
+		],
 		"python.terminal.activateEnvInCurrentTerminal": true,
 		"python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
 		"python.testing.pytestEnabled": true,
@@ -72,6 +72,6 @@
 				"python.execSelectionInTerminal", 
 				"cursorDown" 
 			]
-		},
+		}
 	}
 }
