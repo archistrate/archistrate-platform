@@ -55,17 +55,50 @@
 		{
 			"name": "distributed-systems-refresher",
 			"path": "../../../distributed-systems-refresher"
-		}
+		},
+		{
+			"name": "dslabs",
+			"path": "../../../dslabs"
+		},
+		{
+			"name": "dslabs-rs",
+			"path": "../../../dslabs-rs"
+		},
+		{
+			"name": "DC_Project1_Spring23",
+			"path": "../../../DC_Project1_Spring23"
+		},
+		{
+			"name": "DC_Project2_Spring23",
+			"path": "../../../DC_Project2_Spring23"
+		},
+				{
+			"name": "DC_Project3_Spring23",
+			"path": "../../../DC_Project3_Spring23"
+		},
+		{
+			"name": "DC_Project4",
+			"path": "../../../DC_Project4"
+		},
+		{
+			"name": "DC_Project5",
+			"path": "../../../DC_Project5"
+		},
 	],
 	"settings": {
 		"files.autoSave": "afterDelay",
 		"files.autoSaveDelay": 100,
 		"rust-analyzer.linkedProjects": [
 			"/home/steve/repos/rust-mapreduce/rust_mapreduce/Cargo.toml",
-			"/home/steve/repos/rust-cookbook/Cargo.toml"
+			"/home/steve/repos/rust-cookbook/Cargo.toml",
+			"/home/steve/repos/dslabs-rs/Cargo.toml",
 		],
 		"python.terminal.activateEnvInCurrentTerminal": true,
 		"python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+		"terminal.integrated.env.linux": {
+			"XDG_CONFIG_HOME": "/home/steve/.config",
+			"KUBECONFIG": "/home/steve/.kube/config"
+		},
 		"python.testing.pytestEnabled": true,
 		"macros": {  // Note: this requires macros extension by publisher:"geddski" 
 			"pythonExecSelectionAndCursorDown": [
