@@ -1,9 +1,9 @@
-#!/bin/sh
+#!/bin/bash
 
 export KUBECONFIG=~/.kube/config_kind
 
 # --- Install kagent (CRDs and controller) ---
-if ! kubectl get crd agents.kagent.dev &> /dev/null; then
+if ! kubectl get crd agents.kagent.dev >/dev/null 2>&1; then
     echo "kagent CRDs not found. Installing kagent CRDs via Helm (OCI)..."
     helm upgrade --install kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds \
         --namespace kagent \
@@ -23,7 +23,7 @@ fi
 
 
 # If secret does not exist, create it:
-if ! kubectl -n kagent get secret kagent-openai &> /dev/null; then
+if ! kubectl -n kagent get secret kagent-openai >/dev/null 2>&1; then
     echo "Creating kagent-openai secret..."
     kubectl -n kagent create secret generic kagent-openai --from-literal=OPENAI_API_KEY="$OPENAI_API_KEY"
 else

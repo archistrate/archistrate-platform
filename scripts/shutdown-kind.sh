@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 
 export NAMESPACE=distributed
 export CLUSTER_NAME="distributed-cluster"
@@ -29,4 +29,8 @@ if [ "$1" = "cluster" ]; then
     kind delete cluster --name "$CLUSTER_NAME" # Delete if exists
 fi
 
-sed -i.bak -E "s|(^[[:space:]]*- hostPath:).*|\1|" "$KINDCONFIG_PATH"
+if [[ "$OSTYPE" == "darwin"* ]]; then
+    sed -i '.bak' -E "s|(^[[:space:]]*- hostPath:).*|\1|" "$KINDCONFIG_PATH"
+else
+    sed -i.bak -E "s|(^[[:space:]]*- hostPath:).*|\1|" "$KINDCONFIG_PATH"
+fi
