@@ -41,6 +41,10 @@
 			"path": "../../../kagent"
 		},
 		{
+			"name": "my-mcp-server",
+			"path": "../../../my-mcp-server"
+		},
+		{
 			"name": "cohere-edu",
 			"path": "../../../cohere"
 		},
@@ -53,16 +57,12 @@
 			"path": "../../../argocd-up-and-running-book"
 		},
 		{
-			"name": "distributed-systems-refresher",
-			"path": "../../../distributed-systems-refresher"
+			"name": "DC_Project4",
+			"path": "../../../DC_Project4"
 		},
 		{
-			"name": "dslabs",
-			"path": "../../../dslabs"
-		},
-		{
-			"name": "dslabs-rs",
-			"path": "../../../dslabs-rs"
+			"name": "DC_Project5",
+			"path": "../../../DC_Project5"
 		},
 		{
 			"name": "DC_Project1_Spring23",
@@ -77,12 +77,16 @@
 			"path": "../../../DC_Project3_Spring23"
 		},
 		{
-			"name": "DC_Project4",
-			"path": "../../../DC_Project4"
+			"name": "dslabs",
+			"path": "../../../dslabs"
 		},
 		{
-			"name": "DC_Project5",
-			"path": "../../../DC_Project5"
+			"name": "dslabs-rs",
+			"path": "../../../dslabs-rs"
+		},
+		{
+			"name": "distributed-systems-refresher",
+			"path": "../../../distributed-systems-refresher"
 		},
 	],
 	"settings": {
