@@ -1,18 +1,40 @@
 #!/bin/bash
 
-export KUBECONFIG=~/.kube/config_kind
+set -euo pipefail
+
+PREFERRED_KUBECONFIG="$HOME/.kube/config_kind"
+FALLBACK_KUBECONFIG="$HOME/.kube/config"
+
+# Prefer the dedicated kind kubeconfig, but fall back to the default if it has no context.
+if [[ -f "$PREFERRED_KUBECONFIG" ]] && kubectl --kubeconfig "$PREFERRED_KUBECONFIG" config current-context >/dev/null 2>&1; then
+    export KUBECONFIG="$PREFERRED_KUBECONFIG"
+elif [[ -f "$FALLBACK_KUBECONFIG" ]] && kubectl --kubeconfig "$FALLBACK_KUBECONFIG" config current-context >/dev/null 2>&1; then
+    echo "Warning: $PREFERRED_KUBECONFIG has no current context. Falling back to $FALLBACK_KUBECONFIG."
+    export KUBECONFIG="$FALLBACK_KUBECONFIG"
+else
+    echo "Error: no valid kubeconfig with a current context was found."
+    echo "Checked: $PREFERRED_KUBECONFIG and $FALLBACK_KUBECONFIG"
+    exit 1
+fi
+
+if ! kubectl cluster-info >/dev/null 2>&1; then
+    echo "Error: kubernetes cluster is unreachable using KUBECONFIG=$KUBECONFIG"
+    exit 1
+fi
 
 # --- Install kagent (CRDs and controller) ---
 if ! kubectl get crd agents.kagent.dev >/dev/null 2>&1; then
-    echo "kagent CRDs not found. Installing kagent CRDs via Helm (OCI)..."
-    helm upgrade --install kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds \
+    echo "kagent CRDs not found. Installing kagent CRDs via local Helm chart..."
+    # helm upgrade --install kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds \
+    helm upgrade --install kagent-crds ../helm/charts/kagent-crds \
         --namespace kagent \
         --create-namespace \
         --values ../helm/charts/kagent-crds/values.yaml \
         --wait
 else
-    echo "kagent CRDs already present. Ensuring they are up to date..."
-    helm upgrade --install kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds \
+    echo "kagent CRDs already present. Ensuring local chart deployment is up to date..."
+    # helm upgrade --install kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds \
+    helm upgrade --install kagent-crds ../helm/charts/kagent-crds \
         --namespace kagent \
         --create-namespace \
         --values ../helm/charts/kagent-crds/values.yaml \
@@ -30,13 +52,14 @@ else
     echo "kagent-openai secret already exists."
 fi
 
-echo "Installing/Upgrading kagent via Helm (OCI)..."
-helm upgrade --install kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent \
+echo "Installing/Upgrading kagent via local Helm chart..."
+# helm upgrade --install kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent \
+helm upgrade --install kagent ../helm/charts/kagent \
     --namespace kagent \
     --values ../helm/charts/kagent/values.yaml \
-    --set cilium.enabled=false \
     --wait
 
+    #--set cilium.enabled=false \
     #--set providers.default=openAI \
     #--set providers.anthropic.enabled=false \
     #--set providers.openAI.enabled=true \
@@ -44,7 +67,5 @@ helm upgrade --install kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent \
     #--set providers.anthropic.enabled=false \
     #--set providers.openAI.enabled=true \
     #--set providers.openAI.apiKey="$OPENAI_API_KEY" \
-
-
-
+    
 # helm uninstall kagent -n kagent

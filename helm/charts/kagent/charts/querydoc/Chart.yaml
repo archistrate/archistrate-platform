@@ -6,4 +6,4 @@ sources:
 - https://github.com/kagent-dev/doc2vec
 - https://github.com/kagent-dev/kagent
 type: application
-version: 0.7.4
+version: 0.8.0

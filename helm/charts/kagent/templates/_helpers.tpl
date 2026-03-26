@@ -106,3 +106,43 @@ Engine labels
 {{ include "kagent.labels" . }}
 app.kubernetes.io/component: engine
 {{- end }}
+
+{{/*
+Check if leader election should be enabled (more than 1 replica)
+*/}}
+{{- define "kagent.leaderElectionEnabled" -}}
+{{- gt (.Values.controller.replicas | int) 1 -}}
+{{- end -}}
+
+{{/*
+PostgreSQL service name for the bundled postgres instance
+*/}}
+{{- define "kagent.postgresqlServiceName" -}}
+{{- printf "%s-postgresql" (include "kagent.fullname" .) -}}
+{{- end -}}
+
+{{/*
+Bundled PostgreSQL image - constructs the full image reference from registry/repository/name/tag
+*/}}
+{{- define "kagent.postgresql.image" -}}
+{{- $pg := .Values.database.postgres.bundled -}}
+{{- printf "%s/%s/%s:%s" $pg.image.registry $pg.image.repository $pg.image.name $pg.image.tag -}}
+{{- end -}}
+
+{{/*
+Password secret name - returns the chart-managed Secret name for POSTGRES_PASSWORD.
+*/}}
+{{- define "kagent.passwordSecretName" -}}
+{{- printf "%s-postgresql" (include "kagent.fullname" .) -}}
+{{- end -}}
+
+{{/*
+A2A Base URL - computes the default URL based on the controller service name if not explicitly set
+*/}}
+{{- define "kagent.a2aBaseUrl" -}}
+{{- if .Values.controller.a2aBaseUrl -}}
+{{- .Values.controller.a2aBaseUrl -}}
+{{- else -}}
+{{- printf "http://%s-controller.%s.svc.cluster.local:%d" (include "kagent.fullname" .) (include "kagent.namespace" .) (.Values.controller.service.ports.port | int) -}}
+{{- end -}}
+{{- end -}}

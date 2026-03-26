@@ -2,4 +2,4 @@ apiVersion: v2
 description: An Agent to debug Cilium for kagent
 name: cilium-debug-agent
 type: application
-version: 0.7.4
+version: 0.8.0

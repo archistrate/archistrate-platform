@@ -15,6 +15,7 @@ echo "$KINDCONFIG_PATH"
 export KINDCONFIG="$KINDCONFIG_PATH"
 
 #export KUBECONFIG=~/.kube/config_kind
+export KUBECONFIG="$HOME/.kube/config_kind"
 
 LOCAL_MOUNT="$(cd "$(dirname "$0")/../.." && pwd)/local_mount"
 mkdir -p "$LOCAL_MOUNT"

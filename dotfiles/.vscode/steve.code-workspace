@@ -57,10 +57,6 @@
 			"path": "../../../argocd-up-and-running-book"
 		},
 		{
-			"name": "DC_Project4",
-			"path": "../../../DC_Project4"
-		},
-		{
 			"name": "DC_Project5",
 			"path": "../../../DC_Project5"
 		},
@@ -75,6 +71,10 @@
 				{
 			"name": "DC_Project3_Spring23",
 			"path": "../../../DC_Project3_Spring23"
+		},
+		{
+			"name": "DC_Project4",
+			"path": "../../../DC_Project4"
 		},
 		{
 			"name": "dslabs",

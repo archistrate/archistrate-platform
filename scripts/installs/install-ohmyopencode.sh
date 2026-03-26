@@ -30,43 +30,54 @@ cat > "$OPENCODE_CONFIG_DIR/opencode.json" << 'EOJSON'
 EOJSON
 
 # Configure oh-my-opencode agents to use GitHub Copilot models
+# Models mapped to omo defaults (https://github.com/code-yeongyu/oh-my-openagent/blob/dev/docs/reference/configuration.md)
+# using github-copilot as the provider for all.
+#
+# Default → GitHub Copilot equivalent:
+#   sisyphus:          claude-opus-4-6       → github-copilot/claude-opus-4.6
+#   hephaestus:        gpt-5.3-codex         → github-copilot/gpt-5.3-codex
+#   oracle:            gpt-5.4               → github-copilot/gpt-5.4
+#   librarian:         gemini-3-flash        → github-copilot/claude-haiku-4.5  (Gemini unavailable via Copilot; haiku is the closest fast/cheap model)
+#   explore:           grok-code-fast-1      → github-copilot/grok-code-fast-1
+#   multimodal-looker: gpt-5.3-codex         → github-copilot/gpt-5.3-codex
+#   momus/metis:       follow oracle/sisyphus family
+#   visual-engineering: gemini-3.1-pro       → github-copilot/claude-sonnet-4.6 (Gemini unavailable via Copilot)
+#   ultrabrain:        gpt-5.2-codex         → github-copilot/gpt-5.4           (closest high-reasoning GPT on Copilot)
+#   quick:             gpt-5-nano            → github-copilot/gpt-5.3-codex     (smallest available GPT on Copilot)
 cat > "$OPENCODE_CONFIG_DIR/oh-my-opencode.json" << 'EOJSON'
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-opencode/master/assets/oh-my-opencode.schema.json",
   "model_fallback": false,
   "agents": {
     "sisyphus": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/claude-opus-4.6"
     },
     "hephaestus": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/gpt-5.3-codex"
     },
     "prometheus": {
-      "model": "github-copilot/claude-sonnet-4.6"
-    },
-    "plan": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/claude-opus-4.6"
     },
     "metis": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/claude-opus-4.6"
     },
     "oracle": {
-      "model": "github-copilot/claude-sonnet-4.6"
-    },
-    "librarian": {
-      "model": "github-copilot/claude-sonnet-4.6"
-    },
-    "explore": {
-      "model": "github-copilot/claude-sonnet-4.6"
-    },
-    "multimodal-looker": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/gpt-5.4"
     },
     "momus": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/gpt-5.4"
+    },
+    "librarian": {
+      "model": "github-copilot/claude-haiku-4.5"
+    },
+    "explore": {
+      "model": "github-copilot/grok-code-fast-1"
+    },
+    "multimodal-looker": {
+      "model": "github-copilot/gpt-5.3-codex"
     },
     "atlas": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/claude-opus-4.6"
     }
   },
   "categories": {
@@ -74,10 +85,10 @@ cat > "$OPENCODE_CONFIG_DIR/oh-my-opencode.json" << 'EOJSON'
       "model": "github-copilot/claude-sonnet-4.6"
     },
     "ultrabrain": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/gpt-5.4"
     },
     "quick": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/gpt-5.3-codex"
     },
     "unspecified-low": {
       "model": "github-copilot/claude-sonnet-4.6"
@@ -89,7 +100,7 @@ cat > "$OPENCODE_CONFIG_DIR/oh-my-opencode.json" << 'EOJSON'
       "model": "github-copilot/claude-sonnet-4.6"
     },
     "deep": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/claude-opus-4.6"
     },
     "artistry": {
       "model": "github-copilot/claude-sonnet-4.6"
