@@ -35,8 +35,10 @@ ENABLED TOOLS:
 {{- end }}
 
 ENABLED AGENTS:
-{{- range $agent, $config := .Values.agents }}
-{{- if $config.enabled }}
+{{- $agents := list "k8s-agent" "kgateway-agent" "istio-agent" "promql-agent" "observability-agent" "argo-rollouts-agent" "helm-agent" "cilium-policy-agent" "cilium-manager-agent" "cilium-debug-agent" }}
+{{- range $agent := $agents }}
+{{- $config := index $.Values $agent }}
+{{- if and $config (ne ($config.enabled | toString) "false") }}
   - {{ $agent }}
 {{- end }}
 {{- end }}
@@ -55,7 +57,6 @@ TROUBLESHOOTING:
   - Check pod status: kubectl -n {{ include "kagent.namespace" . }} get pods
   - View events: kubectl -n {{ include "kagent.namespace" . }} get events --sort-by='.lastTimestamp'
   - Controller logs: kubectl -n {{ include "kagent.namespace" . }} logs -l app.kubernetes.io/component=controller -f
-
 DOCUMENTATION:
   Visit https://kagent.dev for comprehensive documentation and examples.
 

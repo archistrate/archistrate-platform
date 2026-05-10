@@ -51,12 +51,30 @@ Allows overriding it for multi-namespace deployments in combined charts.
 {{- end }}
 
 {{/*
-Watch namespaces - transforms list of namespaces cached by the controller into comma-separated string
-Removes duplicates
+Watch namespaces - transforms list of namespaces cached by the controller into comma-separated string.
+Precedence: controller.watchNamespaces (explicit override) > rbac.namespaces > empty (watch all).
 */}}
 {{- define "kagent.watchNamespaces" -}}
-{{- $nsSet := dict }}
-{{- .Values.controller.watchNamespaces | default list | uniq | join "," }}
+{{- if .Values.controller.watchNamespaces -}}
+  {{- .Values.controller.watchNamespaces | uniq | join "," -}}
+{{- else if and .Values.rbac .Values.rbac.namespaces -}}
+  {{- .Values.rbac.namespaces | uniq | join "," -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Guards on the rbac block
+*/}}
+{{- define "kagent.rbac.validate" -}}
+{{- if and .Values.rbac (hasKey .Values.rbac "clusterScoped") -}}
+{{- fail "rbac.clusterScoped has been removed. Leave rbac.namespaces empty for cluster-scoped RBAC, or set rbac.namespaces=[<ns>, ...] for namespaced RBAC." -}}
+{{- end -}}
+{{- if and .Values.rbac .Values.rbac.namespaces -}}
+{{- $installNs := include "kagent.namespace" . -}}
+{{- if not (has $installNs .Values.rbac.namespaces) -}}
+{{- fail (printf "rbac.namespaces is set but does not include the install namespace %q" $installNs) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -146,3 +164,30 @@ A2A Base URL - computes the default URL based on the controller service name if 
 {{- printf "http://%s-controller.%s.svc.cluster.local:%d" (include "kagent.fullname" .) (include "kagent.namespace" .) (.Values.controller.service.ports.port | int) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Controller Service host:port for nginx upstream (no scheme).
+*/}}
+{{- define "kagent.controllerServiceAuthority" -}}
+{{- printf "%s-controller.%s.svc.cluster.local:%d" (include "kagent.fullname" .) (include "kagent.namespace" .) (.Values.controller.service.ports.port | int) -}}
+{{- end -}}
+
+{{/*
+In-cluster HTTP API base for Next.js server-side calls (includes /api).
+*/}}
+{{- define "kagent.controllerInternalHttpApiBase" -}}
+{{- printf "http://%s/api" (include "kagent.controllerServiceAuthority" .) -}}
+{{- end -}}
+
+{{/*
+imagePullSecrets from global values (for subchart usage).
+Reads .Values.global.imagePullSecrets set by the parent chart.
+*/}}
+{{- define "kagent.imagePullSecrets" -}}
+{{- $global := ((.Values.global).imagePullSecrets) | default list -}}
+{{- if $global -}}
+imagePullSecrets:
+{{- toYaml $global | nindent 2 }}
+{{- end -}}
+{{- end -}}
+
