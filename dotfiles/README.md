@@ -35,13 +35,13 @@ https://stackoverflow.com/questions/16004076/python-importing-a-module-that-impo
 - argo workflows
 - argo events
 
-- build-kind.sh
+- deploy/kind/deploy-kind.sh
     - metrics server
     - prometheus
 
 
-./build-kind.sh
-./build-argo-cd.sh
+./scripts/deploy/kind/deploy-kind.sh
+./scripts/deploy/kind/deploy-argo-cd.sh
 
 
-./shutdown-kind.sh
+./scripts/deploy/kind/shutdown-kind.sh

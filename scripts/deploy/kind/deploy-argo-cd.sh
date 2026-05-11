@@ -1,12 +1,12 @@
 #!/bin/sh
 
-KINDCONFIG_PATH="$(cd "$(dirname "$0")/../kind" && pwd)/kind-config.yaml"
+KINDCONFIG_PATH="$(cd "$(dirname "$0")/../../../kind" && pwd)/kind-config.yaml"
 echo "$KINDCONFIG_PATH"
 export KINDCONFIG="$KINDCONFIG_PATH"
 
 # Install Argo CD via Helm - Non-HA version
 # Multi-tenant > Cluster > Non-HA Install
-helm upgrade -i argo-cd ../helm/charts/argo-cd -n argocd --create-namespace -f ../helm/charts/argo-cd/values.yaml
+helm upgrade -i argo-cd ../../../helm/charts/argo-cd -n argocd --create-namespace -f ../../../helm/charts/argo-cd/values.yaml
 
 # Host entry to add
 HOST_ENTRY="127.0.0.1   argocd.local"

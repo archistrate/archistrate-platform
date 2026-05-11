@@ -26,18 +26,18 @@ fi
 if ! kubectl get crd agents.kagent.dev >/dev/null 2>&1; then
     echo "kagent CRDs not found. Installing kagent CRDs via local Helm chart..."
     # helm upgrade --install kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds \
-    helm upgrade --install kagent-crds ../helm/charts/kagent-crds \
+    helm upgrade --install kagent-crds ../../../helm/charts/kagent-crds \
         --namespace kagent \
         --create-namespace \
-        --values ../helm/charts/kagent-crds/values.yaml \
+        --values ../../../helm/charts/kagent-crds/values.yaml \
         --wait
 else
     echo "kagent CRDs already present. Ensuring local chart deployment is up to date..."
     # helm upgrade --install kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds \
-    helm upgrade --install kagent-crds ../helm/charts/kagent-crds \
+    helm upgrade --install kagent-crds ../../../helm/charts/kagent-crds \
         --namespace kagent \
         --create-namespace \
-        --values ../helm/charts/kagent-crds/values.yaml \
+        --values ../../../helm/charts/kagent-crds/values.yaml \
         --wait
 fi
 
@@ -54,9 +54,9 @@ fi
 
 echo "Installing/Upgrading kagent via local Helm chart..."
 # helm upgrade --install kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent \
-helm upgrade --install kagent ../helm/charts/kagent \
+helm upgrade --install kagent ../../../helm/charts/kagent \
     --namespace kagent \
-    --values ../helm/charts/kagent/values.yaml \
+    --values ../../../helm/charts/kagent/values.yaml \
     --wait
 
     #--set cilium.enabled=false \

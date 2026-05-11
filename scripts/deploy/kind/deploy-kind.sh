@@ -10,14 +10,14 @@ else
 fi
 
 #KUBECONFIG_PATH="$(dirname "$0")/../kind/kind-config.yaml"
-KINDCONFIG_PATH="$(cd "$(dirname "$0")/../kind" && pwd)/kind-config.yaml"
+KINDCONFIG_PATH="$(cd "$(dirname "$0")/../../../kind" && pwd)/kind-config.yaml"
 echo "$KINDCONFIG_PATH"
 export KINDCONFIG="$KINDCONFIG_PATH"
 
 #export KUBECONFIG=~/.kube/config_kind
 export KUBECONFIG="$HOME/.kube/config_kind"
 
-LOCAL_MOUNT="$(cd "$(dirname "$0")/../.." && pwd)/local_mount"
+LOCAL_MOUNT="$(cd "$(dirname "$0")/../../../.." && pwd)/local_mount"
 mkdir -p "$LOCAL_MOUNT"
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
 echo "$LOCAL_MOUNT"
@@ -43,4 +43,4 @@ sed "${SED_I_BAK[@]}" -E "s|(^[[:space:]]*- hostPath:).*|\1|" "$KINDCONFIG_PATH"
 # Load Images into K8s (as proxy for downloading from container registry)
 #kind load docker-image XXX:latest --name $cluster
 
-./build-nginx.sh
+./deploy-nginx.sh
