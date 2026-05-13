@@ -17,6 +17,37 @@ else
     exit 1
 fi
 
+# Host entry to add
+HOST_ENTRY="127.0.0.1   kagent.local"
+
+# Check if the entry already exists in /etc/hosts
+if grep -q "kagent.local" /etc/hosts; then
+    echo "Entry 'kagent.local' already exists in /etc/hosts"
+else
+    echo "Adding '$HOST_ENTRY' to /etc/hosts..."
+    echo "$HOST_ENTRY" | sudo tee -a /etc/hosts > /dev/null
+    echo "Entry added successfully!"
+fi
+
+# Add entry to Windows hosts file (WSL)
+WIN_HOSTS="/mnt/c/Windows/System32/drivers/etc/hosts"
+if [[ -f "$WIN_HOSTS" ]]; then
+    if grep -q "kagent.local" "$WIN_HOSTS"; then
+        echo "Entry 'kagent.local' already exists in Windows hosts file"
+    else
+        echo "Adding '$HOST_ENTRY' to Windows hosts file..."
+        if powershell.exe -Command "Add-Content -Path 'C:\Windows\System32\drivers\etc\hosts' -Value '$HOST_ENTRY'" 2>/dev/null; then
+            echo "Windows hosts entry added successfully!"
+        else
+            echo "Warning: could not write to Windows hosts file (requires admin)."
+            echo "Run this in an elevated PowerShell to add it manually:"
+            echo "  Add-Content -Path 'C:\\Windows\\System32\\drivers\\etc\\hosts' -Value '$HOST_ENTRY'"
+        fi
+    fi
+else
+    echo "Windows hosts file not found at $WIN_HOSTS (skipping)"
+fi
+
 if ! kubectl cluster-info >/dev/null 2>&1; then
     echo "Error: kubernetes cluster is unreachable using KUBECONFIG=$KUBECONFIG"
     exit 1
@@ -43,7 +74,6 @@ fi
 
 #--version 0.7.4 \
 
-
 # If secret does not exist, create it:
 if ! kubectl -n kagent get secret kagent-openai >/dev/null 2>&1; then
     echo "Creating kagent-openai secret..."
@@ -59,13 +89,4 @@ helm upgrade --install kagent ../../../helm/charts/kagent \
     --values ../../../helm/charts/kagent/values.yaml \
     --wait
 
-    #--set cilium.enabled=false \
-    #--set providers.default=openAI \
-    #--set providers.anthropic.enabled=false \
-    #--set providers.openAI.enabled=true \
-    #--set providers.default=openAI \
-    #--set providers.anthropic.enabled=false \
-    #--set providers.openAI.enabled=true \
-    #--set providers.openAI.apiKey="$OPENAI_API_KEY" \
-    
 # helm uninstall kagent -n kagent

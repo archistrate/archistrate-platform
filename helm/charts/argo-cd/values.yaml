@@ -1993,7 +1993,7 @@ server:
   imagePullSecrets: []
 
   # -- Additional command line arguments to pass to Argo CD server
-  extraArgs: #[]
+  extraArgs:
     - --insecure
 
   # -- Environment variables to pass to Argo CD server
@@ -2391,7 +2391,7 @@ server:
   # Argo CD server ingress configuration
   ingress:
     # -- Enable an ingress resource for the Argo CD server
-    enabled: true
+    enabled: false
     # -- Specific implementation for ingress controller. One of `generic`, `aws` or `gke`
     ## Additional configuration might be required in related configuration sections
     controller: generic
@@ -2595,7 +2595,7 @@ server:
   # Refer to https://gateway-api.sigs.k8s.io/implementations/ for controller-specific details
   httproute:
     # -- Enable HTTPRoute resource for Argo CD server (Gateway API)
-    enabled: false
+    enabled: true
     # -- Additional HTTPRoute labels
     labels: {}
     # -- Additional HTTPRoute annotations
@@ -2603,14 +2603,14 @@ server:
     # -- Gateway API parentRefs for the HTTPRoute
     ## Must reference an existing Gateway
     # @default -- `[]` (See [values.yaml])
-    parentRefs: []
-      # - name: example-gateway
-      #   namespace: example-gateway-namespace
-      #   sectionName: https
+    parentRefs:
+      - name: distributed-gateway
+        namespace: kgateway-system
+        sectionName: https
     # -- List of hostnames for the HTTPRoute
     # @default -- `[]` (See [values.yaml])
-    hostnames: []
-      # - argocd.example.com
+    hostnames:
+      - argocd.local
     # -- HTTPRoute rules configuration
     # @default -- `[]` (See [values.yaml])
     rules:

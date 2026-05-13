@@ -43,4 +43,5 @@ sed "${SED_I_BAK[@]}" -E "s|(^[[:space:]]*- hostPath:).*|\1|" "$KINDCONFIG_PATH"
 # Load Images into K8s (as proxy for downloading from container registry)
 #kind load docker-image XXX:latest --name $cluster
 
-./deploy-nginx.sh
+# ./deploy-nginx.sh
+./deploy-kgateway.sh

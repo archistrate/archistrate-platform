@@ -267,6 +267,15 @@ ui:
       port: 8080
       targetPort: 8080
     annotations: {}
+  httproute:
+    enabled: true
+    annotations: {}
+    parentRefs:
+      - name: distributed-gateway
+        namespace: kgateway-system
+        sectionName: https
+    hostnames:
+      - kagent.local
   # Authentication redirect configuration
   # Change this if using a different auth proxy (e.g., Pomerium, Authelia)
   auth:
