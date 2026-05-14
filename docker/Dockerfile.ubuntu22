@@ -246,7 +246,7 @@ RUN curl --proto '=https' --tlsv1.3 https://sh.rustup.rs -sSf | sh -s -- -y && \
     echo 'export RUST_SRC_PATH="$(rustc --print sysroot)/lib/rustlib/src/rust/src"' >> ~/.bashrc
 ENV RUST_SRC_PATH="$(rustc --print sysroot)/lib/rustlib/src/rust/src"
 
-# Create custom Python 3.11 environment
+# Create custom Python PYTHON_VERSION_MAJOR environment
 # TODO: Figure out how to make this work without dependency on local folder structure
 COPY "requirements.txt" "/opt/requirements.txt"
 RUN mkdir -p ${HOME}/python/envs
