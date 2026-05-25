@@ -12,10 +12,11 @@ curl -fsSL https://opencode.ai/install | bash
 bash "$(dirname "$0")/install-homebrew.sh"
 eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv 2>/dev/null)" || true
 
-# Ensure node/npx is available for oh-my-opencode
-if ! command -v npx &>/dev/null; then
-    echo "Node.js not found. Installing via Homebrew..."
-    brew install node
+# Ensure bun/bunx is available for oh-my-opencode
+if ! command -v bunx &>/dev/null; then
+    echo "Bun not found. Installing via official installer..."
+    curl -fsSL https://bun.sh/install | bash
+    export PATH="$HOME/.bun/bin:$PATH"
 fi
 
 # Ensure opencode config dir and base config before oh-my-opencode install
@@ -29,37 +30,49 @@ cat > "$OPENCODE_CONFIG_DIR/opencode.json" << 'EOJSON'
 }
 EOJSON
 
-# Configure oh-my-opencode agents to use GitHub Copilot models
-# Models mapped to omo defaults (https://github.com/code-yeongyu/oh-my-openagent/blob/dev/docs/reference/configuration.md)
-# using github-copilot as the provider for all.
+# Configure oh-my-openagent models using your available GitHub Copilot providers.
+# Current upstream behavior uses oh-my-openagent.json as the canonical runtime file;
+# oh-my-opencode.json is treated as legacy compatibility.
 #
-# Default → GitHub Copilot equivalent:
-#   sisyphus:          claude-opus-4-6       → github-copilot/claude-opus-4.6
-#   hephaestus:        gpt-5.3-codex         → github-copilot/gpt-5.3-codex
-#   oracle:            gpt-5.4               → github-copilot/gpt-5.4
-#   librarian:         gemini-3-flash        → github-copilot/claude-haiku-4.5  (Gemini unavailable via Copilot; haiku is the closest fast/cheap model)
-#   explore:           grok-code-fast-1      → github-copilot/grok-code-fast-1
-#   multimodal-looker: gpt-5.3-codex         → github-copilot/gpt-5.3-codex
-#   momus/metis:       follow oracle/sisyphus family
-#   visual-engineering: gemini-3.1-pro       → github-copilot/claude-sonnet-4.6 (Gemini unavailable via Copilot)
-#   ultrabrain:        gpt-5.2-codex         → github-copilot/gpt-5.4           (closest high-reasoning GPT on Copilot)
-#   quick:             gpt-5-nano            → github-copilot/gpt-5.3-codex     (smallest available GPT on Copilot)
-cat > "$OPENCODE_CONFIG_DIR/oh-my-opencode.json" << 'EOJSON'
+# Mapping notes:
+#   - High reasoning: gpt-5.4 (oracle, momus, ultrabrain, deep)
+#   - Coding specialist: gpt-5.3-codex (hephaestus)
+#   - Balanced general-purpose: claude-sonnet-4.6 (sisyphus, prometheus, unspecified-high, writing, artistry)
+#   - Fast/low-cost: claude-haiku-4.5 (librarian, quick, unspecified-low)
+#   - Multimodal/visual: gemini-3.1-pro (multimodal-looker, visual-engineering)
+#   - Broad exploration: gemini-2.5-pro (explore, atlas)
+
+# Install oh-my-openagent
+# Adjust flags to match your subscriptions:
+#   --claude=yes|max20   --openai=yes|no   --gemini=yes|no
+#   --copilot=yes|no     --opencode-zen=yes|no
+bunx oh-my-openagent install --no-tui \
+    --claude=no \
+    --openai=no \
+    --gemini=no \
+    --copilot=yes \
+    --opencode-zen=no \
+    --zai-coding-plan=no
+
+# Write canonical runtime config after install.
+# The installer regenerates oh-my-openagent.json with defaults, so we apply our
+# model mapping afterward and mirror it to the legacy oh-my-opencode.json.
+cat > "$OPENCODE_CONFIG_DIR/oh-my-openagent.json" << 'EOJSON'
 {
-  "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-opencode/master/assets/oh-my-opencode.schema.json",
+  "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/oh-my-opencode.schema.json",
   "model_fallback": false,
   "agents": {
     "sisyphus": {
-      "model": "github-copilot/claude-opus-4.6"
+      "model": "github-copilot/claude-sonnet-4.6"
     },
     "hephaestus": {
       "model": "github-copilot/gpt-5.3-codex"
     },
     "prometheus": {
-      "model": "github-copilot/claude-opus-4.6"
+      "model": "github-copilot/claude-sonnet-4.6"
     },
     "metis": {
-      "model": "github-copilot/claude-opus-4.6"
+      "model": "github-copilot/gpt-5.4"
     },
     "oracle": {
       "model": "github-copilot/gpt-5.4"
@@ -71,27 +84,27 @@ cat > "$OPENCODE_CONFIG_DIR/oh-my-opencode.json" << 'EOJSON'
       "model": "github-copilot/claude-haiku-4.5"
     },
     "explore": {
-      "model": "github-copilot/grok-code-fast-1"
+      "model": "github-copilot/gemini-2.5-pro"
     },
     "multimodal-looker": {
-      "model": "github-copilot/gpt-5.3-codex"
+      "model": "github-copilot/gemini-3.1-pro"
     },
     "atlas": {
-      "model": "github-copilot/claude-opus-4.6"
+      "model": "github-copilot/gemini-2.5-pro"
     }
   },
   "categories": {
     "visual-engineering": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/gemini-3.1-pro"
     },
     "ultrabrain": {
       "model": "github-copilot/gpt-5.4"
     },
     "quick": {
-      "model": "github-copilot/gpt-5.3-codex"
+      "model": "github-copilot/claude-haiku-4.5"
     },
     "unspecified-low": {
-      "model": "github-copilot/claude-sonnet-4.6"
+      "model": "github-copilot/claude-haiku-4.5"
     },
     "unspecified-high": {
       "model": "github-copilot/claude-sonnet-4.6"
@@ -100,7 +113,7 @@ cat > "$OPENCODE_CONFIG_DIR/oh-my-opencode.json" << 'EOJSON'
       "model": "github-copilot/claude-sonnet-4.6"
     },
     "deep": {
-      "model": "github-copilot/claude-opus-4.6"
+      "model": "github-copilot/gpt-5.4"
     },
     "artistry": {
       "model": "github-copilot/claude-sonnet-4.6"
@@ -109,17 +122,7 @@ cat > "$OPENCODE_CONFIG_DIR/oh-my-opencode.json" << 'EOJSON'
 }
 EOJSON
 
-# Install oh-my-opencode
-# Adjust flags to match your subscriptions:
-#   --claude=yes|max20   --openai=yes|no   --gemini=yes|no
-#   --copilot=yes|no     --opencode-zen=yes|no
-npx --yes oh-my-opencode install --no-tui \
-    --claude=no \
-    --openai=no \
-    --gemini=no \
-    --copilot=yes \
-    --opencode-zen=no \
-    --zai-coding-plan=no
+cp "$OPENCODE_CONFIG_DIR/oh-my-openagent.json" "$OPENCODE_CONFIG_DIR/oh-my-opencode.json"
 
 # opencode
 # opencode auth login

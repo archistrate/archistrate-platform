@@ -1,9 +1,6 @@
 certifi
 googleapis-common-protos
-grpcio==1.64.1
-grpcio
-grpcio
-grpcio
+grpcio==1.80.0
 numpy
 pandas
 protobuf
