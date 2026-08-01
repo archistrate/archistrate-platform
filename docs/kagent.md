@@ -1,7 +1,7 @@
 
 # helm uninstall kagent -n kagent
 
-# export OPENAI_API_KEY="<revoked-key>"
+# export OPENAI_API_KEY="<KEY>"
 # curl -s https://raw.githubusercontent.com/kagent-dev/kagent/refs/heads/main/scripts/get-kagent | bash -s -- --version $KAGENT_VERSION
 # kagent install --namespace kagent
 # kubectl get pod -n kagent

@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+# CloudNativePG Cluster.
+#
+# Uses the PostgreSQL image MIRRORED to your GHCR namespace by the
+# mirror-postgres workflow, and credentials materialized by External Secrets.
+#
+# PLACEHOLDER: <REGISTRY_NAMESPACE> is substituted at deploy time by
+# deploy-postgres.sh from registry.target in variables.yaml. If you apply this
+# manifest directly (e.g. via ArgoCD), replace it or use a Kustomize/Helm
+# overlay to inject the value.
+# ---------------------------------------------------------------------------
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  namespace: postgres
+spec:
+  instances: 3
+
+  # Mirrored image from GHCR. Both <REGISTRY_NAMESPACE> and <POSTGRES_VERSION>
+  # are substituted at deploy time by deploy-postgres.sh from variables.yaml
+  # (registry.target and images.postgres.tag).
+  imageName: "ghcr.io/<REGISTRY_NAMESPACE>/images/postgresql:<POSTGRES_VERSION>"
+
+  # Superuser credential synced by ESO (kubernetes.io/basic-auth).
+  enableSuperuserAccess: true
+  superuserSecret:
+    name: postgres-superuser
+
+  storage:
+    size: 5Gi
+    # Uses the KIND local-path StorageClass. Leave empty for cluster default.
+    storageClass: standard
+
+  bootstrap:
+    initdb:
+      database: appdb
+      owner: appuser
+      # Application role credential synced by ESO.
+      secret:
+        name: postgres-app
+
+  # Conservative resources suitable for local KIND.
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+  monitoring:
+    enablePodMonitor: false

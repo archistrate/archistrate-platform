@@ -9,4 +9,7 @@ helm pull argo/argo-cd
 helm pull argo/argo-workflows
 helm pull argo/argo-events
 
-tar -xvf <helm_name_version>.tgz
+
+
+Usage:
+`tar -xvf <helm_name_version>.tgz`
