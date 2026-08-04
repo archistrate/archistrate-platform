@@ -9,8 +9,7 @@ esac
 ARCH="${1:-$HOST_ARCH}"
 echo "Building for architecture: $ARCH"
 
-#SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
-SCRIPT_DIR="$(cd "$(dirname "$0")/../../docker" && pwd)/"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)/"
 echo "Dev Environment Script Directory: $SCRIPT_DIR"
 
 # Use subshell to prevent changing the directory when called by parnet script

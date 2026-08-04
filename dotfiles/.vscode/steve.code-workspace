@@ -92,6 +92,7 @@
 	"settings": {
 		"files.autoSave": "afterDelay",
 		"files.autoSaveDelay": 100,
+		"rust-analyzer.server.path": "/home/steve/.cargo/bin/rust-analyzer",
 		"rust-analyzer.linkedProjects": [
 			"/home/steve/repos/rust-mapreduce/rust_mapreduce/Cargo.toml",
 			"/home/steve/repos/rust-cookbook/Cargo.toml",

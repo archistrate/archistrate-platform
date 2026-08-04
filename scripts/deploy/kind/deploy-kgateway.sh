@@ -143,6 +143,12 @@ spec:
       certificateRefs:
       - name: distributed-tls
         namespace: $KGATEWAY_NAMESPACE
+  - name: postgres
+    protocol: TCP
+    port: 5432
+    allowedRoutes:
+      namespaces:
+        from: All
 EOF
 
 # --- Wait for proxy deployment to be created by kgateway controller ---
@@ -186,8 +192,9 @@ kubectl patch deployment distributed-gateway \
               {
                 "name": "kgateway-proxy",
                 "ports": [
-                  {"name": "http",  "containerPort": 80,  "hostPort": 80,  "protocol": "TCP"},
-                  {"name": "https", "containerPort": 443, "hostPort": 443, "protocol": "TCP"}
+                  {"name": "http",     "containerPort": 80,   "hostPort": 80,   "protocol": "TCP"},
+                  {"name": "https",    "containerPort": 443,  "hostPort": 443,  "protocol": "TCP"},
+                  {"name": "postgres", "containerPort": 5432, "hostPort": 5432, "protocol": "TCP"}
                 ]
               }
             ]

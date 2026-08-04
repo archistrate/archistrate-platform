@@ -1,0 +1,120 @@
+# ---------------------------------------------------------------------------
+# PostgreSQL dedicated storage resources.
+#
+# Creates a separate StorageClass (postgres-local-path) and three static local
+# PersistentVolumes pinned to the KIND worker node.
+#
+# PVCs are NOT pre-created here. CloudNativePG creates them with its own
+# required internal annotations. CNPG-created PVCs will bind to these PVs
+# automatically via StorageClass + capacity + accessMode matching.
+#
+# Why a dedicated StorageClass?
+#   - reclaimPolicy: Retain — data on the node is preserved even if the PVC
+#     is deleted accidentally or the cluster is torn down.
+#   - Keeps postgres storage clearly separate from other workloads using the
+#     default "standard" (Delete) class.
+#
+# KIND note: PV paths (/opt/postgres-data/instance-*) must exist inside the
+# KIND worker node container. The deploy-postgres.sh script creates them via
+# docker exec. In production replace with your cloud StorageClass and remove
+# this file — CNPG will provision PVCs dynamically.
+# ---------------------------------------------------------------------------
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: postgres-local-path
+  annotations:
+    storageclass.kubernetes.io/description: >
+      Dedicated StorageClass for PostgreSQL (CloudNativePG).
+      Retain policy — PV data survives PVC deletion.
+# Static provisioner; PVs are pre-created below.
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+# WaitForFirstConsumer delays PV binding until a pod is scheduled,
+# ensuring the pod and PV land on the same node.
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+# PersistentVolume for postgres instance 1
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: postgres-pv-1
+  labels:
+    app: postgres
+    instance: "1"
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: postgres-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/postgres-data/instance-1
+  # Pin to the KIND worker node where postgres pods are scheduled.
+  # In production, replace the hostname value with your target node.
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - distributed-cluster-worker
+---
+# PersistentVolume for postgres instance 2
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: postgres-pv-2
+  labels:
+    app: postgres
+    instance: "2"
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: postgres-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/postgres-data/instance-2
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - distributed-cluster-worker
+---
+# PersistentVolume for postgres instance 3
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: postgres-pv-3
+  labels:
+    app: postgres
+    instance: "3"
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: postgres-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/postgres-data/instance-3
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - distributed-cluster-worker

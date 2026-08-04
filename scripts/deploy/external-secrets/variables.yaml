@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+# Central version + registry manifest for the External Secrets Operator (ESO).
+#
+# ESO is SHARED infrastructure: it syncs secrets from an external vault into
+# native Kubernetes Secrets for ANY workload (PostgreSQL, apps, etc.). It is
+# intentionally deployed independently of any single consumer.
+#
+# This is the SINGLE SOURCE OF TRUTH consumed by:
+#   - .github/workflows/mirror-external-secrets.yml  (CI: mirror chart + image)
+#   - scripts/deploy/external-secrets/deploy-external-secrets.sh  (deploy)
+#   - scripts/deploy/external-secrets/validate-helm.sh  (pre-upgrade compare)
+#   - scripts/deploy/external-secrets/argocd-application.yaml  (CD placeholder)
+#
+# Version + registry are shared across ALL environments (kind/dev/prod) so a
+# single artifact is promoted through each stage. Only per-environment VALUES
+# overlays differ (see <env>/values/values.yaml).
+#
+# To bump a version: edit the value here, commit, and the mirror pipeline will
+# publish the new artifact to your GHCR namespace. Nothing is vendored into git.
+# ---------------------------------------------------------------------------
+
+registry:
+  # -- Upstream/source registry that hosts the ORIGINAL chart & image.
+  source: "ghcr.io/external-secrets"
+
+  # -- Target registry that everything is MIRRORED into (your GHCR namespace).
+  #    PLACEHOLDER: replace <REGISTRY_NAMESPACE> with your GitHub org/user,
+  #    e.g. "ghcr.io/senglehardt". Charts land under <target>/charts/... and
+  #    images under <target>/images/...
+  target: "ghcr.io/senglehardt"
+
+# Helm charts to mirror (pulled from an HTTP repo, pushed to GHCR as OCI).
+helmCharts:
+  externalSecrets:
+    # External Secrets Operator Helm chart.
+    # NOTE: the ESO chart moved to a 2.x version scheme (chart 2.8.0 => app v2.8.0).
+    sourceRepo: "https://charts.external-secrets.io"
+    name: "external-secrets"
+    version: "2.8.0"
+    # Mirrored to: oci://<registry.target>/charts/external-secrets:<version>
+    targetPath: "charts"
+
+# OCI container images to mirror (source registry -> your GHCR namespace).
+images:
+  externalSecrets:
+    # ESO controller image (also used by the webhook & cert-controller).
+    # NOTE: keep `tag` aligned with the chart appVersion above. The chart's
+    # default image.tag IS its appVersion; deploy-external-secrets.sh overrides
+    # image.repository/tag so all ESO pods pull from the GHCR mirror.
+    source: "ghcr.io/external-secrets/external-secrets"
+    tag: "v2.8.0"
+    # Mirrored to: <registry.target>/images/external-secrets:<tag>
+    targetPath: "images"

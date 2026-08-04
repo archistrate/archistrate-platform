@@ -1,8 +1,10 @@
 #!/bin/bash
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+
 export NAMESPACE=distributed
 export CLUSTER_NAME="distributed-cluster"
-KINDCONFIG_PATH="$(cd "$(dirname "$0")/../../../kind" && pwd)/kind-config.yaml"
+KINDCONFIG_PATH="$(cd "$SCRIPT_DIR/../../../kind" && pwd)/kind-config.yaml"
 echo "$KINDCONFIG_PATH"
 export KINDCONFIG="$KINDCONFIG_PATH"
 
