@@ -3,8 +3,13 @@
 #
 # This is the SINGLE SOURCE OF TRUTH consumed by:
 #   - .github/workflows/mirror-postgres.yml  (CI: mirror charts + images to GHCR)
-#   - scripts/deploy/kind/postgres/deploy-postgres.sh  (local KIND deploy)
-#   - scripts/deploy/kind/postgres/argocd-application.yaml  (CD placeholder)
+#   - scripts/deploy/postgres/deploy-postgres.sh  (local/env deploy)
+#   - scripts/deploy/postgres/validate-helm.sh  (pre-upgrade compare)
+#   - scripts/deploy/postgres/argocd-application.yaml  (CD placeholder)
+#
+# Version + registry are shared across ALL environments (kind/dev/prod) so a
+# single artifact is promoted through each stage. Only per-environment VALUES
+# overlays differ (see <env>/values/values.yaml).
 #
 # To bump a version: edit the value here, commit, and the mirror pipeline will
 # publish the new artifact to your GHCR namespace. Nothing is vendored into git.
@@ -32,7 +37,7 @@ helmCharts:
 
 # NOTE: The External Secrets Operator is SHARED infrastructure and is deployed
 # independently. Its chart/image versions live in
-# scripts/deploy/kind/external-secrets/variables.yaml. This stack only defines
+# scripts/deploy/external-secrets/variables.yaml. This stack only defines
 # the postgres-specific SecretStore/ExternalSecret in external-secrets.yaml.
 
 # OCI container images to mirror (source registry -> your GHCR namespace).

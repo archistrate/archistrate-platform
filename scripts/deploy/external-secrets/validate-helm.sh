@@ -44,16 +44,35 @@ echo "  chart: $CHART_REF:$CHART_VERSION"
 echo "  image tag: $IMAGE_TAG"
 echo "  env values: $CONFIG_VALUES"
 
-if helm status "$RELEASE_NAME" -n "$NAMESPACE" >/dev/null 2>&1; then
-  echo "==> Capturing current Helm release values"
-  helm get values "$RELEASE_NAME" -n "$NAMESPACE" -o yaml > "$CURRENT_RELEASE_VALUES"
-  echo "Current release values written to: $CURRENT_RELEASE_VALUES"
-else
-  echo "==> No existing Helm release found for '$RELEASE_NAME' in namespace '$NAMESPACE'."
-  echo "Skipping current release export because this is a first-time install."
-  echo "The current-release values file will stay empty until the release exists."
-  : > "$CURRENT_RELEASE_VALUES"
-fi
+# Keep the snapshot fresh regardless of run order; sets
+# RELEASE_SNAPSHOT_POPULATED=1 only when a live release was actually captured.
+RELEASE_SNAPSHOT_POPULATED=0
+refresh_release_snapshot() {
+  local out="$1"
+  mkdir -p "$(dirname "$out")"
+  if helm status "$RELEASE_NAME" -n "$NAMESPACE" >/dev/null 2>&1; then
+    if helm get values "$RELEASE_NAME" -n "$NAMESPACE" -o yaml > "$out" 2>/dev/null; then
+      RELEASE_SNAPSHOT_POPULATED=1
+      local n
+      n="$(grep -cvE '^[[:space:]]*(#|$)' "$out" 2>/dev/null || true)"
+      echo "==> Release '$RELEASE_NAME' found in '$NAMESPACE'; captured ${n:-0} value line(s)."
+      echo "    -> $out"
+    else
+      echo "==> WARNING: could not read values for '$RELEASE_NAME'; leaving snapshot unchanged."
+    fi
+  else
+    {
+      echo "# No live Helm release '$RELEASE_NAME' in namespace '$NAMESPACE'"
+      echo "# as of $(date -u '+%Y-%m-%dT%H:%M:%SZ')."
+      echo "# First-time install: this snapshot populates after the deploy script runs."
+    } > "$out"
+    echo "==> No live release '$RELEASE_NAME' in '$NAMESPACE' (first install)."
+    echo "    Wrote placeholder note -> $out"
+  fi
+}
+
+echo "==> Refreshing current-release snapshot"
+refresh_release_snapshot "$CURRENT_RELEASE_VALUES"
 
 echo "==> Pulling chart defaults from the mirrored OCI chart"
 helm show values "$CHART_REF" --version "$CHART_VERSION" > "$NEW_CHART_VALUES"
@@ -62,7 +81,7 @@ echo "Chart defaults written to: $NEW_CHART_VALUES"
 echo "==> Your environment override file remains at: $CONFIG_VALUES"
 echo "Use it as the merge target when you want to combine the current release values with the new chart defaults."
 
-if command -v diff >/dev/null 2>&1 && [[ -s "$CURRENT_RELEASE_VALUES" ]] && [[ -s "$NEW_CHART_VALUES" ]]; then
+if command -v diff >/dev/null 2>&1 && [[ "$RELEASE_SNAPSHOT_POPULATED" == "1" ]] && [[ -s "$NEW_CHART_VALUES" ]]; then
   echo "==> Comparing current release values with the new chart defaults"
   diff -u "$CURRENT_RELEASE_VALUES" "$NEW_CHART_VALUES" || true
 fi

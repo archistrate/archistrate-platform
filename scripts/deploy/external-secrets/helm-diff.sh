@@ -28,6 +28,8 @@ VARIABLES_FILE="$SCRIPT_DIR/variables.yaml"
 VALUES_FILE="$ENV_DIR/values/values.yaml"
 RELEASE_NAME="${HELM_RELEASE_NAME:-external-secrets}"
 NAMESPACE="${HELM_NAMESPACE:-external-secrets}"
+VALUES_DIR="$ENV_DIR/values"
+CURRENT_RELEASE_VALUES="$VALUES_DIR/current-release-values.yaml"
 
 require_yq() { command -v yq >/dev/null 2>&1 || { echo "Error: yq is required."; exit 1; }; }
 require_yq
@@ -56,6 +58,30 @@ echo "==> Pre-upgrade diff for environment: $ENVIRONMENT"
 echo "  release : $RELEASE_NAME (namespace: $NAMESPACE)"
 echo "  chart   : $CHART_REF:$CHART_VERSION"
 echo "  values  : $VALUES_FILE"
+
+# Keep <env>/values/current-release-values.yaml fresh regardless of run order.
+refresh_release_snapshot() {
+  local out="$1"
+  mkdir -p "$(dirname "$out")"
+  if helm status "$RELEASE_NAME" -n "$NAMESPACE" >/dev/null 2>&1; then
+    if helm get values "$RELEASE_NAME" -n "$NAMESPACE" -o yaml > "$out" 2>/dev/null; then
+      local n
+      n="$(grep -cvE '^[[:space:]]*(#|$)' "$out" 2>/dev/null || true)"
+      echo "==> Snapshot refreshed: '$RELEASE_NAME' has ${n:-0} value line(s) -> $out"
+    else
+      echo "==> WARNING: could not read values for '$RELEASE_NAME'; leaving snapshot unchanged."
+    fi
+  else
+    {
+      echo "# No live Helm release '$RELEASE_NAME' in namespace '$NAMESPACE'"
+      echo "# as of $(date -u '+%Y-%m-%dT%H:%M:%SZ')."
+      echo "# First-time install: this snapshot populates after the deploy script runs."
+    } > "$out"
+    echo "==> No live release '$RELEASE_NAME'; wrote placeholder note -> $out"
+  fi
+}
+
+refresh_release_snapshot "$CURRENT_RELEASE_VALUES"
 
 # --- Detect the helm-diff plugin --------------------------------------------
 has_helm_diff() {

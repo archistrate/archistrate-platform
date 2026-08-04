@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # Mirror the PostgreSQL (CloudNativePG) stack into GitHub Container Registry.
 #
-# Reads scripts/deploy/kind/postgres/variables.yaml and mirrors:
+# Reads scripts/deploy/postgres/variables.yaml and mirrors:
 #   - Helm charts (HTTP repo -> GHCR OCI)
 #   - Container images (source registry -> GHCR)
 #
@@ -15,17 +15,28 @@
 name: mirror-postgres
 
 on:
-  # Run when the version manifest changes.
+  # Canonical publish: runs when the version manifest changes on main.
   push:
-    branches: ["**"]
+    branches:
+      - main
+      # Candidate branches: publish a testable artifact to GHCR BEFORE merging
+      # to main. This breaks the "chicken-and-egg" (deploy needs GHCR, GHCR needs
+      # a merge) by letting you mirror from a branch, validate in kind, then PR.
+      - "mirror/**"
+      - "release/**"
     paths:
-      - "scripts/deploy/kind/postgres/variables.yaml"
+      - "scripts/deploy/postgres/variables.yaml"
       - ".github/workflows/mirror-postgres.yml"
-  # Allow manual runs.
-  workflow_dispatch: {}
+  # Allow manual runs from ANY branch (select the branch in the Actions UI).
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why are you running this mirror manually?"
+        required: false
+        default: "manual candidate publish"
 
 env:
-  VARIABLES_FILE: scripts/deploy/kind/postgres/variables.yaml
+  VARIABLES_FILE: scripts/deploy/postgres/variables.yaml
 
 permissions:
   contents: read

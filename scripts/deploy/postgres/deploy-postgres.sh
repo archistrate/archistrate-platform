@@ -1,13 +1,21 @@
 #!/bin/bash
 # ---------------------------------------------------------------------------
-# Deploy the PostgreSQL (CloudNativePG) stack to a local KIND cluster.
+# Deploy the PostgreSQL (CloudNativePG) stack to a target environment.
 #
 # Pulls the CloudNativePG operator Helm chart and the PostgreSQL image from YOUR
 # GHCR namespace (mirrored by the mirror-postgres GitHub Actions workflow).
 # Nothing is vendored into git.
 #
+# Version/registry is shared across environments (single source of truth in
+# variables.yaml). Only per-environment VALUES overlays differ
+# (see <env>/values/values.yaml). Promotion re-points an environment at the
+# same already-published artifact; it never rebuilds.
+#
+# Usage:
+#   ./deploy-postgres.sh [environment]      # environment defaults to "kind"
+#
 # Prereqs:
-#   - A running KIND cluster (scripts/deploy/kind/deploy-kind.sh)
+#   - A running cluster for the selected environment
 #   - The External Secrets Operator installed (shared infra):
 #       ../external-secrets/deploy-external-secrets.sh
 #   - helm, kubectl, yq installed
@@ -17,10 +25,38 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ENVIRONMENT="${1:-kind}"
+ENV_DIR="$SCRIPT_DIR/$ENVIRONMENT"
+# Version/registry is shared across environments (single source of truth).
+# Only the values overlay differs per environment.
 VARIABLES_FILE="$SCRIPT_DIR/variables.yaml"
+VALUES_FILE="$ENV_DIR/values/values.yaml"
 
-# --- kubeconfig selection (mirrors deploy-kagent.sh) ------------------------
-PREFERRED_KUBECONFIG="$HOME/.kube/config_kind"
+if [[ ! -d "$ENV_DIR" ]]; then
+    echo "Error: environment '$ENVIRONMENT' is not configured."
+    echo "Expected directory: $ENV_DIR"
+    exit 1
+fi
+
+if [[ ! -f "$VARIABLES_FILE" ]]; then
+    echo "Error: shared variables file not found: $VARIABLES_FILE"
+    exit 1
+fi
+
+if [[ ! -f "$VALUES_FILE" ]]; then
+    echo "Error: values file not found for environment '$ENVIRONMENT': $VALUES_FILE"
+    exit 1
+fi
+
+# --- kubeconfig selection (mirrors deploy-external-secrets.sh) ---------------
+case "$ENVIRONMENT" in
+    kind)
+        PREFERRED_KUBECONFIG="$HOME/.kube/config_kind"
+        ;;
+    *)
+        PREFERRED_KUBECONFIG="$HOME/.kube/config"
+        ;;
+esac
 FALLBACK_KUBECONFIG="$HOME/.kube/config"
 if [[ -f "$PREFERRED_KUBECONFIG" ]] && kubectl --kubeconfig "$PREFERRED_KUBECONFIG" config current-context >/dev/null 2>&1; then
     export KUBECONFIG="$PREFERRED_KUBECONFIG"
@@ -88,10 +124,12 @@ CNPG_VER="$(yq -r '.helmCharts.cloudnativePg.version' "$VARIABLES_FILE")"
 CNPG_OP_TAG="$(yq -r '.images.cnpgOperator.tag' "$VARIABLES_FILE")"
 PG_TAG="$(yq -r '.images.postgres.tag' "$VARIABLES_FILE")"
 
+echo "Environment     : $ENVIRONMENT"
 echo "Target registry : $TARGET"
 echo "CNPG chart      : $CNPG_VER"
 echo "CNPG operator   : $TARGET/images/cloudnative-pg:$CNPG_OP_TAG"
 echo "Postgres image  : $TARGET/images/postgresql:$PG_TAG"
+echo "Values file     : $VALUES_FILE"
 
 echo "==> Ensuring GHCR pull secret is available in CNPG namespaces..."
 ensure_pull_secret cnpg-system
@@ -109,19 +147,17 @@ if ! kubectl get crd externalsecrets.external-secrets.io >/dev/null 2>&1; then
 fi
 
 # --- 1) CloudNativePG operator (from mirrored GHCR chart) --------------------
-# Override the chart's operator image so it pulls from the GHCR mirror rather
-# than upstream. `image.tag` defaults to the chart appVersion; we pin it to
-# images.cnpgOperator.tag in variables.yaml. When bumping the chart, set that
-# tag to the operator version the new chart release actually ships.
+# The per-environment values overlay pins the operator image to the GHCR mirror
+# and wires the image pull secret. `image.tag` defaults to the chart appVersion;
+# the overlay pins it to images.cnpgOperator.tag. When bumping the chart, set
+# that tag to the operator version the new chart release actually ships.
 echo "==> Installing CloudNativePG operator..."
 helm upgrade --install cloudnative-pg \
     "oci://${TARGET}/charts/cloudnative-pg" \
     --version "${CNPG_VER}" \
     --namespace cnpg-system \
     --create-namespace \
-    --set "image.repository=${TARGET}/images/cloudnative-pg" \
-    --set "image.tag=${CNPG_OP_TAG}" \
-    --set "imagePullSecrets[0].name=${PULL_SECRET_NAME}" \
+    -f "$VALUES_FILE" \
     --wait
 
 # --- 2) Namespace + secret wiring + cluster ---------------------------------
@@ -129,17 +165,22 @@ echo "==> Creating postgres namespace..."
 kubectl create namespace postgres --dry-run=client -o yaml | kubectl apply -f -
 
 echo "==> Ensuring postgres data directories exist on KIND worker node..."
-if docker inspect distributed-cluster-worker >/dev/null 2>&1; then
-    docker exec distributed-cluster-worker mkdir -p \
-        /opt/postgres-data/instance-1 \
-        /opt/postgres-data/instance-2 \
-        /opt/postgres-data/instance-3
-else
-    echo "    Skipping: distributed-cluster-worker container not found (non-KIND env)."
-fi
+if [[ "$ENVIRONMENT" == "kind" ]]; then
+    if docker inspect distributed-cluster-worker >/dev/null 2>&1; then
+        docker exec distributed-cluster-worker mkdir -p \
+            /opt/postgres-data/instance-1 \
+            /opt/postgres-data/instance-2 \
+            /opt/postgres-data/instance-3
+    else
+        echo "    Skipping: distributed-cluster-worker container not found (non-KIND env)."
+    fi
 
-echo "==> Applying dedicated StorageClass, PVs, and PVCs..."
-kubectl apply -f "$SCRIPT_DIR/postgres-storage.yaml"
+    echo "==> Applying dedicated StorageClass, PVs, and PVCs (KIND local-path)..."
+    kubectl apply -f "$SCRIPT_DIR/postgres-storage.yaml"
+else
+    echo "    Skipping KIND-specific local storage prep for environment '$ENVIRONMENT'."
+    echo "    Configure a cloud StorageClass in postgres-cluster.yaml for dev/prod."
+fi
 
 echo "==> Applying External Secrets (SecretStore + ExternalSecret placeholders)..."
 echo "    NOTE: fill in the <...> vault placeholders in external-secrets.yaml first."

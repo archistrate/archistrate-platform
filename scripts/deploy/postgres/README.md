@@ -27,12 +27,46 @@ there. Benefits:
 
 | File | Purpose |
 | --- | --- |
-| [`variables.yaml`](variables.yaml) | Versions + registry names (single source of truth). |
-| [`../../../../.github/workflows/mirror-postgres.yml`](../../../../.github/workflows/mirror-postgres.yml) | CI: mirror charts + images → GHCR. |
+| [`variables.yaml`](variables.yaml) | Shared CNPG chart + image versions and registry (single source of truth, all environments). |
+| `<env>/values/values.yaml` | Per-environment CNPG operator **overrides only** (`kind`, `dev`, `prod`). |
+| [`../../../../.github/workflows/mirror-postgres.yml`](../../../../.github/workflows/mirror-postgres.yml) | CI: mirror charts + images → GHCR (main, `mirror/**`, `release/**`, or manual). |
 | [`external-secrets.yaml`](external-secrets.yaml) | Postgres-specific ESO `SecretStore` + `ExternalSecret` (vault placeholders). |
 | [`postgres-cluster.yaml`](postgres-cluster.yaml) | CNPG `Cluster` using the mirrored image + synced secrets. |
-| [`deploy-postgres.sh`](deploy-postgres.sh) | Deploy the stack to KIND (requires ESO already installed). |
+| [`postgres-storage.yaml`](postgres-storage.yaml) | KIND-only dedicated StorageClass + PVs (Retain). |
+| [`postgres-databases.yaml`](postgres-databases.yaml) | Extra databases via the CNPG `Database` CRD. |
+| [`deploy-postgres.sh`](deploy-postgres.sh) | Install/upgrade the stack for an environment from the mirror. |
+| [`validate-helm.sh`](validate-helm.sh) | Snapshot current-release vs. new-chart operator values before an upgrade. |
+| [`helm-diff.sh`](helm-diff.sh) | Render the operator manifest delta an upgrade would apply (plugin + fallback). |
+| [`RUNBOOK.md`](RUNBOOK.md) | Step-by-step publish / compare / deploy / rollback / promote procedures. |
 | [`argocd-application.yaml`](argocd-application.yaml) | CD placeholder for ArgoCD (commented). |
+
+## End-to-end release flow
+
+Two decoupled pipelines: **artifacts** (versioned, mirrored to GHCR, immutable)
+and **config** (which version + values each environment runs, tracked in git).
+Promotion re-points config at an already-published artifact — it never rebuilds.
+`kind`/`dev`/`prod` are **environments (directories)**, not git branches.
+
+```mermaid
+flowchart LR
+    A[Bump version in variables.yaml] --> B[Push mirror/** branch]
+    B --> C[CI mirrors chart + images to GHCR]
+    C --> D[validate-helm.sh + helm-diff.sh: review]
+    D --> E[deploy-postgres.sh kind]
+    E --> F[Verify cluster Ready in kind]
+    F --> G[PR to main records validated version]
+    G --> H[deploy dev: same artifact]
+    H --> I[deploy prod: same artifact/digest]
+```
+
+1. **Bump** the shared version in [`variables.yaml`](variables.yaml).
+2. **Publish** the artifact to GHCR by pushing a `mirror/**` (or `release/**`)
+   branch, or via manual dispatch — no merge to `main` required to test.
+3. **Compare** before applying: `./validate-helm.sh kind` then `./helm-diff.sh kind`.
+4. **Deploy** to kind: `./deploy-postgres.sh kind`, then verify.
+5. **Record** by merging the PR to `main`.
+6. **Promote** the same artifact to `dev`, then `prod`, changing only the target
+   environment (see [`RUNBOOK.md`](RUNBOOK.md)).
 
 ## 1. Configure the registry (required placeholder)
 
