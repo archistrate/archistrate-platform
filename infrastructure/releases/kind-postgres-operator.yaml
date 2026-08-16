@@ -1,0 +1,42 @@
+# ---------------------------------------------------------------------------
+# ArgoCD Application — CloudNativePG OPERATOR (kind).
+#
+# Multi-source Application: the vendored operator chart is rendered with the
+# environment-specific values file pulled from the same repo via the `$values`
+# ref. Promote by copying this file per environment and changing the name,
+# destination, and the environment path in valueFiles.
+#
+# Sync order: the operator (wave 0) installs before the cluster (wave 1).
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-postgres-operator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  sources:
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      path: infrastructure/charts/cloudnative-pg-operator
+      helm:
+        releaseName: cloudnative-pg
+        valueFiles:
+          - $values/infrastructure/environments/kind/postgres/operator-values.yaml
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

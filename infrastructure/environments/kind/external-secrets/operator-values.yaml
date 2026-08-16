@@ -1,0 +1,18 @@
+# ---------------------------------------------------------------------------
+# External Secrets Operator chart values — kind (local).
+#
+# Chart:  infrastructure/charts/external-secrets (external-secrets 2.8.0)
+# Only OVERRIDES belong here; chart defaults ship with the vendored chart.
+#
+# The controller/webhook/cert-controller image is pulled from the GHCR mirror
+# (infrastructure/images/external-secrets/images.yaml), pinned to the appVersion
+# the chart ships (v2.8.0).
+# ---------------------------------------------------------------------------
+installCRDs: true
+
+image:
+  repository: "ghcr.io/senglehardt/images/external-secrets"
+  tag: "v2.8.0"
+
+imagePullSecrets:
+  - name: ghcr-pull-secret

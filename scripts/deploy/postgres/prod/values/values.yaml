@@ -1,8 +1,0 @@
-# CloudNativePG operator chart overrides for prod.
-# Only OVERRIDES belong here; chart defaults come from the mirrored chart.
-# The operator controller image is pulled from the GHCR mirror.
-image:
-  repository: "ghcr.io/senglehardt/images/cloudnative-pg"
-  tag: "1.30.0"
-imagePullSecrets:
-  - name: ghcr-pull-secret

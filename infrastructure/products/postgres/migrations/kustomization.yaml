@@ -1,0 +1,33 @@
+# ---------------------------------------------------------------------------
+# Kustomization: build the `postgres-migrations` ConfigMap from the SQL files.
+#
+# CNPG's postInitApplicationSQLRefs (see the commented example in each
+# environment's postgres/cluster-values.yaml) references this ConfigMap by a
+# FIXED name, so the hash suffix is disabled to keep the name exactly
+# `postgres-migrations`. Each SQL file becomes a key in the ConfigMap.
+#
+# Apply into the postgres namespace:
+#   kubectl apply -k infrastructure/products/postgres/migrations/
+#
+# Or preview the generated ConfigMap:
+#   kubectl kustomize infrastructure/products/postgres/migrations/
+#
+# GitOps: the ArgoCD Applications infrastructure/releases/<env>-postgres-migrations.yaml
+# reconcile this directory (kustomize source) at sync-wave 0, before the cluster
+# (wave 1) bootstraps.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: postgres
+
+generatorOptions:
+  # Keep the name exactly `postgres-migrations` (referenced by the Cluster CR).
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: postgres-migrations
+    files:
+      - 001-init.sql
+      - 002-add-users.sql
+      - 003-add-indexes.sql

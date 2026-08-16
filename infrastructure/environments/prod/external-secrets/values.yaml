@@ -1,0 +1,4 @@
+# external-secrets chart values — prod (PLACEHOLDER).
+# Populate when the external-secrets platform is onboarded. Chart is vendored under
+# infrastructure/charts/external-secrets/ once pinned in infrastructure/registry.yaml.
+{}

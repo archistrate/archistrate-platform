@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# Apply / sync the ArgoCD Application manifests for an environment.
+#
+# Applies infrastructure/releases/<env>-*.yaml to the cluster (registering the
+# Applications with ArgoCD) and, if the argocd CLI is available and you are
+# logged in, triggers a sync and waits for health.
+#
+# GitOps note: with automated sync enabled on the Applications, applying the
+# release manifests is enough — ArgoCD reconciles the rest. The `argocd app
+# sync` calls just make the first convergence synchronous/observable.
+#
+# Usage:
+#   scripts/argocd/argocd-sync.sh [env]     # env defaults to kind
+#
+# Env:
+#   ARGOCD_TARGET_REVISION=<branch>   (local/dev) point the env's COMPONENT
+#     Applications at a pushed git branch instead of the revision baked into the
+#     manifests (main), bypassing the app-of-apps root so its self-heal won't
+#     revert the override. Reset by re-running WITHOUT the variable.
+# ---------------------------------------------------------------------------
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+RELEASES="$REPO_ROOT/infrastructure/releases"
+ENV="${1:-kind}"
+
+command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required."; exit 1; }
+
+shopt -s nullglob
+
+# Prefer the highest-level entrypoint so ArgoCD enforces ordering top-down:
+#   1. ROOT app-of-apps        <env>.yaml            (aggregates product parents)
+#   2. product app-of-apps     <env>-<product>.yaml  (aggregates component apps)
+#   3. individual component     <env>-<product>-<comp>.yaml
+# Applying the root alone reconciles the entire tree; the lower tiers are
+# fallbacks when a higher tier is absent.
+ROOT="$RELEASES/${ENV}.yaml"
+TARGET_REVISION="${ARGOCD_TARGET_REVISION:-}"
+
+parents=()
+components=()
+for f in "$RELEASES/${ENV}-"*.yaml; do
+  base="$(basename "$f" .yaml)"      # e.g. kind-postgres OR kind-postgres-operator
+  rest="${base#${ENV}-}"             # e.g. postgres   OR postgres-operator
+  if [[ "$rest" != *-* ]]; then parents+=("$f"); else components+=("$f"); fi
+done
+
+if [[ -n "$TARGET_REVISION" ]]; then
+  # LOCAL/DEV override: apply the leaf component Applications directly with
+  # targetRevision rewritten to a pushed branch. Bypass the app-of-apps root so
+  # its self-heal doesn't revert the change back to git's baked-in revision.
+  command -v yq >/dev/null 2>&1 || { echo "Error: yq is required for ARGOCD_TARGET_REVISION."; exit 1; }
+  apps=("${components[@]}")
+  echo "==> LOCAL OVERRIDE: '$ENV' component Applications -> revision '$TARGET_REVISION'"
+  echo "    (bypassing the app-of-apps root; reset with: scripts/argocd/argocd-sync.sh $ENV)"
+  if kubectl -n argocd get application "$ENV" >/dev/null 2>&1; then
+    echo "    WARNING: app-of-apps '$ENV' exists and its self-heal will revert this override."
+    echo "    Stop it first: kubectl -n argocd delete app $ENV --cascade=orphan  (and any ${ENV}-<product> parents)"
+  fi
+elif [[ -f "$ROOT" ]]; then
+  apps=("$ROOT")
+  echo "==> Registering ArgoCD ROOT app-of-apps for '$ENV':"
+elif [[ ${#parents[@]} -gt 0 ]]; then
+  apps=("${parents[@]}")
+  echo "==> No root app; registering product app-of-apps parent(s) for '$ENV':"
+else
+  apps=("$RELEASES/${ENV}-"*.yaml)
+  echo "==> No app-of-apps; registering individual Applications for '$ENV':"
+fi
+
+if [[ ${#apps[@]} -eq 0 ]]; then
+  echo "Error: no release manifests found for env '$ENV' in $RELEASES."
+  exit 1
+fi
+
+# Ensure the environment's AppProject exists before its Applications reference it.
+PROJECT="$REPO_ROOT/infrastructure/projects/${ENV}.yaml"
+if [[ -f "$PROJECT" ]]; then
+  echo "==> Ensuring AppProject '${ENV}'"
+  kubectl apply -f "$PROJECT"
+fi
+
+for a in "${apps[@]}"; do echo "    - ${a#$REPO_ROOT/}"; done
+
+if [[ -n "$TARGET_REVISION" ]]; then
+  for a in "${apps[@]}"; do
+    TR="$TARGET_REVISION" yq '(.. | select(has("targetRevision")).targetRevision) = strenv(TR)' "$a" \
+      | kubectl apply -f -
+  done
+else
+  kubectl apply $(printf ' -f %q' "${apps[@]}")
+fi
+
+# Optional: drive a synchronous sync if the argocd CLI is configured.
+if command -v argocd >/dev/null 2>&1 && argocd account get-user-info >/dev/null 2>&1; then
+  # For an app-of-apps entrypoint this syncs the top app; descendants follow
+  # their sync-waves (wave 0 operator+migrations, then wave 1 cluster).
+  for a in "${apps[@]}"; do
+    name="$(yq -r '.metadata.name' "$a" 2>/dev/null || basename "$a" .yaml)"
+    echo "==> argocd sync $name"
+    argocd app sync "$name" --prune || true
+    argocd app wait "$name" --health --timeout 300 || true
+  done
+else
+  echo "==> argocd CLI not logged in; Applications will reconcile via automated sync."
+  echo "    Watch: kubectl -n argocd get applications | grep '^${ENV}'"
+fi
+

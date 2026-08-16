@@ -1,0 +1,20 @@
+# ---------------------------------------------------------------------------
+# CloudNativePG OPERATOR chart values — prod (PLACEHOLDER).
+#
+# Placeholder for a managed cluster (AKS/EKS). Mirror image + pull secret as in
+# dev; add production hardening (resources, priorityClass, nodeSelector) here.
+# ---------------------------------------------------------------------------
+image:
+  repository: "ghcr.io/senglehardt/images/cloudnative-pg"
+  tag: "1.30.0"
+
+imagePullSecrets:
+  - name: ghcr-pull-secret
+
+# resources:
+#   requests:
+#     cpu: 200m
+#     memory: 200Mi
+#   limits:
+#     cpu: 500m
+#     memory: 500Mi

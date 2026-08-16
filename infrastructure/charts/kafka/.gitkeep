@@ -1,0 +1,3 @@
+# Vendored chart placeholder — kafka.
+# Populate by running scripts/staging/mirror-charts.sh once an upstream chart is
+# pinned in infrastructure/registry.yaml.

@@ -1,0 +1,33 @@
+# ArgoCD Application — CloudNativePG OPERATOR (prod). PLACEHOLDER for AKS/EKS.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-postgres-operator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  sources:
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      path: infrastructure/charts/cloudnative-pg-operator
+      helm:
+        releaseName: cloudnative-pg
+        valueFiles:
+          - $values/infrastructure/environments/prod/postgres/operator-values.yaml
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

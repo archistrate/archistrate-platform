@@ -1,3 +1,0 @@
-# Placeholder ArgoCD Application for kind (postgres / CloudNativePG operator).
-# Promote the SAME GHCR artifact through kind -> dev -> prod by pointing each
-# environment at the shared chart version with its own values overlay.

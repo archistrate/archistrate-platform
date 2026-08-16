@@ -1,0 +1,27 @@
+# ArgoCD AppProject — dev environment. PLACEHOLDER for AKS/EKS.
+# Scopes dev Applications. For a remote cluster, change the destination server
+# from the in-cluster URL to the registered dev cluster URL.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: dev
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: "dev environment (postgres, ...)."
+  sourceRepos:
+    - https://github.com/senglehardt/devenv.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: argocd
+    - server: https://kubernetes.default.svc
+      namespace: cnpg-system
+    - server: https://kubernetes.default.svc
+      namespace: postgres
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

@@ -1,0 +1,28 @@
+# ArgoCD AppProject — prod environment. PLACEHOLDER for AKS/EKS.
+# Scopes prod Applications. For a remote cluster, change the destination server
+# from the in-cluster URL to the registered prod cluster URL, and tighten the
+# resource whitelists to the minimum required set.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: prod
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: "prod environment (postgres, ...)."
+  sourceRepos:
+    - https://github.com/senglehardt/devenv.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: argocd
+    - server: https://kubernetes.default.svc
+      namespace: cnpg-system
+    - server: https://kubernetes.default.svc
+      namespace: postgres
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

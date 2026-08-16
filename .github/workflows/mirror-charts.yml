@@ -1,0 +1,66 @@
+# ---------------------------------------------------------------------------
+# Mirror upstream Helm charts into infrastructure/charts/ and open a PR when the
+# vendored copy changes.
+#
+# Reads chart pins from infrastructure/registry.yaml, re-vendors each chart with
+# scripts/staging/mirror-charts.sh, and if anything changed opens a PR. Bump a
+# chart by editing its `version` in registry.yaml (or run on a schedule to catch
+# upstream refreshes at the same pin).
+# ---------------------------------------------------------------------------
+name: mirror-charts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/registry.yaml"
+      - "scripts/staging/mirror-charts.sh"
+      - ".github/workflows/mirror-charts.yml"
+  schedule:
+    # Weekly drift check (Mon 06:00 UTC).
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      charts:
+        description: "Space-separated chart names to refresh (blank = all pinned)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install helm + yq
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          sudo curl -fsSL -o /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+
+      - name: Vendor charts
+        run: |
+          set -euo pipefail
+          chmod +x scripts/staging/mirror-charts.sh
+          scripts/staging/mirror-charts.sh ${{ github.event.inputs.charts }}
+
+      - name: Open PR on change
+        uses: peter-evans/create-pull-request@v6
+        with:
+          commit-message: "chore(charts): mirror upstream Helm charts"
+          title: "chore(charts): update vendored Helm charts"
+          body: |
+            Automated re-vendor of upstream Helm charts into
+            `infrastructure/charts/` by the `mirror-charts` workflow.
+
+            Review the chart diff before merging.
+          branch: automation/mirror-charts
+          delete-branch: true
+          add-paths: |
+            infrastructure/charts/**

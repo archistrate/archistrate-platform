@@ -1,0 +1,4 @@
+# kagent chart values — prod (PLACEHOLDER).
+# Populate when the kagent platform is onboarded. Chart is vendored under
+# infrastructure/charts/kagent/ once pinned in infrastructure/registry.yaml.
+{}

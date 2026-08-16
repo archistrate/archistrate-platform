@@ -1,0 +1,21 @@
+# ---------------------------------------------------------------------------
+# CloudNativePG OPERATOR chart values — dev (PLACEHOLDER).
+#
+# Placeholder for a managed cluster (AKS/EKS). The operator image is still
+# pulled from the GHCR mirror; adjust the pull-secret wiring for your cloud.
+# ---------------------------------------------------------------------------
+image:
+  repository: "ghcr.io/senglehardt/images/cloudnative-pg"
+  tag: "1.30.0"
+
+imagePullSecrets:
+  - name: ghcr-pull-secret
+
+# Recommended for shared/managed clusters — request resources for the operator.
+# resources:
+#   requests:
+#     cpu: 100m
+#     memory: 100Mi
+#   limits:
+#     cpu: 200m
+#     memory: 200Mi

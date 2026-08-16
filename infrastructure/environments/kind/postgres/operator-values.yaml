@@ -1,0 +1,16 @@
+# ---------------------------------------------------------------------------
+# CloudNativePG OPERATOR chart values — kind (local).
+#
+# Chart:  infrastructure/charts/cloudnative-pg-operator (cnpg/cloudnative-pg 0.29.0)
+# Only OVERRIDES belong here; chart defaults ship with the vendored chart.
+#
+# The operator controller image is pulled from the GHCR mirror
+# (infrastructure/images/cloudnative-pg-operator/images.yaml), pinned to the
+# operator version the chart's appVersion ships (1.30.0).
+# ---------------------------------------------------------------------------
+image:
+  repository: "ghcr.io/senglehardt/images/cloudnative-pg"
+  tag: "1.30.0"
+
+imagePullSecrets:
+  - name: ghcr-pull-secret

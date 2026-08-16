@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# ArgoCD Application — CloudNativePG CLUSTER (kind).
+#
+# Renders the vendored cluster chart with the kind cluster values. This
+# replaces the hand-written postgres-cluster.yaml — the Cluster CR, managed
+# roles, and databases are now chart-managed.
+#
+# Prerequisites (applied out-of-band by scripts/manual/deploy-postgres.sh, or
+# a platform-bootstrap Application):
+#   - postgres namespace + ESO SecretStore/ExternalSecrets (external-secrets.yaml)
+#   - kind-only StorageClass/PVs (storage.yaml)
+#   - NetworkPolicy/TCPRoute (networking.yaml)
+# The operator Application (sync-wave 0) must be healthy first.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-postgres-cluster
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: postgres
+  sources:
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      path: infrastructure/charts/cloudnative-pg-cluster
+      helm:
+        releaseName: postgres
+        valueFiles:
+          - $values/infrastructure/environments/kind/postgres/cluster-values.yaml
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

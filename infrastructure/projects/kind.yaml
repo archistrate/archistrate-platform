@@ -1,0 +1,45 @@
+# ---------------------------------------------------------------------------
+# ArgoCD AppProject — kind environment.
+#
+# Scopes every kind Application (root -> product parents -> components) to:
+#   * a single source repo (this monorepo),
+#   * the namespaces the kind stack deploys into,
+#   * cluster/namespace resource kinds (permissive here; tighten per policy).
+#
+# Must exist BEFORE the kind root app-of-apps (which references `project: kind`).
+# Applied by scripts/argocd/deploy-argo-cd.sh and scripts/argocd/argocd-sync.sh.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: kind
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: "kind environment (postgres, ...)."
+  sourceRepos:
+    - https://github.com/senglehardt/devenv.git
+  destinations:
+    # argocd: where the app-of-apps creates child Application CRs.
+    - server: https://kubernetes.default.svc
+      namespace: argocd
+    # cnpg-system: CloudNativePG operator.
+    - server: https://kubernetes.default.svc
+      namespace: cnpg-system
+    # postgres: cluster, databases, migrations ConfigMap, ESO wiring.
+    - server: https://kubernetes.default.svc
+      namespace: postgres
+    # external-secrets: the External Secrets Operator (shared infra).
+    - server: https://kubernetes.default.svc
+      namespace: external-secrets
+    # Future products add their namespaces here (e.g. kafka, kagent).
+  # Permissive whitelists — the operator chart installs CRDs/ClusterRoles and the
+  # storage manifest creates a StorageClass/PVs. Tighten to specific groups/kinds
+  # once the resource set is stable.
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

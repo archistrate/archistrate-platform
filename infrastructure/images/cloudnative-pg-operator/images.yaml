@@ -1,0 +1,17 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — CloudNativePG operator.
+#
+# The operator chart runs a single controller image. The same image is used
+# for the operator's init/bootstrap containers, so one entry covers both.
+#
+# `digest` is populated by scripts/staging/mirror-images.sh (and the
+# mirror-images workflow) after the image is copied to the GHCR mirror. Pinning
+# to a digest gives deterministic, tamper-evident deployments.
+# ---------------------------------------------------------------------------
+images:
+  - name: cloudnative-pg
+    role: operator
+    source: "ghcr.io/cloudnative-pg/cloudnative-pg"
+    tag: "1.30.0"
+    # Mirrored to: <registry.target>/images/cloudnative-pg:<tag>
+    digest: ""

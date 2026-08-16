@@ -1,0 +1,45 @@
+# ---------------------------------------------------------------------------
+# Validate vendored charts + all environment values files.
+#
+# Runs on PRs and pushes that touch the infrastructure tree:
+#   - helm lint  + helm template for BOTH postgres charts against every env
+#   - YAML validity for every *-values.yaml
+# Mirrors scripts/staging/validate-helm.sh so CI == local.
+# ---------------------------------------------------------------------------
+name: helm-validate
+
+on:
+  pull_request:
+    paths:
+      - "infrastructure/charts/**"
+      - "infrastructure/environments/**"
+      - "scripts/staging/validate-helm.sh"
+      - ".github/workflows/helm-validate.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/charts/**"
+      - "infrastructure/environments/**"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install helm + yq
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          sudo curl -fsSL -o /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+
+      - name: Validate charts + values (lint, template, yaml)
+        run: |
+          chmod +x scripts/staging/validate-helm.sh
+          scripts/staging/validate-helm.sh kind dev prod

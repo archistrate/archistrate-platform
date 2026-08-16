@@ -1,0 +1,4 @@
+# kafka chart values — kind (PLACEHOLDER).
+# Populate when the kafka platform is onboarded. Chart is vendored under
+# infrastructure/charts/kafka/ once pinned in infrastructure/registry.yaml.
+{}

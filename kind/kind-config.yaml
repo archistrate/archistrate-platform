@@ -38,6 +38,22 @@ nodes:
   #image: kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
   image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
   extraMounts:
-  - hostPath:
-    containerPath: /mnt/kubernetes_local_storage
+  # hostPath values are EMPTY on purpose. deploy-kind.sh injects them at deploy
+  # time (keyed by containerPath) and blanks them again afterwards, so no
+  # machine-specific host paths are committed. Do NOT run `kind create` with this
+  # file directly — use deploy-kind.sh, which fills the hostPaths first.
+  - containerPath: /mnt/kubernetes_local_storage
+    hostPath:
     #readOnly: false
+  # --- Persistent data (survives `kind delete` + recreate) -------------------
+  # Postgres local PVs. containerPath values MUST match the PV .local.path in
+  # infrastructure/environments/kind/postgres/manifests/storage.yaml.
+  - containerPath: /opt/postgres-data/instance-1
+    hostPath:
+  - containerPath: /opt/postgres-data/instance-2
+    hostPath:
+  - containerPath: /opt/postgres-data/instance-3
+    hostPath:
+  # kagent data.
+  - containerPath: /opt/kagent-data
+    hostPath:

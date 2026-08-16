@@ -1,0 +1,38 @@
+# ---------------------------------------------------------------------------
+# ArgoCD Application — postgres migrations ConfigMap (kind).
+#
+# Kustomize source: builds the `postgres-migrations` ConfigMap from the SQL
+# files in infrastructure/products/postgres/migrations/ (via configMapGenerator).
+#
+# sync-wave "0" ensures the ConfigMap exists BEFORE the cluster (wave 1)
+# bootstraps, so CNPG's postInitApplicationSQLRefs can read it. Enabling the
+# bootstrap SQL is a per-env opt-in: uncomment postInitApplicationSQLRefs in
+# environments/kind/postgres/cluster-values.yaml. The ConfigMap is harmless if
+# left unreferenced.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-postgres-migrations
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: postgres
+  source:
+    repoURL: https://github.com/senglehardt/devenv.git
+    targetRevision: main
+    # Directory contains a kustomization.yaml → ArgoCD uses the kustomize source.
+    path: infrastructure/products/postgres/migrations
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

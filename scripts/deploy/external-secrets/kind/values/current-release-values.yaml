@@ -1,6 +1,0 @@
-image:
-  repository: ghcr.io/senglehardt/images/external-secrets
-  tag: v2.8.0
-imagePullSecrets:
-- name: ghcr-pull-secret
-installCRDs: true

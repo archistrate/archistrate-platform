@@ -1,0 +1,94 @@
+# ---------------------------------------------------------------------------
+# Mirror container images into GHCR on EVERY branch push, and (on main only)
+# open a PR when the recorded digests change.
+#
+# Reads registry.target from infrastructure/registry.yaml and the image lists
+# from infrastructure/images/<component>/images.yaml, copies each image to the
+# GHCR mirror with crane, and writes the resulting digest back into images.yaml.
+# Mirroring runs for feature branches too so they can pull the image from GHCR
+# for kind testing; whether an environment USES a tag is governed by its values
+# file, so mirroring is side-effect-free until a values overlay references the
+# new tag. The digest-update PR is opened only on main.
+# ---------------------------------------------------------------------------
+name: mirror-images
+
+on:
+  push:
+    # Every branch (not just main) so feature branches can pull the mirrored
+    # image from GHCR for kind testing. Skip automation branches to avoid loops.
+    branches-ignore:
+      - "automation/**"
+    paths:
+      - "infrastructure/images/**"
+      - "infrastructure/registry.yaml"
+      - "scripts/staging/mirror-images.sh"
+      - ".github/workflows/mirror-images.yml"
+  schedule:
+    # Weekly drift check (Mon 06:30 UTC).
+    - cron: "30 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      components:
+        description: "Space-separated component dirs to mirror (blank = all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  packages: write
+  pull-requests: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install yq + crane
+        run: |
+          set -euo pipefail
+          sudo curl -fsSL -o /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+          CRANE_VERSION="v0.20.2"
+          curl -fsSL "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin crane
+
+      - name: Resolve registry host
+        id: cfg
+        run: |
+          set -euo pipefail
+          TARGET="$(yq -r '.registry.target' infrastructure/registry.yaml)"
+          if [ -z "$TARGET" ] || [ "$TARGET" = "null" ] || printf '%s' "$TARGET" | grep -q '<REGISTRY_NAMESPACE>'; then
+            echo "::error::registry.target in infrastructure/registry.yaml is a placeholder."
+            exit 1
+          fi
+          echo "host=${TARGET%%/*}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login "${{ steps.cfg.outputs.host }}" \
+            --username "${{ github.actor }}" --password-stdin
+
+      - name: Mirror images + record digests
+        run: |
+          set -euo pipefail
+          chmod +x scripts/staging/mirror-images.sh
+          scripts/staging/mirror-images.sh ${{ github.event.inputs.components }}
+
+      # Feature-branch runs mirror to GHCR only; the digest writeback PR is
+      # main-only bookkeeping (values reference tags, not digests, at runtime).
+      - name: Open PR on digest change (main only)
+        if: github.ref == 'refs/heads/main'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          commit-message: "chore(images): update mirrored image digests"
+          title: "chore(images): update mirrored image digests"
+          body: |
+            Automated image mirror + digest refresh by the `mirror-images`
+            workflow. Digests in `infrastructure/images/**/images.yaml` were
+            updated to match the images pushed to the GHCR mirror.
+          branch: automation/mirror-images
+          delete-branch: true
+          add-paths: |
+            infrastructure/images/**

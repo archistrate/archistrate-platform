@@ -1,0 +1,26 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — CloudNativePG cluster (PostgreSQL server).
+#
+# The cluster runs the CloudNativePG-maintained PostgreSQL image. The same
+# image is used for the cluster's bootstrap (initdb/join) pods, so one entry
+# covers both roles.
+#
+# `tag` is the PostgreSQL server VERSION and is injected into the cluster
+# values (cluster.imageName) at deploy time — bumping it upgrades the running
+# database on the next sync.
+#
+# `digest` is populated by scripts/staging/mirror-images.sh after mirroring.
+# ---------------------------------------------------------------------------
+images:
+  - name: postgresql
+    role: cluster
+    source: "ghcr.io/cloudnative-pg/postgresql"
+    tag: "18.4"
+    # Mirrored to: <registry.target>/images/postgresql:<tag>
+    digest: ""
+
+  - name: postgresql
+    role: cluster
+    source: "ghcr.io/cloudnative-pg/postgresql"  # MINIMAL
+    tag: "18.4-minimal-trixie"
+    digest: ""

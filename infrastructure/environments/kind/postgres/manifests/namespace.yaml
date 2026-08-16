@@ -1,0 +1,13 @@
+# ---------------------------------------------------------------------------
+# PostgreSQL namespace.
+#
+# The label is required so the NetworkPolicy in networking.yaml (and policies in
+# other namespaces) can select this namespace by name.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: postgres
+  labels:
+    kubernetes.io/metadata.name: postgres
+    app.kubernetes.io/part-of: postgres-platform

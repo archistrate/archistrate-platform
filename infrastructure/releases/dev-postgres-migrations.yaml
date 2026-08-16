@@ -1,0 +1,29 @@
+# ArgoCD Application — postgres migrations ConfigMap (dev). PLACEHOLDER for AKS/EKS.
+# Kustomize source; sync-wave 0 so the ConfigMap precedes the cluster (wave 1).
+# Bootstrap SQL is opt-in via postInitApplicationSQLRefs in
+# environments/dev/postgres/cluster-values.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dev-postgres-migrations
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: postgres
+  source:
+    repoURL: https://github.com/senglehardt/devenv.git
+    targetRevision: main
+    path: infrastructure/products/postgres/migrations
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
