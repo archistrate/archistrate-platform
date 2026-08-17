@@ -45,36 +45,26 @@ spec:
             - broker: 2
               advertisedHost: kafka-broker-2.local
               advertisedPort: 9094
-      # Local-only mock OAUTHBEARER listener (kind testing only).
-      #
-      # This uses Kafka's *unsecured* OAUTH validator: it parses the JWT and maps
-      # the principal, but does NOT verify the signature, issuer, or audience.
-      # Strimzi's real `type: oauth` validator always FETCHES its JWKS over HTTP
-      # from jwksEndpointUri at startup (failFast defaults to true), and there is
-      # no static/local-file/Secret JWKS mode — so enforcing signature/iss/aud
-      # requires a *reachable* JWKS endpoint (a served endpoint or IdP), not just
-      # a Secret. Intended (but unenforced here) client-token claims:
-      #   iss: https://kafka.local/oauth   aud: kafka-broker
-      # To enforce them, serve a JWKS in-cluster and switch to `type: oauth` with
-      # validIssuerUri + jwksEndpointUri + clientId + checkAudience.
-      # Exposed via kgateway TLS passthrough + SNI (cluster-ip). Backing
-      # Services: bootstrap kafka-kafka-oauth-bootstrap, broker N
-      # kafka-kafka-oauth-N.
+      # External OAUTHBEARER listener — Strimzi-native `type: oauth`. The broker
+      # fetches the JWKS (public keys) from the SHARED mock-oauth endpoint served
+      # by kgateway (a DirectResponse, no pod) and verifies each client token's
+      # RS256 signature + `iss`/`aud` claims locally. No live IdP is contacted at
+      # runtime, so no Keycloak is required for local testing. The mock-oauth
+      # endpoint is bootstrapped with the gateway (scripts/kind/deploy-kgateway.sh)
+      # so it is always reachable before the broker starts (Strimzi fails fast if
+      # jwksEndpointUri is unreachable). Same cluster-ip + SNI pattern as `scram`.
+      # Backing Services: kafka-kafka-oauth-bootstrap / kafka-kafka-oauth-{0,1,2}.
       - name: oauth
         port: 9095
         type: cluster-ip
         tls: true
         authentication:
-          type: custom
-          sasl: true
-          listenerConfig:
-            sasl.enabled.mechanisms: OAUTHBEARER
-            # Server validates inbound tokens; the login handler + sub claim let
-            # the broker's per-listener LoginManager initialize (it fails to start
-            # otherwise). Both are required for an unsecured OAUTHBEARER listener.
-            oauthbearer.sasl.server.callback.handler.class: org.apache.kafka.common.security.oauthbearer.internals.unsecured.OAuthBearerUnsecuredValidatorCallbackHandler
-            oauthbearer.sasl.login.callback.handler.class: org.apache.kafka.common.security.oauthbearer.internals.unsecured.OAuthBearerUnsecuredLoginCallbackHandler
-            oauthbearer.sasl.jaas.config: org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required unsecuredLoginStringClaim_sub="kafka" unsecuredValidatorPrincipalClaimName="preferred_username";
+          type: oauth
+          validIssuerUri: https://mock-oauth.local
+          jwksEndpointUri: http://distributed-gateway.kgateway-system.svc.cluster.local/oauth/jwks
+          userNameClaim: preferred_username
+          checkAudience: true
+          clientId: kafka-broker
         configuration:
           bootstrap:
             alternativeNames:

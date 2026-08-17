@@ -1,0 +1,16 @@
+# ---------------------------------------------------------------------------
+# Shared, product-agnostic mock OAuth 2.0 / OIDC identity for LOCAL kind only.
+#
+# This namespace hosts a *stateless* JWKS endpoint (no pods) served directly by
+# the kgateway data plane via a DirectResponse. Any product that wants to test
+# Strimzi/Kafka `type: oauth`, an app's JWT middleware, etc. points its
+# `jwksEndpointUri` / issuer at this one shared endpoint — it is not tied to
+# Kafka. See jwks.yaml for the endpoint and ../README.md for how to mint tokens.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mock-oauth
+  labels:
+    app.kubernetes.io/name: mock-oauth
+    app.kubernetes.io/part-of: platform-shared

@@ -85,6 +85,9 @@ spec:
         - name: kafka-kafka-scram-2
           port: 9094
 ---
+# --- OAuth (OAUTHBEARER) listener SNI routes — gateway listener kafka-oauth
+# (:9095, TLS passthrough). Same SNI pattern as scram; backends are the Strimzi
+# oauth Services kafka-kafka-oauth-{bootstrap,0,1,2}.
 apiVersion: gateway.networking.k8s.io/v1alpha2
 kind: TLSRoute
 metadata:

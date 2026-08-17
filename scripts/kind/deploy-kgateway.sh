@@ -229,7 +229,15 @@ kubectl patch deployment distributed-gateway \
 echo "Waiting for rollout to complete..."
 kubectl rollout status deployment/distributed-gateway -n "$KGATEWAY_NAMESPACE" --timeout=180s
 
-# --- Summary ---
+# --- Shared mock OAuth JWKS endpoint (kgateway DirectResponse, no pod) ---
+# Reusable across products: any consumer (Kafka type: oauth, app JWT middleware)
+# points its jwksEndpointUri at http://distributed-gateway.kgateway-system.svc/oauth/jwks.
+# Applied here (with the gateway) so it is live BEFORE any product starts and
+# fetches it — Strimzi fails fast if the JWKS endpoint is unreachable at boot.
+echo "Applying shared mock-oauth JWKS endpoint (DirectResponse + HTTPRoute)..."
+kubectl apply -k "$DEVENV_DIR/infrastructure/environments/kind/mock-oauth/manifests"
+
+
 echo ""
 echo "=== kgateway deployed successfully ==="
 echo "Namespace:    $KGATEWAY_NAMESPACE"

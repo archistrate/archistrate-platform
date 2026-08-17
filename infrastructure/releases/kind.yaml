@@ -39,11 +39,11 @@ spec:
       # Multi-line: the trailing "\" escapes the newline so the value stays one
       # glob string with no inserted space.
       include: "{\
+        kind-postgres.yaml,\
         kind-external-secrets.yaml,\
-        kind-argo-cd.yaml,\
-        kind-kafka.yaml\
+        kind-kafka.yaml,\
+        kind-argo-cd.yaml\
         }"
-        #kind-postgres.yaml,\
   syncPolicy:
     automated:
       prune: true

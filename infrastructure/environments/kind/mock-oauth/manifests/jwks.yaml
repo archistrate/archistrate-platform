@@ -1,0 +1,62 @@
+# ---------------------------------------------------------------------------
+# Mock JWKS endpoint — served by kgateway, NO backend pod.
+#
+# WHY kgateway DirectResponse (not nginx):
+#   nginx ingress is deprecated in this platform (deploy-kgateway.sh even removes
+#   the ingress-nginx namespace). A JWKS document is just a small static JSON
+#   blob, so we let the gateway's Envoy data plane return it inline with a
+#   `DirectResponse` (kgateway CRD). Zero pods, zero images, nothing to keep
+#   Ready — the route is programmed into Envoy the moment the gateway is up.
+#
+# WHY this is enough (no Keycloak): a JWT validator (Kafka broker, app
+# middleware, ...) only needs the *public* signing keys (the JWKS) to verify a
+# token's RS256 signature, plus string checks on the `iss` and `aud` claims. It
+# never calls a live IdP. So a static JWKS + hand-minted test tokens fully
+# exercise real signature/issuer/audience validation. See ../README.md.
+#
+# HOW consumers reach it (in-cluster):
+#   http://distributed-gateway.kgateway-system.svc.cluster.local/oauth/jwks
+# The HTTPRoute below has no hostname, so it matches on path for ANY Host header
+# — a broker fetching the ClusterIP Service URL above is matched by path alone.
+#
+# Issuer / audience contract every consumer agrees on:
+#   iss = https://mock-oauth.local        aud = <the consumer's clientId>
+#   signing key id (kid) = mock-oauth-key    alg = RS256
+# ---------------------------------------------------------------------------
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: DirectResponse
+metadata:
+  name: mock-oauth-jwks
+  namespace: mock-oauth
+spec:
+  status: 200
+  # Public JWKS for the throwaway RSA key in ../signing.key (kid mock-oauth-key).
+  # Regenerate both together with ../mint-token.sh --rotate. Body max is 4096
+  # chars (one RSA key ≈ 450), so this fits comfortably.
+  body: |-
+    {"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"mock-oauth-key","e":"AQAB","n":"wcjVggsVzX5VQDc8cvEck_F11ypG_Xzu4weLN7XMbrC74n6UuchJgDYLMRs-2KQ_Gw6mr_eDnSufsGB8BatK1R9xVWbBy0Xj_1P6-tIPs7ZEdMXgktsXwa41T_5VlLauNpOce89kWIJm6o0aFCJPi8Q8JDphG5bN0Un7gHbNqqtYjAzcN9vFMJZVAPMjV276I8q3joBs7qQwUPsy3t3mI206hWqA7B5AUw-yLzI3I8eqg1i2ap60CMq0s1l0jKw9Mijb9Nc0DY8tBOmXFy_TxVDuiZYCsSgdUKO96bpl6NVZ3Coi2N-4bTC3wZ24zfow4sqUt1eZhXnKTIis4q5N1w"}]}
+---
+# Publishes the JWKS on the gateway's HTTP listener at /oauth/jwks. No hostname
+# is set so it matches on path for any Host (works for the in-cluster ClusterIP
+# fetch). The ExtensionRef filter binds this route to the DirectResponse above.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mock-oauth-jwks
+  namespace: mock-oauth
+spec:
+  parentRefs:
+    - name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oauth/jwks
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.kgateway.dev
+            kind: DirectResponse
+            name: mock-oauth-jwks
