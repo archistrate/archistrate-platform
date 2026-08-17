@@ -69,8 +69,12 @@ spec:
           sasl: true
           listenerConfig:
             sasl.enabled.mechanisms: OAUTHBEARER
+            # Server validates inbound tokens; the login handler + sub claim let
+            # the broker's per-listener LoginManager initialize (it fails to start
+            # otherwise). Both are required for an unsecured OAUTHBEARER listener.
             oauthbearer.sasl.server.callback.handler.class: org.apache.kafka.common.security.oauthbearer.internals.unsecured.OAuthBearerUnsecuredValidatorCallbackHandler
-            oauthbearer.sasl.jaas.config: org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required unsecuredValidatorPrincipalClaimName="preferred_username";
+            oauthbearer.sasl.login.callback.handler.class: org.apache.kafka.common.security.oauthbearer.internals.unsecured.OAuthBearerUnsecuredLoginCallbackHandler
+            oauthbearer.sasl.jaas.config: org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required unsecuredLoginStringClaim_sub="kafka" unsecuredValidatorPrincipalClaimName="preferred_username";
         configuration:
           bootstrap:
             alternativeNames:
