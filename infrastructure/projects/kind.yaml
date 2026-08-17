@@ -33,7 +33,13 @@ spec:
     # external-secrets: the External Secrets Operator (shared infra).
     - server: https://kubernetes.default.svc
       namespace: external-secrets
-    # Future products add their namespaces here (e.g. kafka, kagent).
+    # kafka-operator: Strimzi Cluster Operator (chart + operator RBAC).
+    - server: https://kubernetes.default.svc
+      namespace: kafka-operator
+    # kafka: Kafka custom resources (brokers, topics, users).
+    - server: https://kubernetes.default.svc
+      namespace: kafka
+    # Future products add their namespaces here (e.g. kagent).
   # Permissive whitelists — the operator chart installs CRDs/ClusterRoles and the
   # storage manifest creates a StorageClass/PVs. Tighten to specific groups/kinds
   # once the resource set is stable.

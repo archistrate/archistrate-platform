@@ -1,4 +1,20 @@
 # kafka chart values — prod (PLACEHOLDER).
 # Populate when the kafka platform is onboarded. Chart is vendored under
-# infrastructure/charts/kafka/ once pinned in infrastructure/registry.yaml.
-{}
+# infrastructure/charts/strimzi-kafka-operator/ once pinned in infrastructure/registry.yaml.
+replicas: 3
+# Operator runs in the kafka-operator namespace and watches the kafka namespace.
+watchNamespaces: [kafka]
+watchAnyNamespace: false
+image:
+  registry: "ghcr.io"
+  repository: "senglehardt/images"
+  name: "strimzi-kafka-operator"
+  tag: "1.1.0"
+  imagePullSecrets:
+    - name: ghcr-pull-secret
+kafka:
+  image:
+    registry: "ghcr.io"
+    repository: "senglehardt/images"
+    name: "strimzi-kafka"
+    tagPrefix: "1.1.0"

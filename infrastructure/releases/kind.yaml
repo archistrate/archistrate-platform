@@ -8,7 +8,7 @@
 #
 # This root renders the PRODUCT PARENTS only, listed explicitly (a glob exclude
 # can't be used because product names may contain hyphens, e.g. external-secrets):
-#   include: "{kind-postgres.yaml,kind-external-secrets.yaml}"
+#   include: "{kind-postgres.yaml,kind-external-secrets.yaml,kind-argo-cd.yaml,...}"
 # Add a new product's parent to that list when onboarding it.
 #
 # Bootstrap the entire environment by applying ONLY this file:
@@ -39,9 +39,11 @@ spec:
       # Multi-line: the trailing "\" escapes the newline so the value stays one
       # glob string with no inserted space.
       include: "{\
-        kind-postgres.yaml,\
-        kind-external-secrets.yaml\
+        kind-external-secrets.yaml,\
+        kind-argo-cd.yaml,\
+        kind-kafka.yaml\
         }"
+        #kind-postgres.yaml,\
   syncPolicy:
     automated:
       prune: true

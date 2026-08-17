@@ -1,0 +1,21 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — Strimzi Kafka Operator.
+#
+# The operator chart uses quay.io/strimzi/operator for its controller. Kafka
+# broker images are selected by future Kafka custom resources and must be added
+# here when such a workload is introduced.
+# ---------------------------------------------------------------------------
+images:
+  - name: strimzi-kafka-operator
+    role: operator
+    source: "quay.io/strimzi/operator"
+    tag: "1.1.0"
+    # Mirrored to: <registry.target>/images/strimzi-kafka-operator:<tag>
+    digest: ""
+  # The KRaft KafkaNodePool uses this broker image for Kafka 4.3.0.
+  - name: strimzi-kafka
+    role: broker
+    source: "quay.io/strimzi/kafka"
+    tag: "1.1.0-kafka-4.3.0"
+    # Mirrored to: <registry.target>/images/strimzi-kafka:<tag>
+    digest: ""

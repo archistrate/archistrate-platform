@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — Argo CD.
+#
+# The Argo CD controller/server/repo-server/applicationset/notifications all run
+# the SAME image, so one entry covers them. Dependency images (redis-ha, dex,
+# haproxy) are the chart defaults and pull from their public upstreams — they are
+# not mirrored here.
+#
+# `tag` is the Argo CD version (chart appVersion). It is injected into the values
+# via global.image.tag. `digest` is populated by scripts/staging/mirror-images.sh
+# after the image is copied to the GHCR mirror.
+# ---------------------------------------------------------------------------
+images:
+  - name: argo-cd
+    role: server
+    source: "quay.io/argoproj/argocd"
+    tag: "v3.5.1"
+    # Mirrored to: <registry.target>/images/argo-cd:<tag>
+    digest: ""

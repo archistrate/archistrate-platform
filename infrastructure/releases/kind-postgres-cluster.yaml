@@ -5,11 +5,12 @@
 # replaces the hand-written postgres-cluster.yaml — the Cluster CR, managed
 # roles, and databases are now chart-managed.
 #
-# Prerequisites (applied out-of-band by scripts/manual/deploy-postgres.sh, or
-# a platform-bootstrap Application):
-#   - postgres namespace + ESO SecretStore/ExternalSecrets (external-secrets.yaml)
-#   - kind-only StorageClass/PVs (storage.yaml)
-#   - NetworkPolicy/TCPRoute (networking.yaml)
+# Prerequisites:
+#   - kind-only StorageClass/PVs — GitOps via kind-postgres-storage.yaml (wave 0)
+#   - ESO SecretStore/ExternalSecrets — GitOps via kind-postgres-secrets.yaml
+#   - NetworkPolicy/TCPRoute — GitOps via kind-postgres-networking.yaml
+#   - postgres + cnpg-system namespaces + Argo CD RBAC — bootstrap via
+#     scripts/bootstrap/deploy-postgres.sh (+ the vault backing Secret by hand)
 # The operator Application (sync-wave 0) must be healthy first.
 # ---------------------------------------------------------------------------
 apiVersion: argoproj.io/v1alpha1

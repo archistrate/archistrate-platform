@@ -1,0 +1,43 @@
+# ---------------------------------------------------------------------------
+# ArgoCD Application — Argo CD itself (kind).
+#
+# Multi-source Application: renders the vendored argo-cd chart with the kind
+# values pulled from the same repo via the `$values` ref. This is Argo CD
+# self-management — the release name `argocd` must match the imperative install
+# performed by scripts/bootstrap/deploy-argo-cd.sh so the two don't fight.
+#
+# The single chart deploys the whole control plane (server, repo-server,
+# application/applicationset/notifications controllers, redis-ha).
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-argo-cd-server
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  sources:
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      path: infrastructure/charts/argo-cd
+      helm:
+        releaseName: argocd
+        valueFiles:
+          - $values/infrastructure/environments/kind/argo-cd/server-values.yaml
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

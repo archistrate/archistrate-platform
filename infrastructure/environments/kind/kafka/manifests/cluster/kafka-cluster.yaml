@@ -1,0 +1,109 @@
+# KRaft Kafka cluster. The KafkaNodePool supplies broker/controller nodes.
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: kafka
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    strimzi.io/node-pools: enabled
+    strimzi.io/kraft: enabled
+spec:
+  kafka:
+    version: "4.3.0"
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+      - name: tls
+        port: 9093
+        type: internal
+        tls: true
+      # External SCRAM listener, exposed via kgateway TLS passthrough + SNI.
+      # type: cluster-ip (not loadbalancer) because kind has no LoadBalancer
+      # controller — Strimzi would otherwise block waiting for an ingress IP.
+      # All brokers advertise the SAME port (9094); the gateway routes by SNI
+      # hostname, so adding brokers needs no new ports. Backing Services:
+      #   bootstrap kafka-kafka-scram-bootstrap, broker N kafka-kafka-scram-N.
+      - name: scram
+        port: 9094
+        type: cluster-ip
+        tls: true
+        authentication:
+          type: scram-sha-512
+        configuration:
+          bootstrap:
+            alternativeNames:
+              - kafka.local
+          brokers:
+            - broker: 0
+              advertisedHost: kafka-broker-0.local
+              advertisedPort: 9094
+            - broker: 1
+              advertisedHost: kafka-broker-1.local
+              advertisedPort: 9094
+            - broker: 2
+              advertisedHost: kafka-broker-2.local
+              advertisedPort: 9094
+      # Local-only mock OAUTHBEARER listener (kind testing only).
+      #
+      # This uses Kafka's *unsecured* OAUTH validator: it parses the JWT and maps
+      # the principal, but does NOT verify the signature, issuer, or audience.
+      # Strimzi's real `type: oauth` validator always FETCHES its JWKS over HTTP
+      # from jwksEndpointUri at startup (failFast defaults to true), and there is
+      # no static/local-file/Secret JWKS mode — so enforcing signature/iss/aud
+      # requires a *reachable* JWKS endpoint (a served endpoint or IdP), not just
+      # a Secret. Intended (but unenforced here) client-token claims:
+      #   iss: https://kafka.local/oauth   aud: kafka-broker
+      # To enforce them, serve a JWKS in-cluster and switch to `type: oauth` with
+      # validIssuerUri + jwksEndpointUri + clientId + checkAudience.
+      # Exposed via kgateway TLS passthrough + SNI (cluster-ip). Backing
+      # Services: bootstrap kafka-kafka-oauth-bootstrap, broker N
+      # kafka-kafka-oauth-N.
+      - name: oauth
+        port: 9095
+        type: cluster-ip
+        tls: true
+        authentication:
+          type: custom
+          sasl: true
+          listenerConfig:
+            sasl.enabled.mechanisms: OAUTHBEARER
+            oauthbearer.sasl.server.callback.handler.class: org.apache.kafka.common.security.oauthbearer.internals.unsecured.OAuthBearerUnsecuredValidatorCallbackHandler
+            oauthbearer.sasl.jaas.config: org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required unsecuredValidatorPrincipalClaimName="preferred_username";
+        configuration:
+          bootstrap:
+            alternativeNames:
+              - kafka-oauth.local
+          brokers:
+            - broker: 0
+              advertisedHost: kafka-oauth-broker-0.local
+              advertisedPort: 9095
+            - broker: 1
+              advertisedHost: kafka-oauth-broker-1.local
+              advertisedPort: 9095
+            - broker: 2
+              advertisedHost: kafka-oauth-broker-2.local
+              advertisedPort: 9095
+    config:
+      # Bump these all to 1 if HA is not needed (single-node kind cluster). The default is 1, but Strimzi sets them to 3 for HA clusters.
+      # See https://strimzi.io/docs/operators/latest/full/deploying.html#converting-from-zookeeper-deployment-str
+      # for more information on the HA settings. The default values are:
+      # offsets.topic.replication.factor: 3
+      # transaction.state.log.replication.factor: 3
+      # transaction.state.log.min.isr: 2
+      # default.replication.factor: 3
+      offsets.topic.replication.factor: 3
+      transaction.state.log.replication.factor: 3
+      transaction.state.log.min.isr: 2
+      default.replication.factor: 3
+      min.insync.replicas: 2
+    authorization:
+      type: simple
+    template:
+      pod:
+        imagePullSecrets:
+          - name: ghcr-pull-secret
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}

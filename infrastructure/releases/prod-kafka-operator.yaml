@@ -1,0 +1,33 @@
+# ArgoCD Application — Strimzi Kafka Operator (prod).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-kafka-operator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kafka-operator
+  sources:
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      path: infrastructure/charts/strimzi-kafka-operator
+      helm:
+        releaseName: strimzi-kafka-operator
+        valueFiles:
+          - $values/infrastructure/environments/prod/kafka/values.yaml
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

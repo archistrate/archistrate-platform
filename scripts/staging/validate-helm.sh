@@ -32,6 +32,7 @@ declare -A CHART_VALUES=(
   ["cloudnative-pg-cluster"]="postgres/cluster-values.yaml"
   ["external-secrets"]="external-secrets/operator-values.yaml"
   ["argo-cd"]="argo-cd/server-values.yaml"
+  ["strimzi-kafka-operator"]="kafka/values.yaml"
 )
 
 rc=0

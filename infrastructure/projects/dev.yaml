@@ -19,6 +19,10 @@ spec:
       namespace: cnpg-system
     - server: https://kubernetes.default.svc
       namespace: postgres
+    - server: https://kubernetes.default.svc
+      namespace: kafka-operator
+    - server: https://kubernetes.default.svc
+      namespace: kafka
   clusterResourceWhitelist:
     - group: "*"
       kind: "*"

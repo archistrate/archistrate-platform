@@ -105,6 +105,8 @@ apply_if_present() {
 apply_if_present "$MANIFESTS/namespace.yaml"
 echo "    NOTE: fill in vault placeholders in external-secrets.yaml first."
 apply_if_present "$MANIFESTS/external-secrets.yaml"
+echo "==> Granting Argo CD controller RBAC in cnpg-system + postgres..."
+apply_if_present "$MANIFESTS/argocd-rbac.yaml"
 
 # --- 3) kind-only local storage ---------------------------------------------
 if [[ "$ENVIRONMENT" == "kind" ]]; then

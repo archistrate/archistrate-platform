@@ -50,7 +50,13 @@ for i in $(seq 0 $((count - 1))); do
   echo "==> Vendoring $uname:$version from $repo -> infrastructure/charts/$name"
 
   tmp="$(mktemp -d)"
-  if ! helm pull "$uname" --repo "$repo" --version "$version" --untar --untardir "$tmp"; then
+  if [[ "$repo" == oci://* ]]; then
+    chart_ref="${repo%/}/$uname"
+    pull_args=("$chart_ref" --version "$version" --untar --untardir "$tmp")
+  else
+    pull_args=("$uname" --repo "$repo" --version "$version" --untar --untardir "$tmp")
+  fi
+  if ! helm pull "${pull_args[@]}"; then
     echo "::error::failed to pull $uname:$version from $repo"
     rm -rf "$tmp"; rc=1; continue
   fi

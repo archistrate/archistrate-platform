@@ -28,6 +28,21 @@ ENV="${1:-kind}"
 
 command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required."; exit 1; }
 
+# --- kubeconfig selection (kind prefers ~/.kube/config_kind) -----------------
+case "$ENV" in
+  kind) PREFERRED_KUBECONFIG="$HOME/.kube/config_kind" ;;
+  *)    PREFERRED_KUBECONFIG="$HOME/.kube/config" ;;
+esac
+FALLBACK_KUBECONFIG="$HOME/.kube/config"
+if [[ -f "$PREFERRED_KUBECONFIG" ]] && kubectl --kubeconfig "$PREFERRED_KUBECONFIG" config current-context >/dev/null 2>&1; then
+  export KUBECONFIG="$PREFERRED_KUBECONFIG"
+elif [[ -f "$FALLBACK_KUBECONFIG" ]] && kubectl --kubeconfig "$FALLBACK_KUBECONFIG" config current-context >/dev/null 2>&1; then
+  export KUBECONFIG="$FALLBACK_KUBECONFIG"
+else
+  echo "Error: no valid kubeconfig with a current context was found."; exit 1
+fi
+kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
+
 shopt -s nullglob
 
 # Prefer the highest-level entrypoint so ArgoCD enforces ordering top-down:

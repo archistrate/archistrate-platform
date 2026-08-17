@@ -1,0 +1,73 @@
+# ---------------------------------------------------------------------------
+# Argo CD chart values — kind (local).
+#
+# Chart:  infrastructure/charts/argo-cd (argoproj/argo-helm argo-cd 10.3.3, appVersion v3.5.1)
+# Only OVERRIDES belong here; chart defaults ship with the vendored chart.
+#
+# Topology (as requested):
+#   * Multi-tenant       — full install (API server + UI + RBAC + projects). NOT Core.
+#   * High Availability  — redis-ha + replicated server / repo-server / applicationset.
+#   * Namespace-scoped   — Roles only, no ClusterRoles (createClusterRoles: false).
+#   * Single-instance hub-and-spoke — one controller managing the in-cluster
+#     (hub == first spoke); add remote clusters as spokes via cluster secrets.
+#
+# The Argo CD image is pulled from the GHCR mirror
+# (infrastructure/images/argo-cd/images.yaml; source quay.io/argoproj/argocd).
+# ---------------------------------------------------------------------------
+
+global:
+  # UI hostname / generated links; matches the kgateway HTTPRoute (manifests/httproute.yaml).
+  domain: argocd.local
+  # Mirrored Argo CD image — applies to controller/server/repo-server/applicationset/notifications.
+  image:
+    repository: "ghcr.io/senglehardt/images/argo-cd"
+    tag: "v3.5.1"
+  imagePullSecrets:
+    - name: ghcr-pull-secret
+
+# Namespace-scoped install: the chart creates only namespaced Roles, no broad
+# ClusterRoles. The controller SA is instead granted least-privilege access via
+# raw manifests (manifests/rbac.yaml): per-namespace admin Roles for the managed
+# workloads + one narrow ClusterRole for the cluster-scoped kinds the operator
+# charts need (CRDs, cluster RBAC, webhooks, StorageClass, Namespace). See
+# platforms/argo-cd/README.md ("Namespace-scoped RBAC"). Flip to `true` only to
+# use the chart's blanket cluster-admin-style ClusterRoles instead.
+createClusterRoles: false
+
+crds:
+  install: true
+  keep: true
+
+configs:
+  params:
+    # TLS is terminated at the kgateway gateway, so Argo CD server serves plain
+    # HTTP and the HTTPRoute backend targets argocd-server:80 (no double TLS).
+    server.insecure: "true"
+
+# No SSO/OIDC for local. Multi-tenant still provides the UI + RBAC + projects and
+# the local `admin` user (secret argocd-initial-admin-secret).
+dex:
+  enabled: false
+
+# High Availability: redis-ha replaces the single redis. On single-node kind we
+# relax the subchart's hard pod anti-affinity so its pods can co-schedule.
+redis-ha:
+  enabled: true
+  hardAntiAffinity: false
+  haproxy:
+    enabled: true
+    hardAntiAffinity: false
+
+# HA replicas for the stateless components. The global soft pod anti-affinity
+# lets the replicas co-locate on kind's single node.
+controller:
+  # Single controller instance (hub-and-spoke); shard later by raising replicas.
+  replicas: 1
+server:
+  replicas: 2
+  service:
+    type: ClusterIP
+repoServer:
+  replicas: 2
+applicationSet:
+  replicas: 2

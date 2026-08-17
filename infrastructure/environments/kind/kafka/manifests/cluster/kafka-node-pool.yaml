@@ -1,0 +1,21 @@
+# Three nodes, each carrying both KRaft controller and broker roles (odd
+# controller quorum = fault-tolerant; 3 brokers).
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: kafka
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  replicas: 3
+  roles:
+    - controller
+    - broker
+  storage:
+    type: persistent-claim
+    size: 5Gi
+    class: strimzi-kafka-local-path
+    deleteClaim: false
+    kraftMetadata: shared

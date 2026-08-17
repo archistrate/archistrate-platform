@@ -1,0 +1,34 @@
+# ---------------------------------------------------------------------------
+# Argo CD controller RBAC for the External Secrets Operator namespace.
+#
+# Grants the Argo CD application-controller ServiceAccount (argocd namespace)
+# full control of NAMESPACED resources in external-secrets so Argo CD can
+# GitOps-manage ESO. Applied by scripts/manual/deploy-external-secrets.sh when
+# the namespace is created, keeping Argo CD's own bootstrap independent of this
+# product. Cluster-scoped kinds are covered by the ClusterRole in
+# environments/<env>/argo-cd/manifests/rbac.yaml.
+# ---------------------------------------------------------------------------
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: external-secrets
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: external-secrets
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-appcontroller-ns
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd

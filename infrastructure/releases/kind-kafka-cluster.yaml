@@ -1,0 +1,32 @@
+# ---------------------------------------------------------------------------
+# ArgoCD Application — Strimzi KRaft Kafka cluster (kind).
+#
+# Kustomize source: kind-specific single-node KRaft broker/controller, retained
+# local PV/StorageClass, topic, and TLS user. Wave 1 ensures the operator chart
+# and bundled CRDs (wave 0) are Healthy before these custom resources apply.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-kafka-cluster
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kafka
+  source:
+    repoURL: https://github.com/senglehardt/devenv.git
+    targetRevision: main
+    path: infrastructure/environments/kind/kafka/manifests/cluster
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

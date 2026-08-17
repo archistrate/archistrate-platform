@@ -43,6 +43,9 @@ mkdir -p \
     "$LOCAL_MOUNT/postgres-data/instance-1" \
     "$LOCAL_MOUNT/postgres-data/instance-2" \
     "$LOCAL_MOUNT/postgres-data/instance-3" \
+    "$LOCAL_MOUNT/strimzi-kafka-data/node-0" \
+    "$LOCAL_MOUNT/strimzi-kafka-data/node-1" \
+    "$LOCAL_MOUNT/strimzi-kafka-data/node-2" \
     "$LOCAL_MOUNT/kagent"
 # Let the non-root pod UIDs (Postgres runs as uid 26) create their data inside
 # these mounts. Done here — before any pod starts and while you still own these
@@ -53,6 +56,9 @@ chmod 777 \
     "$LOCAL_MOUNT/postgres-data/instance-1" \
     "$LOCAL_MOUNT/postgres-data/instance-2" \
     "$LOCAL_MOUNT/postgres-data/instance-3" \
+    "$LOCAL_MOUNT/strimzi-kafka-data/node-0" \
+    "$LOCAL_MOUNT/strimzi-kafka-data/node-1" \
+    "$LOCAL_MOUNT/strimzi-kafka-data/node-2" \
     "$LOCAL_MOUNT/kagent"
 
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
@@ -71,6 +77,9 @@ fill_mount /mnt/kubernetes_local_storage "$LOCAL_MOUNT"
 fill_mount /opt/postgres-data/instance-1 "$LOCAL_MOUNT/postgres-data/instance-1"
 fill_mount /opt/postgres-data/instance-2 "$LOCAL_MOUNT/postgres-data/instance-2"
 fill_mount /opt/postgres-data/instance-3 "$LOCAL_MOUNT/postgres-data/instance-3"
+fill_mount /opt/strimzi-kafka-data/node-0 "$LOCAL_MOUNT/strimzi-kafka-data/node-0"
+fill_mount /opt/strimzi-kafka-data/node-1 "$LOCAL_MOUNT/strimzi-kafka-data/node-1"
+fill_mount /opt/strimzi-kafka-data/node-2 "$LOCAL_MOUNT/strimzi-kafka-data/node-2"
 fill_mount /opt/kagent-data "$LOCAL_MOUNT/kagent"
 
 kind create cluster \
@@ -86,3 +95,14 @@ reset_mounts
 
 # ./deploy-nginx.sh
 "$SCRIPT_DIR/deploy-kgateway.sh"
+
+# Bootstrap GitOps prerequisites right after the cluster + kgateway exist. Each
+# script ONLY creates objects (namespaces, Argo CD RBAC, pull secrets, and for
+# Kafka the /etc/hosts entries) — no charts, no workloads/CRs, so no product
+# pods start here. Argo CD reconciles the operators/clusters afterwards. The
+# Argo CD install itself and the ESO/Postgres vault credentials remain separate
+# steps.
+BOOTSTRAP_DIR="$SCRIPT_DIR/../bootstrap"
+"$BOOTSTRAP_DIR/deploy-external-secrets.sh" kind
+"$BOOTSTRAP_DIR/deploy-kafka.sh" kind
+"$BOOTSTRAP_DIR/deploy-postgres.sh" kind

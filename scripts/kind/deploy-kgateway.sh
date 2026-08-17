@@ -149,6 +149,26 @@ spec:
     allowedRoutes:
       namespaces:
         from: All
+  - name: kafka-scram
+    protocol: TLS
+    port: 9094
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All
+  - name: kafka-oauth
+    protocol: TLS
+    port: 9095
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All
 EOF
 
 # --- Wait for proxy deployment to be created by kgateway controller ---
@@ -194,7 +214,9 @@ kubectl patch deployment distributed-gateway \
                 "ports": [
                   {"name": "http",     "containerPort": 80,   "hostPort": 80,   "protocol": "TCP"},
                   {"name": "https",    "containerPort": 443,  "hostPort": 443,  "protocol": "TCP"},
-                  {"name": "postgres", "containerPort": 5432, "hostPort": 5432, "protocol": "TCP"}
+                  {"name": "postgres",              "containerPort": 5432,  "hostPort": 5432,  "protocol": "TCP"},
+                  {"name": "kafka-scram", "containerPort": 9094, "hostPort": 9094, "protocol": "TCP"},
+                  {"name": "kafka-oauth", "containerPort": 9095, "hostPort": 9095, "protocol": "TCP"}
                 ]
               }
             ]

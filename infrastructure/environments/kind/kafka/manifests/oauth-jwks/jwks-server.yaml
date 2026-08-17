@@ -1,0 +1,89 @@
+# Opt-in mock JWKS endpoint for Strimzi `type: oauth` local validation.
+#
+# NOT synced by Argo CD (this dir is not in ../cluster/kustomization.yaml).
+# Enable only when switching the Kafka oauth listener to `type: oauth`
+# (see kustomization.yaml in this dir). Serves the JWKS at:
+#   http://oauth-jwks.kafka.svc.cluster.local:8080/oauth/jwks
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oauth-jwks
+  labels:
+    app.kubernetes.io/name: oauth-jwks
+data:
+  # PLACEHOLDER — replace "n" (base64url RSA modulus) and "kid" with values from
+  # your generated signing key. "kid" MUST match the 'kid' header of the JWTs
+  # your clients present. See kustomization.yaml for generation steps.
+  jwks: |
+    {
+      "keys": [
+        {
+          "kty": "RSA",
+          "use": "sig",
+          "alg": "RS256",
+          "kid": "kafka-broker-key",
+          "n": "REPLACE_WITH_BASE64URL_RSA_MODULUS",
+          "e": "AQAB"
+        }
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth-jwks
+  labels:
+    app.kubernetes.io/name: oauth-jwks
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: oauth-jwks
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: oauth-jwks
+    spec:
+      containers:
+        # Unprivileged nginx listens on 8080 as non-root. For restricted
+        # clusters, mirror this image and add imagePullSecrets.
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.27-alpine
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: jwks
+              mountPath: /usr/share/nginx/html/oauth
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "16Mi"
+            limits:
+              cpu: "100m"
+              memory: "64Mi"
+      volumes:
+        - name: jwks
+          configMap:
+            name: oauth-jwks
+            items:
+              - key: jwks
+                path: jwks
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth-jwks
+  labels:
+    app.kubernetes.io/name: oauth-jwks
+spec:
+  selector:
+    app.kubernetes.io/name: oauth-jwks
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

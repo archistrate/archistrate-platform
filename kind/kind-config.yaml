@@ -32,6 +32,13 @@ nodes:
   - containerPort: 5432
     hostPort: 5432
     protocol: TCP
+  # Kafka external endpoints through kgateway (TLS passthrough, SNI-routed).
+  - containerPort: 9094
+    hostPort: 9094
+    protocol: TCP
+  - containerPort: 9095
+    hostPort: 9095
+    protocol: TCP
 - role: worker
   #image: kindest/node:v1.28.0@sha256:b7a4cad12c197af3ba43202d3efe03246b3f0793f162afb40a33c923952d5b31
   #image: kindest/node:v1.33.4@sha256:25a6018e48dfcaee478f4a59af81157a437f15e6e140bf103f85a2e7cd0cbbf2
@@ -56,4 +63,13 @@ nodes:
     hostPath:
   # kagent data.
   - containerPath: /opt/kagent-data
+    hostPath:
+  # Strimzi Kafka local PVs (survive `kind delete` + recreate). containerPaths
+  # MUST match the PV .local.path values in
+  # infrastructure/environments/kind/kafka/manifests/cluster/storage.yaml.
+  - containerPath: /opt/strimzi-kafka-data/node-0
+    hostPath:
+  - containerPath: /opt/strimzi-kafka-data/node-1
+    hostPath:
+  - containerPath: /opt/strimzi-kafka-data/node-2
     hostPath:

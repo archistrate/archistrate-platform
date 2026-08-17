@@ -1,0 +1,41 @@
+# ---------------------------------------------------------------------------
+# ArgoCD Application — PostgreSQL kind local storage (kind).
+#
+# Choice C: GitOps-managed StorageClass + static local PersistentVolumes for the
+# kind CloudNativePG cluster. The PV .local.path host dirs are bind-mounted into
+# the kind worker by kind/kind-config.yaml (host dirs created by
+# scripts/kind/deploy-kind.sh); this app only creates the K8s StorageClass/PV
+# objects. Wave 0 so the class + PVs exist before the cluster (wave 1) binds PVCs.
+#
+# Requires the argo-cd controller ClusterRole to allow persistentvolumes
+# (environments/kind/argo-cd/manifests/rbac.yaml). kind-only: dev/prod use a
+# dynamic cloud StorageClass, so there is no dev/prod equivalent of this app.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-postgres-storage
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: postgres
+  source:
+    repoURL: https://github.com/senglehardt/devenv.git
+    targetRevision: main
+    path: infrastructure/environments/kind/postgres/manifests
+    directory:
+      recurse: false
+      include: "storage.yaml"
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
