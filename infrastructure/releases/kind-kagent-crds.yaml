@@ -1,0 +1,35 @@
+# ---------------------------------------------------------------------------
+# ArgoCD Application — kagent CRDs (kind).
+#
+# Renders the vendored kagent-crds chart, which installs the kagent.dev CRDs
+# (Agents, ModelConfigs, ToolServers, ...) plus the bundled kmcp/substrate CRDs.
+# Wave 0 so the CRDs exist before the kagent controller (wave 1) reconciles the
+# custom resources it ships.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-kagent-crds
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kagent
+  source:
+    repoURL: https://github.com/senglehardt/devenv.git
+    targetRevision: main
+    path: infrastructure/charts/kagent-crds
+    helm:
+      releaseName: kagent-crds
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

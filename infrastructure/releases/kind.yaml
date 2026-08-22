@@ -42,7 +42,8 @@ spec:
         kind-postgres.yaml,\
         kind-external-secrets.yaml,\
         kind-kafka.yaml,\
-        kind-argo-cd.yaml\
+        kind-argo-cd.yaml,\
+        kind-kagent.yaml\
         }"
   syncPolicy:
     automated:

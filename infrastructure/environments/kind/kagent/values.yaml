@@ -1,4 +1,70 @@
-# kagent chart values — kind (PLACEHOLDER).
-# Populate when the kagent platform is onboarded. Chart is vendored under
-# infrastructure/charts/kagent/ once pinned in infrastructure/registry.yaml.
-{}
+# ---------------------------------------------------------------------------
+# kagent chart values — kind (local).
+#
+# Chart: infrastructure/charts/kagent (0.9.10). CRDs are installed separately by
+# the kagent-crds chart (kind-kagent-crds, sync-wave 0); this app is wave 1.
+#
+# All runtime images are pulled from the GHCR mirror
+# (ghcr.io/senglehardt/images/...) tracked in infrastructure/images/kagent/
+# images.yaml. The global `registry` covers the controller + UI (whose per-image
+# registry is empty and falls back to it); subcharts with their own full image
+# path (kmcp, kagent-tools, bundled postgres) are overridden individually.
+# ---------------------------------------------------------------------------
+
+# Global image + pull settings. Empty per-component registries fall back here.
+registry: "ghcr.io/senglehardt/images"
+tag: "0.9.10"
+imagePullSecrets:
+  - name: ghcr-pull-secret
+
+# Core kagent controller — mirrored controller image.
+controller:
+  image:
+    registry: "ghcr.io/senglehardt/images"
+    repository: "kagent-controller"
+    tag: "0.9.10"
+
+# Web UI — mirrored ui image.
+ui:
+  image:
+    registry: "ghcr.io/senglehardt/images"
+    repository: "kagent-ui"
+    tag: "0.9.10"
+
+# kagent-tools MCP server subchart — mirrored tools image.
+kagent-tools:
+  imagePullSecrets:
+    - name: ghcr-pull-secret
+  tools:
+    image:
+      registry: "ghcr.io/senglehardt/images"
+      repository: "kagent-tools"
+      tag: "0.2.1"
+
+# kmcp controller subchart — mirrored kmcp controller image.
+kmcp:
+  enabled: true
+  image:
+    repository: "ghcr.io/senglehardt/images/kmcp-controller"
+    tag: "0.3.0"
+
+# Dev-only bundled PostgreSQL — mirrored postgres image.
+database:
+  postgres:
+    bundled:
+      enabled: true
+      image:
+        registry: "ghcr.io/senglehardt"
+        repository: "images"
+        name: "kagent-postgres"
+        tag: "18.3-alpine"
+      storageClassName: "kagent-local-path"
+
+# Optional demo tools that pull additional non-mirrored images. Disabled for the
+# kind footprint; enable them (and mirror their images) when needed.
+grafana-mcp:
+  enabled: false
+querydoc:
+  enabled: false
+argo-rollouts-agent:
+  enabled: false

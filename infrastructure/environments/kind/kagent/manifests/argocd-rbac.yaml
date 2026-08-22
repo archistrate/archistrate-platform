@@ -3,13 +3,12 @@
 #
 # Grants the Argo CD application-controller ServiceAccount (argocd namespace)
 # full control of NAMESPACED resources in kagent, so Argo CD can GitOps-manage
-# the kagent controller + Agent CRs once kagent is onboarded.
+# the kagent controller + Agent CRs.
 #
-# kagent is currently installed IMPERATIVELY (scripts/manual/deploy-kagent.sh
-# from helm/charts/kagent), so this grant is dormant until Argo CD manages
-# kagent — the RoleBinding simply names the controller SA, which activates when
-# Argo CD is installed. Cluster-scoped kinds (kagent-crds CRDs) are covered by
-# the ClusterRole in environments/<env>/argo-cd/manifests/rbac.yaml.
+# Applied out-of-band by scripts/bootstrap/deploy-kagent.sh (before Argo CD
+# syncs the product). Cluster-scoped kinds (kagent-crds CRDs, the local-storage
+# StorageClass/PV) are covered by the ClusterRole in
+# environments/<env>/argo-cd/manifests/rbac.yaml.
 # ---------------------------------------------------------------------------
 ---
 apiVersion: rbac.authorization.k8s.io/v1

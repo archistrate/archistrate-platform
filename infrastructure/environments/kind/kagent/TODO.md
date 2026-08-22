@@ -1,25 +1,29 @@
-# kagent — follow-ups (TODO)
+# kagent — status
 
-## Wire kagent storage into a deploy path (DEFERRED)
+kagent is now onboarded as a GitOps product for **kind**. Argo CD reconciles it
+via the app-of-apps tree:
 
-`storage.yaml` here is ready but **not applied by anything yet**.
+- `releases/kind-kagent.yaml` — product parent (rendered by the `kind` root).
+- `releases/kind-kagent-crds.yaml` — kagent.dev + kmcp/substrate CRDs (wave 0).
+- `releases/kind-kagent-storage.yaml` — `kagent-local-path` StorageClass + PV
+  (wave 0); host dir `<LOCAL_MOUNT>/kagent` → node `/opt/kagent-data` via
+  `kind/kind-config.yaml` extraMounts (created by `scripts/kind/deploy-kind.sh`).
+- `releases/kind-kagent-controller.yaml` — controller, UI, kmcp, kagent-tools,
+  bundled PostgreSQL (wave 1). Images come from the GHCR mirror tracked in
+  `infrastructure/images/kagent/images.yaml`.
 
-- Present: `StorageClass kagent-local-path` + `PV kagent-pv-1` @ `/opt/kagent-data`
-  (Retain, pinned to `distributed-cluster-worker`).
-- Host persistence already wired: host `<LOCAL_MOUNT>/kagent` → node
-  `/opt/kagent-data` via `kind/kind-config.yaml` extraMounts (survives
-  `kind delete` + recreate).
+Bootstrap prerequisites (namespace, Argo CD RBAC, pull secret) are applied by
+`scripts/bootstrap/deploy-kagent.sh` (invoked from `scripts/kind/deploy-kind.sh`).
 
-### To do when ready
-- [ ] Apply this `storage.yaml` from a kagent deploy path (mirror how
-      `scripts/manual/deploy-postgres.sh` applies the postgres manifests), **or**
-- [ ] Add ArgoCD apps: `infrastructure/releases/kind-kagent-*.yaml` + product
-      parent `infrastructure/releases/kind-kagent.yaml`. The root `kind.yaml`
-      already auto-includes `<env>-kagent.yaml`.
-- [ ] A kagent workload needs a PVC with `storageClassName: kagent-local-path`.
-- [ ] Vendor a real kagent chart first (`infrastructure/charts/kagent/` is a
-      placeholder; env `values.yaml` are `{}`). An empty chart dir would
-      ArgoCD sync-fail.
+## Follow-ups (optional)
+
+- [ ] Provide a real model provider API key (default provider: openAI) so the
+      built-in Agent CRs can run; the modelconfig secret is created empty today.
+- [ ] Onboard dev/prod: populate `environments/{dev,prod}/kagent/values.yaml`
+      (currently placeholders) and add `{dev,prod}-kagent-*.yaml` releases +
+      AppProject destinations, then mirror images for those environments.
+- [ ] Enable the optional demo tools (grafana-mcp, querydoc, argo-rollouts-agent)
+      and mirror their images if/when needed — disabled in kind values today.
 
 ### Permissions note
 If kagent pods hit permission errors on `/opt/kagent-data`, uncomment the

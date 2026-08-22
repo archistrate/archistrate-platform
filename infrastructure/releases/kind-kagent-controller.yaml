@@ -1,0 +1,39 @@
+# ---------------------------------------------------------------------------
+# ArgoCD Application — kagent controller (kind).
+#
+# Renders the vendored kagent chart with kind values. Wave 1: it depends on the
+# kagent.dev CRDs installed by kind-kagent-crds (wave 0). All runtime images are
+# pulled from the GHCR mirror referenced in the values file.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-kagent-controller
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kagent
+  sources:
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      path: infrastructure/charts/kagent
+      helm:
+        releaseName: kagent
+        valueFiles:
+          - $values/infrastructure/environments/kind/kagent/values.yaml
+    - repoURL: https://github.com/senglehardt/devenv.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

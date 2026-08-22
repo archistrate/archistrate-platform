@@ -39,6 +39,9 @@ spec:
     # kafka: Kafka custom resources (brokers, topics, users).
     - server: https://kubernetes.default.svc
       namespace: kafka
+    # kagent: kagent controller, UI, kmcp, and Agent custom resources.
+    - server: https://kubernetes.default.svc
+      namespace: kagent
     # Future products add their namespaces here (e.g. kagent).
   # Permissive whitelists — the operator chart installs CRDs/ClusterRoles and the
   # storage manifest creates a StorageClass/PVs. Tighten to specific groups/kinds

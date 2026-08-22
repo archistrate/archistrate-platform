@@ -33,6 +33,7 @@ declare -A CHART_VALUES=(
   ["external-secrets"]="external-secrets/operator-values.yaml"
   ["argo-cd"]="argo-cd/server-values.yaml"
   ["strimzi-kafka-operator"]="kafka/values.yaml"
+  ["kagent"]="kagent/values.yaml"
 )
 
 rc=0

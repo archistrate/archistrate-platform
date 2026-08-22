@@ -1,3 +1,44 @@
-# Image mirror tracking — kagent (placeholder).
-# Populate when the kagent platform is onboarded to the mirror flow.
-images: []
+# ---------------------------------------------------------------------------
+# Image mirror tracking — kagent.
+#
+# The kagent chart (0.9.10) runs a controller + UI, bundles the kmcp controller
+# and kagent-tools MCP server, and (dev-only) a bundled PostgreSQL. These are
+# the images that actually run for the kind onboarding; the built-in Agent CRs
+# reuse the controller image. Optional demo tools that pull extra images
+# (grafana-mcp, querydoc/doc2vec, argo-rollouts demo) are disabled in the
+# environment values, so their images are intentionally not mirrored here.
+#
+# Each entry mirrors to <registry.target>/images/<name>:<tag> and the values
+# files reference that mirror.
+# ---------------------------------------------------------------------------
+images:
+  - name: kagent-controller
+    role: controller
+    source: "cr.kagent.dev/kagent-dev/kagent/controller"
+    tag: "0.9.10"
+    # Mirrored to: <registry.target>/images/kagent-controller:<tag>
+    digest: ""
+  - name: kagent-ui
+    role: ui
+    source: "cr.kagent.dev/kagent-dev/kagent/ui"
+    tag: "0.9.10"
+    # Mirrored to: <registry.target>/images/kagent-ui:<tag>
+    digest: ""
+  - name: kagent-tools
+    role: tools
+    source: "ghcr.io/kagent-dev/kagent/tools"
+    tag: "0.2.1"
+    # Mirrored to: <registry.target>/images/kagent-tools:<tag>
+    digest: ""
+  - name: kmcp-controller
+    role: kmcp
+    source: "ghcr.io/kagent-dev/kmcp/controller"
+    tag: "0.3.0"
+    # Mirrored to: <registry.target>/images/kmcp-controller:<tag>
+    digest: ""
+  - name: kagent-postgres
+    role: database
+    source: "docker.io/library/postgres"
+    tag: "18.3-alpine"
+    # Mirrored to: <registry.target>/images/kagent-postgres:<tag>
+    digest: ""

@@ -106,3 +106,4 @@ BOOTSTRAP_DIR="$SCRIPT_DIR/../bootstrap"
 "$BOOTSTRAP_DIR/deploy-external-secrets.sh" kind
 "$BOOTSTRAP_DIR/deploy-kafka.sh" kind
 "$BOOTSTRAP_DIR/deploy-postgres.sh" kind
+"$BOOTSTRAP_DIR/deploy-kagent.sh" kind
