@@ -31,6 +31,10 @@ controller:
     repository: "kagent-app"
     tag: "0.9.10"
     pullSecret: "ghcr-pull-secret"
+  skillsInitImage:
+    registry: "ghcr.io/senglehardt/images"
+    repository: "kagent-skills-init"
+    tag: "0.9.10"
 
 # Web UI — mirrored ui image.
 ui:
@@ -86,9 +90,28 @@ cilium-manager-agent:
 cilium-debug-agent:
   enabled: false
 
+promql-agent:
+  enabled: true
+kgateway-agent:
+  enabled: true
+k8s-agent:
+  enabled: true
+
 grafana-mcp:
-  enabled: false
+  enabled: true
+  image:
+    registry: "ghcr.io"
+    repository: "senglehardt/images/grafana-mcp"
+    tag: "latest"
 querydoc:
-  enabled: false
+  enabled: true
+  image:
+    registry: "ghcr.io"
+    repository: "senglehardt/images/querydoc"
+    tag: "1.1.14"
+observability-agent:
+  enabled: true
 argo-rollouts-agent:
-  enabled: false
+  enabled: true
+helm-agent:
+  enabled: true

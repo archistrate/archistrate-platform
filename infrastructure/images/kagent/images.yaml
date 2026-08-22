@@ -24,6 +24,12 @@ images:
     tag: "0.9.10"
     # Mirrored to: <registry.target>/images/kagent-app:<tag>
     digest: ""
+  - name: kagent-skills-init
+    role: skills-init
+    source: "cr.kagent.dev/kagent-dev/kagent/skills-init"
+    tag: "0.9.10"
+    # Mirrored to: <registry.target>/images/kagent-skills-init:<tag>
+    digest: ""
   - name: kagent-ui
     role: ui
     source: "cr.kagent.dev/kagent-dev/kagent/ui"
@@ -47,4 +53,16 @@ images:
     source: "docker.io/library/postgres"
     tag: "18.3-alpine"
     # Mirrored to: <registry.target>/images/kagent-postgres:<tag>
+    digest: ""
+  - name: querydoc
+    role: document-query
+    source: "ghcr.io/kagent-dev/doc2vec/mcp"
+    tag: "1.1.14"
+    # Mirrored to: <registry.target>/images/querydoc:<tag>
+    digest: ""
+  - name: grafana-mcp
+    role: observability-tools
+    source: "docker.io/mcp/grafana"
+    tag: "latest"
+    # Mirrored to: <registry.target>/images/grafana-mcp:<tag>
     digest: ""

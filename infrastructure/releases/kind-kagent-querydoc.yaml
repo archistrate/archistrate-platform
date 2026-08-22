@@ -1,0 +1,35 @@
+# ---------------------------------------------------------------------------
+# ArgoCD Application — Querydoc GHCR pull-secret ServiceAccount overlay (kind).
+#
+# The vendored Querydoc subchart has no imagePullSecrets value. Apply the
+# environment-specific credential reference to its ServiceAccount after the
+# chart creates it, keeping the vendored chart unchanged.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-kagent-querydoc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kagent
+  source:
+    repoURL: https://github.com/senglehardt/devenv.git
+    targetRevision: main
+    path: infrastructure/environments/kind/kagent/manifests
+    directory:
+      recurse: false
+      include: "querydoc-pull-secret.yaml"
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
