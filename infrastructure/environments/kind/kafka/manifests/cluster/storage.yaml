@@ -1,7 +1,9 @@
-# Single-node kind storage for the KRaft broker/controller node.
+# Single-node kind storage for the KRaft broker/controller nodes.
 # The host path is bind-mounted into the kind worker via kind/kind-config.yaml
 # (host dir created by scripts/kind/deploy-kind.sh) so it survives kind
-# delete/recreate.
+# delete/recreate. Each PV is pre-bound to its deterministic Strimzi PVC; without
+# claimRef, Kubernetes may rotate equally eligible retained PVs between brokers,
+# leaving a broker with another node's KRaft metadata.
 ---
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
@@ -33,6 +35,9 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: strimzi-kafka-local-path
   volumeMode: Filesystem
+  claimRef:
+    namespace: kafka
+    name: data-kafka-kafka-0
   local:
     path: /opt/strimzi-kafka-data/node-0
   nodeAffinity:
@@ -62,6 +67,9 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: strimzi-kafka-local-path
   volumeMode: Filesystem
+  claimRef:
+    namespace: kafka
+    name: data-kafka-kafka-1
   local:
     path: /opt/strimzi-kafka-data/node-1
   nodeAffinity:
@@ -91,6 +99,9 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: strimzi-kafka-local-path
   volumeMode: Filesystem
+  claimRef:
+    namespace: kafka
+    name: data-kafka-kafka-2
   local:
     path: /opt/strimzi-kafka-data/node-2
   nodeAffinity:
