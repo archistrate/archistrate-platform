@@ -20,16 +20,23 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "2"
 spec:
+  # kgateway admission defaults these Gateway API fields in the data plane.
+  # Declare them here so the live TLSRoutes match Git and Argo CD stays synced.
   parentRefs:
-    - name: distributed-gateway
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
       namespace: kgateway-system
       sectionName: kafka-scram
   hostnames:
     - kafka.local
   rules:
     - backendRefs:
-        - name: kafka-kafka-scram-bootstrap
+        - group: ""
+          kind: Service
+          name: kafka-kafka-scram-bootstrap
           port: 9094
+          weight: 1
 ---
 apiVersion: gateway.networking.k8s.io/v1alpha2
 kind: TLSRoute
@@ -39,15 +46,20 @@ metadata:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   parentRefs:
-    - name: distributed-gateway
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
       namespace: kgateway-system
       sectionName: kafka-scram
   hostnames:
     - kafka-broker-0.local
   rules:
     - backendRefs:
-        - name: kafka-kafka-scram-0
+        - group: ""
+          kind: Service
+          name: kafka-kafka-scram-0
           port: 9094
+          weight: 1
 ---
 apiVersion: gateway.networking.k8s.io/v1alpha2
 kind: TLSRoute
@@ -57,15 +69,20 @@ metadata:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   parentRefs:
-    - name: distributed-gateway
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
       namespace: kgateway-system
       sectionName: kafka-scram
   hostnames:
     - kafka-broker-1.local
   rules:
     - backendRefs:
-        - name: kafka-kafka-scram-1
+        - group: ""
+          kind: Service
+          name: kafka-kafka-scram-1
           port: 9094
+          weight: 1
 ---
 apiVersion: gateway.networking.k8s.io/v1alpha2
 kind: TLSRoute
@@ -75,12 +92,17 @@ metadata:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   parentRefs:
-    - name: distributed-gateway
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
       namespace: kgateway-system
       sectionName: kafka-scram
   hostnames:
     - kafka-broker-2.local
   rules:
     - backendRefs:
-        - name: kafka-kafka-scram-2
+        - group: ""
+          kind: Service
+          name: kafka-kafka-scram-2
           port: 9094
+          weight: 1

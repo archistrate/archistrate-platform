@@ -62,11 +62,18 @@ metadata:
   name: postgres-tcp
   namespace: postgres
 spec:
+  # kgateway admission defaults these Gateway API fields in the data plane.
+  # Declare them here so the live TCPRoute matches Git and Argo CD stays synced.
   parentRefs:
-  - name: distributed-gateway
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: distributed-gateway
     namespace: kgateway-system
     sectionName: postgres
   rules:
   - backendRefs:
-    - name: postgres-rw
+    - group: ""
+      kind: Service
+      name: postgres-rw
       port: 5432
+      weight: 1
