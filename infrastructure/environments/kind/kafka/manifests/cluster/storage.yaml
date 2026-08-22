@@ -13,7 +13,16 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
     storageclass.kubernetes.io/description: "Retained local storage for kind Strimzi Kafka"
 provisioner: kubernetes.io/no-provisioner
+# Strimzi preserves broker PVCs across pod restarts. Retain also preserves this
+# kind cluster's local KRaft data when a PVC is intentionally deleted; use Delete
+# for dynamically provisioned cloud disks when automatic cleanup is preferred.
 reclaimPolicy: Retain
+# volumeBindingMode: WaitForFirstConsumer.
+# In KinD: Delay PVC binding until a consuming pod is scheduled.
+# With local PVs, this ensures the pod is scheduled on the node that hosts
+# the selected path.
+# In production: This ensures the storage vendor provisions the disk in the exact
+# Availability Zone (AZ) where Kubernetes schedules the Kafka broker pod.
 volumeBindingMode: WaitForFirstConsumer
 allowVolumeExpansion: false
 ---
@@ -29,12 +38,15 @@ metadata:
     strimzi.io/node-pool: kafka
 spec:
   capacity:
-    storage: 5Gi
+    storage: 1Gi
   accessModes:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
   storageClassName: strimzi-kafka-local-path
   volumeMode: Filesystem
+  # kind deletion removes PVC objects but leaves this host path and its KRaft
+  # metadata. Pre-bind the recreated deterministic Strimzi PVC so broker 0
+  # always reuses node-0 rather than an arbitrary retained PV.
   claimRef:
     namespace: kafka
     name: data-kafka-kafka-0
@@ -61,7 +73,7 @@ metadata:
     strimzi.io/node-pool: kafka
 spec:
   capacity:
-    storage: 5Gi
+    storage: 1Gi
   accessModes:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
@@ -93,7 +105,7 @@ metadata:
     strimzi.io/node-pool: kafka
 spec:
   capacity:
-    storage: 5Gi
+    storage: 1Gi
   accessModes:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain

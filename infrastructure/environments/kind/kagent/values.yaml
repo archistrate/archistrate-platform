@@ -99,12 +99,18 @@ k8s-agent:
 
 grafana-mcp:
   enabled: true
+  serviceAccount:
+    create: false
+    name: "kagent-grafana-mcp"
   image:
     registry: "ghcr.io"
     repository: "senglehardt/images/grafana-mcp"
     tag: "latest"
 querydoc:
   enabled: true
+  serviceAccount:
+    create: false
+    name: "kagent-querydoc"
   image:
     registry: "ghcr.io"
     repository: "senglehardt/images/querydoc"
