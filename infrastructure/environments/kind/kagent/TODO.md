@@ -14,11 +14,12 @@ via the app-of-apps tree:
 
 Bootstrap prerequisites (namespace, Argo CD RBAC, pull secret) are applied by
 `scripts/bootstrap/deploy-kagent.sh` (invoked from `scripts/kind/deploy-kind.sh`).
+For kind, export `OPENAI_API_KEY` before running the bootstrap script; it seeds
+the local backing Secret, and the wave-0 ExternalSecret materializes
+`kagent-openai` for the controller and Agent workloads.
 
 ## Follow-ups (optional)
 
-- [ ] Provide a real model provider API key (default provider: openAI) so the
-      built-in Agent CRs can run; the modelconfig secret is created empty today.
 - [ ] Onboard dev/prod: populate `environments/{dev,prod}/kagent/values.yaml`
       (currently placeholders) and add `{dev,prod}-kagent-*.yaml` releases +
       AppProject destinations, then mirror images for those environments.

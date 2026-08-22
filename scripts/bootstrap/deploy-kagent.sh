@@ -45,6 +45,15 @@ kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBE
 echo "==> Ensuring namespace '$NAMESPACE'..."
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 
+if [[ -n "${OPENAI_API_KEY:-}" ]]; then
+  echo "==> Seeding local OpenAI backing secret in '$NAMESPACE'..."
+  kubectl -n "$NAMESPACE" create secret generic kagent-local-vault \
+    --from-literal=OPENAI_API_KEY="$OPENAI_API_KEY" \
+    --dry-run=client -o yaml | kubectl apply -f -
+else
+  echo "==> OPENAI_API_KEY is not set; kagent-openai will remain unavailable until kagent-local-vault is seeded."
+fi
+
 TARGET="$(yq -r '.registry.target' "$REGISTRY_FILE")"
 LOGIN_USER="${GHCR_USER:-${GITHUB_ACTOR:-}}"
 LOGIN_TOKEN="${GHCR_TOKEN:-${GITHUB_TOKEN:-}}"
