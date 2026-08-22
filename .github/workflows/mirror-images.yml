@@ -78,9 +78,19 @@ jobs:
 
       # Feature-branch runs mirror to GHCR only; the digest writeback PR is
       # main-only bookkeeping (values reference tags, not digests, at runtime).
+      - name: Verify PR token (main only)
+        if: github.ref == 'refs/heads/main'
+        env:
+          MIRROR_IMAGES_PR_TOKEN: ${{ secrets.MIRROR_IMAGES_PR_TOKEN }}
+        run: |
+          if [ -z "$MIRROR_IMAGES_PR_TOKEN" ]; then
+            echo "::error::Repository secret MIRROR_IMAGES_PR_TOKEN is required to create the digest-update PR."
+            exit 1
+          fi
+
       - name: Open PR on digest change (main only)
         if: github.ref == 'refs/heads/main'
-        uses: peter-evans/create-pull-request@v6
+        uses: peter-evans/create-pull-request@v8.1.1
         with:
           # GITHUB_TOKEN cannot create PRs while the repository policy disables it.
           token: ${{ secrets.MIRROR_IMAGES_PR_TOKEN }}
