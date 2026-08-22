@@ -16,4 +16,4 @@ images:
     source: "quay.io/argoproj/argocd"
     tag: "v3.5.1"
     # Mirrored to: <registry.target>/images/argo-cd:<tag>
-    digest: ""
+    digest: "sha256:0deb1a1c917629b960ead995ae3b6069450a866992676599658687ef9a641ee8"

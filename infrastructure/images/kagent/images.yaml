@@ -17,52 +17,52 @@ images:
     source: "cr.kagent.dev/kagent-dev/kagent/controller"
     tag: "0.9.10"
     # Mirrored to: <registry.target>/images/kagent-controller:<tag>
-    digest: ""
+    digest: "sha256:07d33ecf4a9c5e80454f7387409e35bcb5c028fe49e920cc4cb6ae3d93d85f83"
   - name: kagent-app
     role: agent-runtime
     source: "cr.kagent.dev/kagent-dev/kagent/app"
     tag: "0.9.10"
     # Mirrored to: <registry.target>/images/kagent-app:<tag>
-    digest: ""
+    digest: "sha256:d4be31832676c6d1a58bc1dcae09b3562a11e931e47668d88ed0d1fd2496fde0"
   - name: kagent-skills-init
     role: skills-init
     source: "cr.kagent.dev/kagent-dev/kagent/skills-init"
     tag: "0.9.10"
     # Mirrored to: <registry.target>/images/kagent-skills-init:<tag>
-    digest: ""
+    digest: "sha256:ec1d8dea2745a981226d9f4c465b4310b79d5e04af0519d37cbe1dbe720b55a8"
   - name: kagent-ui
     role: ui
     source: "cr.kagent.dev/kagent-dev/kagent/ui"
     tag: "0.9.10"
     # Mirrored to: <registry.target>/images/kagent-ui:<tag>
-    digest: ""
+    digest: "sha256:1d6aede3cb180380161f22b5f76cb332a1768550c7e5e2abc0dc3fdc48c60b75"
   - name: kagent-tools
     role: tools
     source: "ghcr.io/kagent-dev/kagent/tools"
     tag: "0.2.1"
     # Mirrored to: <registry.target>/images/kagent-tools:<tag>
-    digest: ""
+    digest: "sha256:50b431281d3e32666f27a292962fd486aabaac157083a844d037c12137e353aa"
   - name: kmcp-controller
     role: kmcp
     source: "ghcr.io/kagent-dev/kmcp/controller"
     tag: "0.3.0"
     # Mirrored to: <registry.target>/images/kmcp-controller:<tag>
-    digest: ""
+    digest: "sha256:86ab878da25a639358aad18933c6b99e06a7ac34a801dc17fd657db0f28cee28"
   - name: kagent-postgres
     role: database
     source: "docker.io/library/postgres"
     tag: "18.3-alpine"
     # Mirrored to: <registry.target>/images/kagent-postgres:<tag>
-    digest: ""
+    digest: "sha256:54451ecb8ab38c24c3ec123f2fd501303a3a1856a5c66e98cecf2460d5e1e9d7"
   - name: querydoc
     role: document-query
     source: "ghcr.io/kagent-dev/doc2vec/mcp"
     tag: "1.1.14"
     # Mirrored to: <registry.target>/images/querydoc:<tag>
-    digest: ""
+    digest: "sha256:ace1de323f4abfe93865d558b47613ac4091df63f2045ef3210c6dd391d72f6b"
   - name: grafana-mcp
     role: observability-tools
     source: "docker.io/mcp/grafana"
     tag: "latest"
     # Mirrored to: <registry.target>/images/grafana-mcp:<tag>
-    digest: ""
+    digest: "sha256:9362bcf6aa0e44e61f645b905cec03fb346a946a34a4dafecd7f3e28d3724014"

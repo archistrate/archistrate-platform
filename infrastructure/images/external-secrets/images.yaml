@@ -13,4 +13,4 @@ images:
     source: "ghcr.io/external-secrets/external-secrets"
     tag: "v2.8.0"
     # Mirrored to: <registry.target>/images/external-secrets:<tag>
-    digest: ""
+    digest: "sha256:24c0dd3699e0988520afd2218612758cd97d1f702757b5b4fcf89adaa33ef679"

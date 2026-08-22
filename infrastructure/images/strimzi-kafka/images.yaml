@@ -11,11 +11,11 @@ images:
     source: "quay.io/strimzi/operator"
     tag: "1.1.0"
     # Mirrored to: <registry.target>/images/strimzi-kafka-operator:<tag>
-    digest: ""
+    digest: "sha256:0b18356206d5b98888bb1bca6acd389bbb302ecdcb5f7ea697ddfefbe1a653e6"
   # The KRaft KafkaNodePool uses this broker image for Kafka 4.3.0.
   - name: strimzi-kafka
     role: broker
     source: "quay.io/strimzi/kafka"
     tag: "1.1.0-kafka-4.3.0"
     # Mirrored to: <registry.target>/images/strimzi-kafka:<tag>
-    digest: ""
+    digest: "sha256:b6848a53c01eec98b37866450a1227c3a41707785ec65b37063d2733a105bf36"
