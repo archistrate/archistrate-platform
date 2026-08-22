@@ -353,6 +353,21 @@ kubectl auth can-i --as=system:serviceaccount:argocd:argocd-application-controll
   '*' '*' -n <namespace>
 ```
 
+### 11a. Prevent API-defaulting drift
+
+After the first Argo CD sync, confirm every managed resource is `Synced`. API
+servers and controllers can write default values into live resources; if those
+values are omitted from Git, Argo CD repeatedly reports `OutOfSync` despite a
+healthy workload. Declare stable defaults explicitly in the source manifest
+rather than broadly ignoring differences.
+
+Examples: Gateway API admission can default route `parentRefs.group`/`kind` and
+`backendRefs.group`/`kind`/`weight`; External Secrets Operator can default
+`remoteRef.conversionStrategy`, `remoteRef.decodingStrategy`,
+`remoteRef.metadataPolicy`, and Secret template engine/merge settings. Do not
+copy `status`, generated IDs, timestamps, or controller-owned dynamic fields
+into Git.
+
 ### 12. Deploy
 
 Script folders (by purpose):
@@ -394,6 +409,8 @@ Script folders (by purpose):
 - [ ] namespace(s) added to `projects/<env>.yaml`
 - [ ] Argo CD RBAC: per-namespace Role/RoleBinding (+ ClusterRole kind if novel);
       re-ran `deploy-argo-cd.sh`
+- [ ] Argo CD comparison is `Synced` after the first reconciliation; stable API/
+  controller defaults are declared explicitly in source manifests
 - [ ] `validate-helm.sh` `CHART_VALUES` updated; `validate-helm.sh kind dev prod` green
 - [ ] `yq`/`bash -n` sanity checks pass
 
@@ -405,6 +422,7 @@ Script folders (by purpose):
 | `helm template` fails for the product | Bad values overlay | Fix `<product>/<component>-values.yaml`; never edit the vendored chart |
 | `ImagePullBackOff` | Image not mirrored / wrong tag / missing pull secret | Run `mirror-images.sh`; align `images.yaml` tag with values; ensure `ghcr-pull-secret` |
 | App `OutOfSync` on CRDs / forbidden | Namespace-scoped RBAC gap | Add per-namespace Role (or a cluster kind to the ClusterRole); re-run `deploy-argo-cd.sh` |
+| Healthy resource remains `OutOfSync` after every sync | API server or controller defaulted fields omitted from Git | Add only stable defaults to the manifest; do not commit `status` or generated fields |
 | App rejected by project | Namespace not whitelisted | Add destination to `projects/<env>.yaml` |
 | Wave 1 syncs before CRDs exist | Missing/incorrect `sync-wave` | Operator/CRDs `"0"`, workloads `"1"` |
 | OCI chart cannot vendor | Used `--repo` syntax or bad OCI path | Use `oci://` in `upstreamRepo`; verify `helm show chart <OCI-ref>` |
