@@ -45,40 +45,14 @@ spec:
             - broker: 2
               advertisedHost: kafka-broker-2.local
               advertisedPort: 9094
-      # External OAUTHBEARER listener — Strimzi-native `type: oauth`. The broker
-      # fetches the JWKS (public keys) from the SHARED mock-oauth endpoint served
-      # by kgateway (a DirectResponse, no pod) and verifies each client token's
-      # RS256 signature + `iss`/`aud` claims locally. No live IdP is contacted at
-      # runtime, so no Keycloak is required for local testing. The mock-oauth
-      # endpoint is bootstrapped with the gateway (scripts/kind/deploy-kgateway.sh)
-      # so it is always reachable before the broker starts (Strimzi fails fast if
-      # jwksEndpointUri is unreachable). Same cluster-ip + SNI pattern as `scram`.
-      # Backing Services: kafka-kafka-oauth-bootstrap / kafka-kafka-oauth-{0,1,2}.
-      - name: oauth
-        port: 9095
-        type: cluster-ip
-        tls: true
-        authentication:
-          type: oauth
-          validIssuerUri: https://mock-oauth.local
-          jwksEndpointUri: http://distributed-gateway.kgateway-system.svc.cluster.local/oauth/jwks
-          userNameClaim: preferred_username
-          checkAudience: true
-          clientId: kafka-broker
-        configuration:
-          bootstrap:
-            alternativeNames:
-              - kafka-oauth.local
-          brokers:
-            - broker: 0
-              advertisedHost: kafka-oauth-broker-0.local
-              advertisedPort: 9095
-            - broker: 1
-              advertisedHost: kafka-oauth-broker-1.local
-              advertisedPort: 9095
-            - broker: 2
-              advertisedHost: kafka-oauth-broker-2.local
-              advertisedPort: 9095
+      # NOTE: A Strimzi-native `type: oauth` listener was removed because the
+      # vendored Kafka CRD (chart strimzi-kafka-operator 1.1.0) only declares
+      # listener auth types tls / scram-sha-512 / custom — `oauth` and its fields
+      # (clientId, checkAudience, userNameClaim, jwksEndpointUri, validIssuerUri)
+      # are not in the schema, so the whole Kafka CR is rejected on apply. To
+      # restore OAuth either vendor a full Strimzi CRD/operator that supports
+      # `type: oauth`, or configure a `type: custom` OAUTHBEARER listener. The
+      # shared mock-oauth JWKS endpoint is unaffected and stays available.
     config:
       # Bump these all to 1 if HA is not needed (single-node kind cluster). The default is 1, but Strimzi sets them to 3 for HA clusters.
       # See https://strimzi.io/docs/operators/latest/full/deploying.html#converting-from-zookeeper-deployment-str

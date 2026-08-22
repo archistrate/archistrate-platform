@@ -26,6 +26,11 @@ controller:
     registry: "ghcr.io/senglehardt/images"
     repository: "kagent-controller"
     tag: "0.9.10"
+  agentImage:
+    registry: "ghcr.io/senglehardt/images"
+    repository: "kagent-app"
+    tag: "0.9.10"
+    pullSecret: "ghcr-pull-secret"
 
 # Web UI — mirrored ui image.
 ui:
@@ -67,6 +72,20 @@ database:
 
 # Optional demo tools that pull additional non-mirrored images. Disabled for the
 # kind footprint; enable them (and mirror their images) when needed.
+providers:
+  openAI:
+    enabled: true
+    model: "gpt-5"
+
+istio-agent:
+  enabled: false
+cilium-policy-agent:
+  enabled: false
+cilium-manager-agent:
+  enabled: false
+cilium-debug-agent:
+  enabled: false
+
 grafana-mcp:
   enabled: false
 querydoc:

@@ -18,6 +18,12 @@ images:
     tag: "0.9.10"
     # Mirrored to: <registry.target>/images/kagent-controller:<tag>
     digest: ""
+  - name: kagent-app
+    role: agent-runtime
+    source: "cr.kagent.dev/kagent-dev/kagent/app"
+    tag: "0.9.10"
+    # Mirrored to: <registry.target>/images/kagent-app:<tag>
+    digest: ""
   - name: kagent-ui
     role: ui
     source: "cr.kagent.dev/kagent-dev/kagent/ui"
