@@ -82,6 +82,8 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: peter-evans/create-pull-request@v6
         with:
+          # GITHUB_TOKEN cannot create PRs while the repository policy disables it.
+          token: ${{ secrets.MIRROR_IMAGES_PR_TOKEN }}
           commit-message: "chore(images): update mirrored image digests"
           title: "chore(images): update mirrored image digests"
           body: |
