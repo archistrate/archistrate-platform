@@ -16,6 +16,9 @@ registry: "ghcr.io/senglehardt/images"
 tag: "0.9.10"
 imagePullSecrets:
   - name: ghcr-pull-secret
+global:
+  imagePullSecrets:
+    - name: ghcr-pull-secret
 
 # Core kagent controller — mirrored controller image.
 controller:
@@ -44,6 +47,8 @@ kagent-tools:
 # kmcp controller subchart — mirrored kmcp controller image.
 kmcp:
   enabled: true
+  imagePullSecrets:
+    - name: ghcr-pull-secret
   image:
     repository: "ghcr.io/senglehardt/images/kmcp-controller"
     tag: "0.3.0"
