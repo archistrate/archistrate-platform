@@ -22,10 +22,6 @@ global:
 
 # Core kagent controller — mirrored controller image.
 controller:
-  image:
-    registry: "ghcr.io/senglehardt/images"
-    repository: "kagent-controller"
-    tag: "0.9.10"
   agentImage:
     registry: "ghcr.io/senglehardt/images"
     repository: "kagent-app"
@@ -35,6 +31,17 @@ controller:
     registry: "ghcr.io/senglehardt/images"
     repository: "kagent-skills-init"
     tag: "0.9.10"
+  image:
+    registry: "ghcr.io/senglehardt/images"
+    repository: "kagent-controller"
+    tag: "0.9.10"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 2
+      memory: 256Mi
 
 # Web UI — mirrored ui image.
 ui:
@@ -73,6 +80,14 @@ database:
         name: "kagent-postgres"
         tag: "18.3-alpine"
       storageClassName: "kagent-local-path"
+      # -- Resource requests/limits for the demo PostgreSQL container
+      resources:
+        requests:
+          cpu: 250m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 256Mi
 
 # Optional demo tools that pull additional non-mirrored images. Disabled for the
 # kind footprint; enable them (and mirror their images) when needed.
