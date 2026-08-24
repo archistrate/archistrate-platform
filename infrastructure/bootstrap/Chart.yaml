@@ -1,0 +1,30 @@
+# ---------------------------------------------------------------------------
+# Argo CD bootstrap umbrella chart.
+#
+# This chart is the ONE manual step that stands up GitOps. It:
+#   1. installs Argo CD itself (vendored argo-cd subchart, ../charts/argo-cd),
+#   2. renders the GitOps handover objects Argo CD cannot create for itself
+#      (AppProject, controller cluster RBAC, kgateway HTTPRoute).
+#
+# The product ApplicationSets are explicit, static YAML under
+# environments/<env>/applicationsets/, applied by deploy-argo-cd.sh (NOT rendered
+# by this chart).
+#
+# Replaces the imperative scripts/bootstrap/deploy-argo-cd.sh helm+kubectl flow.
+# Install with scripts/bootstrap/deploy-argo-cd.sh (which runs `helm dependency
+# build` then `helm upgrade --install`).
+#
+# Set `argo-cd.enabled: false` to render ONLY the AppProject/RBAC/HTTPRoute/
+# ApplicationSets (e.g. to let Argo CD self-manage the bootstrap layer later).
+# ---------------------------------------------------------------------------
+apiVersion: v2
+name: bootstrap
+description: Argo CD bootstrap — installs Argo CD and hands the environment over to GitOps ApplicationSets.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+dependencies:
+  - name: argo-cd
+    version: "10.3.3"
+    repository: "file://../charts/argo-cd"
+    condition: argo-cd.enabled

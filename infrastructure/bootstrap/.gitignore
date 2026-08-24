@@ -1,0 +1,5 @@
+# The argo-cd subchart is vendored on demand by `helm dependency build`
+# (deploy-argo-cd.sh runs it, resolving the file://../charts/argo-cd dependency
+# recorded in Chart.lock). Keep the regenerable archive out of git; the source
+# chart already lives at infrastructure/charts/argo-cd.
+charts/

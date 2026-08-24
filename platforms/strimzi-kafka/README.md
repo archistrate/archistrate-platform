@@ -40,9 +40,9 @@ scripts/argocd/argocd-sync.sh kind
 The operator runs in `kafka-operator` and watches `kafka`. The chart bundles
 Kafka CRDs and cluster RBAC. The namespace-scoped Argo CD controller has its
 per-namespace Role/RoleBindings (both namespaces) in
-`environments/kind/kafka/manifests/argocd-rbac.yaml`; the Argo CD bootstrap
-ClusterRole covers the bundled CRDs, cluster RBAC, and the cluster-scoped local
-PersistentVolumes.
+`environments/kind/kafka/manifests/prereq/argocd-rbac.yaml`, deployed by the
+kafka ApplicationSet at sync-wave `-2`; the Argo CD bootstrap ClusterRole covers
+the bundled CRDs, cluster RBAC, and the cluster-scoped local PersistentVolumes.
 
 ## Kind KRaft cluster
 

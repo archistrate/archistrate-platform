@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# External Secrets — GitOps prerequisite bundle (Argo CD sync-wave "-2").
+#
+# Applied by the `<env>-shared-infra` ApplicationSet's `external-secrets-prereq`
+# component BEFORE the operator (wave 0). Creates the namespace and grants the
+# Argo CD application-controller namespaced admin in it. This is the canonical
+# replacement for the old scripts/bootstrap/deploy-external-secrets.sh namespace
+# + RBAC step: Argo CD lays down its OWN per-namespace grant, using the broadened
+# cluster ClusterRole (roles/rolebindings) from the bootstrap chart.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: external-secrets
+  labels:
+    kubernetes.io/metadata.name: external-secrets
+    app.kubernetes.io/part-of: external-secrets
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

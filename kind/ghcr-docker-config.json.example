@@ -1,0 +1,11 @@
+{
+  "//": "TEMPLATE (committed for reference). deploy-kind.sh generates the REAL",
+  "//auth": "kind/.ghcr-docker-config.json from GHCR_USER/GHCR_TOKEN at deploy",
+  "//time": "and mounts it into the kind nodes at /var/lib/kubelet/config.json,",
+  "//node": "giving cluster-wide image pull auth (no per-namespace imagePullSecrets).",
+  "auths": {
+    "ghcr.io": {
+      "auth": "BASE64(GHCR_USER:GHCR_TOKEN)"
+    }
+  }
+}

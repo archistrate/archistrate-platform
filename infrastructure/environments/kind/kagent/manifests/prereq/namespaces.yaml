@@ -1,0 +1,18 @@
+# ---------------------------------------------------------------------------
+# kagent — GitOps prerequisite bundle (Argo CD sync-wave "-2").
+#
+# Applied by the `<env>-kagent` ApplicationSet's `kagent-prereq` component
+# BEFORE the CRDs/controller. Creates the namespace and grants the Argo CD
+# application-controller namespaced admin in it. NOTE: the OPENAI_API_KEY
+# backing Secret + GHCR pull secret remain out-of-band (true secrets) — see the
+# kagent bootstrap step.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kagent
+  labels:
+    kubernetes.io/metadata.name: kagent
+    app.kubernetes.io/part-of: kagent-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

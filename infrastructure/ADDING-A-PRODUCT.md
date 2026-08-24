@@ -10,10 +10,68 @@ exact file, a template, and the gotchas.
 - `postgres` — two charts (operator + cluster), CRDs, raw manifests, migrations.
 - `argo-cd` — single chart, self-managed, namespace-scoped RBAC, gateway route.
 
-Related docs: [platforms/postgres/docs/README.md](../platforms/postgres/docs/README.md)
-(GitOps upgrade flow), [releases/README.md](releases/README.md) (app-of-apps),
-[releases/ARGO.md](releases/ARGO.md) (script vs GitOps),
+Related docs: [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
+bootstrap chart — PRIMARY path), [UPGRADING.md](UPGRADING.md)
+(canonical chart/image upgrade DevOps process), [platforms/postgres/docs/README.md](../platforms/postgres/docs/README.md)
+(GitOps upgrade flow), [releases/README.md](releases/README.md) (legacy app-of-apps),
 [platforms/argo-cd/README.md](../platforms/argo-cd/README.md) (RBAC model).
+
+---
+
+## GitOps delivery: ApplicationSets (PRIMARY) vs app-of-apps (legacy)
+
+There are two delivery paths. **Onboard new products via the ApplicationSet
+path** (below); the app-of-apps steps later in this doc are the preserved legacy
+alternative.
+
+| Path | Where | How you onboard a product |
+| --- | --- | --- |
+| **ApplicationSets** (primary) | explicit static files under [`environments/<env>/applicationsets/`](environments/kind/applicationsets) | Add a `<env>-<product>.yaml` ApplicationSet + a `manifests/prereq/` bundle + the namespace(s) to the AppProject. |
+| **app-of-apps** (legacy) | [`releases/app_of_apps`](releases/app_of_apps) | Add `<env>-<product>*.yaml` Application manifests + register the parent in a grouped root. |
+
+### Onboard a product on the ApplicationSet path
+
+1. **Prereq bundle** — create `environments/<env>/<product>/manifests/prereq/`
+   with `namespaces.yaml` (the product namespace(s), `sync-wave: "-3"`) and
+   `argocd-rbac.yaml` (per-namespace Argo CD controller Role/RoleBinding,
+   `sync-wave: "-2"`). Copy [postgres's](environments/kind/postgres/manifests/prereq).
+   This is the source of truth (the imperative `scripts/manual/deploy-<product>.sh`
+   also applies this dir). It replaces the old script-created namespace + RBAC.
+
+2. **ApplicationSet file** — create a **static** ApplicationSet at
+   `environments/<env>/applicationsets/<env>-<product>.yaml`. Copy the closest
+   existing one ([`kind-kafka.yaml`](environments/kind/applicationsets/kind-kafka.yaml)
+   is the simplest; [`kind-postgres.yaml`](environments/kind/applicationsets/kind-postgres.yaml)
+   shows a commented-out toggle group). It is plain, reviewable YAML:
+
+   - a `list` generator with **one explicit element per component** — each is one
+     archetype: **helm** `{ chart, releaseName, valuesFile? }` (multi-source: chart
+     + `$values`) or **path** `{ path, directoryInclude? }` (directory/kustomize);
+   - a `RollingSync` strategy with a step per sync-wave present (`w-2 → w0 → w1`);
+   - the shared static `template` + `templatePatch` (copy verbatim — the
+     templatePatch builds each Application's `sources` and is the only place
+     goTemplate `if/else` is legal).
+
+   Waves: `-2` prereq, `0` operator/CRDs + `*-secrets` (ExternalSecret), `1`
+   dependent workloads. Put the workload at wave `1` and its `ExternalSecret` at
+   wave `0` so RollingSync gates the workload until ESO materialises the secret.
+   Follow the **centralised-operator / toggleable-cluster** pattern: ship the
+   operator element active and **comment out** the cluster-stack elements
+   (uncomment to deploy them), like `kind-postgres.yaml`.
+
+3. **AppProject** — add the product's namespace(s) to
+   `project.destinationNamespaces` in [`bootstrap/values.yaml`](bootstrap/values.yaml)
+   (explicit list — the ApplicationSets are static, so it's no longer auto-derived).
+
+4. **RBAC** — the controller cluster grant
+   ([`bootstrap/templates/cluster-rbac.yaml`](bootstrap/templates/cluster-rbac.yaml))
+   already allows namespaced `roles`/`rolebindings`, so your prereq bundle's RBAC
+   applies itself. Add a novel cluster-scoped kind there only if your chart needs one.
+
+5. **Deploy** — `scripts/bootstrap/deploy-argo-cd.sh <env>` applies every file in
+   `environments/<env>/applicationsets/`. Toggle a product by adding/removing its
+   file (or commenting elements); point at a branch with the element's
+   `targetRevision` or `ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh <env>`.
 
 ---
 
@@ -173,14 +231,14 @@ scripts/staging/mirror-images.sh <component>
 
 ### 5. Per-env values — `infrastructure/environments/<env>/<product>/<component>-values.yaml`
 
-Only overrides. Reference the **mirrored** image + pull secret. Example shape:
+Only overrides. Reference the **mirrored** image. NO `imagePullSecrets` are
+needed — image pull auth is node-level (kind kubelet `config.json`; AKS/EKS node
+identity). Example shape:
 
 ```yaml
 image:
   repository: "<registry.target>/images/<image-name>"   # the GHCR mirror
   tag: "<image-tag>"                                     # keep in sync with images.yaml
-imagePullSecrets:
-  - name: ghcr-pull-secret
 ```
 
 Create one per environment you support (`kind`, and later `dev`/`prod`).
@@ -206,9 +264,15 @@ wave-`1` workload CR bundle, add a component Application whose `source.path`
 points at the environment's `manifests/<component>` directory; do not try to put
 the workload CR into the operator Helm values.
 
-### 7. Releases (Argo CD app-of-apps)
+### 7. Releases (Argo CD app-of-apps) — LEGACY
 
-**Component app** — `infrastructure/releases/<env>-<product>-<component>.yaml`:
+> **LEGACY PATH.** For new work use the ApplicationSet path (see "GitOps
+> delivery" above). These manifests now live under
+> `infrastructure/releases/app_of_apps/`, and the single `kind` root was split
+> into grouped roots (`kind-platform.yaml`, `kind-data.yaml`,
+> `kind-agents.yaml`) — there is no monolithic `kind` parent any more.
+
+**Component app** — `infrastructure/releases/app_of_apps/<env>-<product>-<component>.yaml`:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -301,24 +365,26 @@ controller SA needs explicit grants — see
 [platforms/argo-cd/README.md](../platforms/argo-cd/README.md).
 
 - **Namespaced resources (owned by THIS product):** ship a `Role` + `RoleBinding`
-  for `<namespace>` in the product's own
-  `environments/<env>/<product>/manifests/argocd-rbac.yaml`, binding
-  `argocd-application-controller` (ns `argocd`). Copy
-  [postgres's](environments/kind/postgres/manifests/argocd-rbac.yaml). Apply it
-  from the product's installer when the namespace is created — do **not** put it
-  in argo-cd's `rbac.yaml` (that would fail when the namespace doesn't exist yet).
-- **CRDs / cluster-scoped resources:** already covered by the single narrow
-  `ClusterRole` in [argo-cd/manifests/rbac.yaml](environments/kind/argo-cd/manifests/rbac.yaml)
-  (CRDs, cluster RBAC, webhooks, StorageClass, namespaces). No change unless the
-  chart needs a cluster kind not listed there — then add that kind to the
-  `ClusterRole` rules and re-run `scripts/bootstrap/deploy-argo-cd.sh kind`.
+  for `<namespace>` in the product's **prereq bundle**
+  `environments/<env>/<product>/manifests/prereq/argocd-rbac.yaml`
+  (`sync-wave: "-2"`), binding `argocd-application-controller` (ns `argocd`). Copy
+  [postgres's](environments/kind/postgres/manifests/prereq/argocd-rbac.yaml). On
+  the ApplicationSet path Argo CD applies this itself as a wave `-2` prerequisite
+  (the bootstrap ClusterRole grants namespaced `roles`/`rolebindings`); the
+  imperative `scripts/manual/deploy-<product>.sh` applies the same `prereq/` dir.
+- **CRDs / cluster-scoped resources:** covered by the single narrow `ClusterRole`
+  in [bootstrap/templates/cluster-rbac.yaml](bootstrap/templates/cluster-rbac.yaml)
+  (CRDs, cluster + namespaced RBAC, webhooks, StorageClass, namespaces, PVs). No
+  change unless the chart needs a cluster kind not listed there — then add that
+  kind to the `ClusterRole` rules and re-run `scripts/bootstrap/deploy-argo-cd.sh kind`.
+  (The legacy app-of-apps path uses the equivalent
+  [argo-cd/manifests/rbac.yaml](environments/kind/argo-cd/manifests/rbac.yaml).)
 
-For every environment that has a release Application, create the corresponding
-product-owned `manifests/argocd-rbac.yaml` and a bootstrap path
-(`scripts/bootstrap/deploy-<product>.sh`) that creates the namespace and applies
-it **before** Argo CD syncs the product. Update the AppProject destination in the
-same change. A kind-only bootstrap script is not sufficient if dev/prod
-Applications are enabled.
+For every environment you enable, create the product's `manifests/prereq/`
+bundle (namespaces + `argocd-rbac.yaml`). On the ApplicationSet path it is
+deployed by the product's tier at wave `-2` — no per-product bootstrap script is
+needed for namespaces/RBAC (only for true secrets: pull secrets, vault keys,
+`/etc/hosts`).
 
 ### 10. Validation map — [scripts/staging/validate-helm.sh](../scripts/staging/validate-helm.sh)
 
@@ -371,60 +437,75 @@ into Git.
 ### 12. Deploy
 
 Script folders (by purpose):
-- `scripts/bootstrap/` — **GitOps prerequisites** (objects only: namespaces, Argo
-  CD RBAC, pull secrets). No charts/CRs. Env-parameterized (`kind`/`dev`/`prod`);
-  the kind flow calls these from `scripts/kind/deploy-kind.sh`.
+- `scripts/bootstrap/` — `deploy-argo-cd.sh` installs the ApplicationSet
+  **bootstrap Helm chart** (Argo CD + AppProject + cluster RBAC + HTTPRoute +
+  ApplicationSets). `deploy-{kafka,kagent}.sh` are slim **secret-seeders** for
+  TRUE out-of-band items only (`/etc/hosts`, the OPENAI vault key) — namespaces +
+  RBAC are GitOps prereqs and registry auth is node-level, so there are no
+  pull-secret seeders. `deploy-kind.sh` runs `deploy-argo-cd.sh` after the cluster.
 - `scripts/manual/` — **imperative, Argo CD-independent installers** (`helm
   install` the whole product) — the local alternative to GitOps.
-- `scripts/kind/` — kind cluster lifecycle (`deploy-kind.sh`, `deploy-kgateway.sh`).
+- `scripts/kind/` — kind cluster lifecycle (`deploy-kind.sh`, `deploy-kgateway.sh`);
+  `deploy-kind.sh` also injects the node-level GHCR kubelet `config.json`.
 
-- **GitOps:** merge to `main`; the root app-of-apps picks up the new parent and
-  its components. Or `scripts/argocd/argocd-sync.sh <env>` to register/observe.
-- **Local branch test on kind:** push the branch, then
-  `ARGOCD_TARGET_REVISION=<branch> scripts/argocd/argocd-sync.sh kind`.
-- **Bootstrap (if the product needs GitOps prereqs):** add
-  `scripts/bootstrap/deploy-<product>.sh` (objects only, modeled on
-  `deploy-kafka.sh`) that creates the namespace(s) + applies `argocd-rbac.yaml`
-  (+ pull secret), and call it from `scripts/kind/deploy-kind.sh`. Cluster-scoped
-  kinds the product's GitOps manifests create (e.g. PersistentVolumes) must be
-  allowed in `argo-cd/manifests/rbac.yaml`.
-- **Imperative (optional):** add `scripts/manual/deploy-<product>.sh` modeled on
-  `deploy-external-secrets.sh` if you want a non-GitOps install path.
+- **PRIMARY (ApplicationSets):** add/uncomment the product in
+  `environments/<env>/applicationsets/<env>-<product>.yaml`, then
+  `scripts/bootstrap/deploy-argo-cd.sh <env>` (re-run — it re-applies the files).
+  Argo CD reconciles the new tier: prereq (wave `-2`) → operator (`0`) →
+  workloads (`1`).
+- **Branch test on kind:** push the branch, then
+  `ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh kind`
+  (repoints every generated Application at that branch).
+- **True secrets:** if the product needs vault keys / `/etc/hosts` (image pull
+  auth is node-level, so NOT pull secrets), add/keep
+  `scripts/bootstrap/deploy-<product>.sh` (secret-seeder, modeled on
+  `deploy-kagent.sh`) and run it once after the namespace exists. Cluster-scoped
+  kinds the product creates (e.g. PersistentVolumes) must be allowed in
+  `bootstrap/templates/cluster-rbac.yaml`.
+- **Imperative (optional):** `scripts/manual/deploy-<product>.sh` for a non-GitOps
+  install path.
+- **Legacy app-of-apps:** merge to `main`; apply the relevant grouped root under
+  `releases/app_of_apps/` or `scripts/argocd/argocd-sync.sh <env>`.
 
 ---
 
 ## Final checklist
 
+ApplicationSet path (primary):
+
 - [ ] `registry.yaml` chart pinned; chart vendored under `infrastructure/charts/<chart>/`
-- [ ] upstream repository type verified (HTTP or OCI); no non-existent split CRD chart pin
-- [ ] operator decision recorded: chart-installed components, CRDs, wave-`0` operator,
-      and any future wave-`1` workload custom resources
-- [ ] CRD upgrade procedure reviewed and documented from upstream
 - [ ] `images/<component>/images.yaml` added; image mirrored (CI or script)
-- [ ] image inventory identifies controller, future workload, and dependency images
 - [ ] `<component>-values.yaml` per env; image string matches the mirror + tag
-- [ ] raw `manifests/` added if needed
-- [ ] component app(s) + parent app created; correct `sync-wave`
-- [ ] parent added to ROOT `include` (explicit list if the name has a hyphen)
-- [ ] namespace(s) added to `projects/<env>.yaml`
-- [ ] Argo CD RBAC: per-namespace Role/RoleBinding (+ ClusterRole kind if novel);
-      re-ran `deploy-argo-cd.sh`
-- [ ] Argo CD comparison is `Synced` after the first reconciliation; stable API/
-  controller defaults are declared explicitly in source manifests
-- [ ] `validate-helm.sh` `CHART_VALUES` updated; `validate-helm.sh kind dev prod` green
-- [ ] `yq`/`bash -n` sanity checks pass
+- [ ] `manifests/prereq/` bundle (namespaces `-3` + `argocd-rbac.yaml` `-2`) created
+- [ ] static ApplicationSet `environments/<env>/applicationsets/<env>-<product>.yaml`
+      created (list elements + RollingSync steps; workload wave `1` behind its
+      ExternalSecret wave `0`; operator active, cluster stack commented)
+- [ ] namespace(s) added to `project.destinationNamespaces` in `bootstrap/values.yaml`
+- [ ] novel cluster-scoped kind (if any) added to `bootstrap/templates/cluster-rbac.yaml`
+- [ ] `yq -e .` the ApplicationSet file; `helm lint`/`helm template` the bootstrap chart clean
+- [ ] true secrets seeder added if needed (`scripts/bootstrap/deploy-<product>.sh`)
+- [ ] `deploy-argo-cd.sh <env>` re-run; ApplicationSet generates the Applications
+- [ ] `yq`/`bash -n` + `validate-helm.sh` sanity checks pass
+
+Legacy app-of-apps path (only if you use it):
+
+- [ ] component app(s) + parent under `releases/app_of_apps/`; correct `sync-wave`
+- [ ] parent registered in the relevant grouped root (`kind-platform/data/agents.yaml`)
 
 ## Common failure modes
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Product not deployed by root | Parent not in ROOT `include` list | Add `kind-<product>.yaml` to the explicit list |
+| ApplicationSet generates no Applications | templatePatch/generator error (e.g. a literal `{{`/`}}` in a comment) | `kubectl -n argocd describe applicationset <env>-<tier>` and read the goTemplate error |
+| Component not deployed | element missing/commented in the ApplicationSet file | Add/uncomment the element in `applicationsets/<env>-<product>.yaml`; re-run `deploy-argo-cd.sh` |
+| `ComparisonError: app path does not exist` | Manifests not on the tracked branch | Push the branch, set `ARGOCD_TARGET_REVISION=<branch>` (or merge to `main`) |
+| `no matches for kind ApplicationSet/AppProject` on install | Argo CRDs not present before the CRs | Ensure CRDs ship in `bootstrap/crds/` (installed first); `argo-cd.crds.install: false` |
 | `helm template` fails for the product | Bad values overlay | Fix `<product>/<component>-values.yaml`; never edit the vendored chart |
-| `ImagePullBackOff` | Image not mirrored / wrong tag / missing pull secret | Run `mirror-images.sh`; align `images.yaml` tag with values; ensure `ghcr-pull-secret` |
-| App `OutOfSync` on CRDs / forbidden | Namespace-scoped RBAC gap | Add per-namespace Role (or a cluster kind to the ClusterRole); re-run `deploy-argo-cd.sh` |
-| Healthy resource remains `OutOfSync` after every sync | API server or controller defaulted fields omitted from Git | Add only stable defaults to the manifest; do not commit `status` or generated fields |
-| App rejected by project | Namespace not whitelisted | Add destination to `projects/<env>.yaml` |
-| Wave 1 syncs before CRDs exist | Missing/incorrect `sync-wave` | Operator/CRDs `"0"`, workloads `"1"` |
+| `ImagePullBackOff` | Image not mirrored / wrong tag / node registry auth missing | Run `mirror-images.sh`; align `images.yaml` tag with values; ensure `deploy-kind.sh` set the kubelet `config.json` (GHCR_USER/GHCR_TOKEN exported) |
+| App `OutOfSync` / forbidden | Namespace-scoped RBAC gap | Prereq `argocd-rbac.yaml` at wave `-2`, or add a cluster kind to `cluster-rbac.yaml`; re-run `deploy-argo-cd.sh` |
+| Healthy resource remains `OutOfSync` after every sync | API/controller defaulted fields omitted from Git | Add only stable defaults to the manifest; do not commit `status` or generated fields |
+| App rejected by project | Namespace not in the AppProject | It's the union of tier component namespaces — check the component's `namespace` |
+| Wave 1 syncs before CRDs exist | Missing/incorrect `sync-wave` | Prereq `-2`, operator/CRDs `0`, workloads `1` |
 | OCI chart cannot vendor | Used `--repo` syntax or bad OCI path | Use `oci://` in `upstreamRepo`; verify `helm show chart <OCI-ref>` |
-| Operator is Healthy but no workload exists | Operator chart only installs controller/CRDs | Add the product's wave-`1` custom-resource Application |
-| Operator upgrade breaks CRs | CRD upgrade was assumed to be normal Helm sync | Review/apply CRDs using the upstream documented procedure |
+| Operator is Healthy but no workload exists | Operator chart only installs controller/CRDs | Add the product's wave-`1` custom-resource component (toggle) |
+| Operator upgrade breaks CRs | CRD upgrade assumed to be a normal Helm sync | Review/apply CRDs using the upstream documented procedure |

@@ -23,7 +23,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-RELEASES="$REPO_ROOT/infrastructure/releases"
+# LEGACY app-of-apps launcher. The app-of-apps manifests were preserved under
+# releases/app_of_apps/ when the primary path moved to the ApplicationSet
+# bootstrap chart (infrastructure/bootstrap). This script still lets you drive
+# the app-of-apps tree if you switch back.
+RELEASES="$REPO_ROOT/infrastructure/releases/app_of_apps"
 ENV="${1:-kind}"
 
 command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required."; exit 1; }
@@ -54,11 +58,23 @@ shopt -s nullglob
 ROOT="$RELEASES/${ENV}.yaml"
 TARGET_REVISION="${ARGOCD_TARGET_REVISION:-}"
 
+# Grouped roots (kind-platform / kind-data / kind-agents) REPLACE the old single
+# <env>.yaml root for kind. Prefer them when present. dev/prod still use a single
+# <env>.yaml root.
+grouped=()
+for g in "$RELEASES/${ENV}-platform.yaml" "$RELEASES/${ENV}-data.yaml" "$RELEASES/${ENV}-agents.yaml"; do
+  [[ -f "$g" ]] && grouped+=("$g")
+done
+
 parents=()
 components=()
 for f in "$RELEASES/${ENV}-"*.yaml; do
   base="$(basename "$f" .yaml)"      # e.g. kind-postgres OR kind-postgres-operator
   rest="${base#${ENV}-}"             # e.g. postgres   OR postgres-operator
+  # Skip grouped roots so they aren't mistaken for product parents.
+  skip=""
+  for g in "${grouped[@]}"; do [[ "$f" == "$g" ]] && skip=1; done
+  [[ -n "$skip" ]] && continue
   if [[ "$rest" != *-* ]]; then parents+=("$f"); else components+=("$f"); fi
 done
 
@@ -77,6 +93,9 @@ if [[ -n "$TARGET_REVISION" ]]; then
 elif [[ -f "$ROOT" ]]; then
   apps=("$ROOT")
   echo "==> Registering ArgoCD ROOT app-of-apps for '$ENV':"
+elif [[ ${#grouped[@]} -gt 0 ]]; then
+  apps=("${grouped[@]}")
+  echo "==> No single root; registering grouped roots for '$ENV':"
 elif [[ ${#parents[@]} -gt 0 ]]; then
   apps=("${parents[@]}")
   echo "==> No root app; registering product app-of-apps parent(s) for '$ENV':"

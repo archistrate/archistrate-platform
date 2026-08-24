@@ -1,0 +1,162 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — postgres tier (kind). EXPLICIT / static.
+#
+# CENTRALISED operator (default on). The CLUSTER stack (storage/secrets/
+# migrations/networking/cluster) is COMMENTED OUT below — uncomment those
+# elements together to bring up a database. RollingSync gates the cluster
+# (wave 1) behind postgres-secrets (the ExternalSecret, wave 0), so it won't
+# start until ESO has materialised the DB credentials.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-postgres
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: postgres
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+  generators:
+    - list:
+        elements:
+          - name: kind-postgres-prereq
+            namespace: postgres
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/postgres/manifests/prereq
+          - name: kind-postgres-operator
+            namespace: cnpg-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/cloudnative-pg-operator
+            releaseName: cloudnative-pg
+            valuesFile: infrastructure/environments/kind/postgres/operator-values.yaml
+          # ---- cluster stack: uncomment these FIVE together to deploy a DB ----
+          # - name: kind-postgres-storage
+          #   namespace: postgres
+          #   wave: "0"
+          #   repoURL: https://github.com/senglehardt/devenv.git
+          #   targetRevision: main
+          #   project: kind
+          #   server: https://kubernetes.default.svc
+          #   valuesRef: values
+          #   type: path
+          #   path: infrastructure/environments/kind/postgres/manifests
+          #   directoryInclude: storage.yaml
+          # - name: kind-postgres-secrets
+          #   namespace: postgres
+          #   wave: "0"
+          #   repoURL: https://github.com/senglehardt/devenv.git
+          #   targetRevision: main
+          #   project: kind
+          #   server: https://kubernetes.default.svc
+          #   valuesRef: values
+          #   type: path
+          #   path: infrastructure/environments/kind/postgres/manifests
+          #   directoryInclude: external-secrets.yaml
+          # - name: kind-postgres-migrations
+          #   namespace: postgres
+          #   wave: "0"
+          #   repoURL: https://github.com/senglehardt/devenv.git
+          #   targetRevision: main
+          #   project: kind
+          #   server: https://kubernetes.default.svc
+          #   valuesRef: values
+          #   type: path
+          #   path: infrastructure/products/postgres/migrations
+          # - name: kind-postgres-networking
+          #   namespace: postgres
+          #   wave: "1"
+          #   repoURL: https://github.com/senglehardt/devenv.git
+          #   targetRevision: main
+          #   project: kind
+          #   server: https://kubernetes.default.svc
+          #   valuesRef: values
+          #   type: path
+          #   path: infrastructure/environments/kind/postgres/manifests
+          #   directoryInclude: networking.yaml
+          # - name: kind-postgres-cluster
+          #   namespace: postgres
+          #   wave: "1"
+          #   repoURL: https://github.com/senglehardt/devenv.git
+          #   targetRevision: main
+          #   project: kind
+          #   server: https://kubernetes.default.svc
+          #   valuesRef: values
+          #   type: helm
+          #   chart: infrastructure/charts/cloudnative-pg-cluster
+          #   releaseName: postgres
+          #   valuesFile: infrastructure/environments/kind/postgres/cluster-values.yaml
+  template:
+    metadata:
+      name: kind-postgres-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: postgres
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

@@ -113,35 +113,39 @@ The postgres platform is two charts, and its objects land on **both** sides of t
 - the `Cluster` CR, managed-role `Secret`s, `Database` CRs, and PDB in `postgres`
 
 Both grants ship with postgres in
-[`environments/kind/postgres/manifests/argocd-rbac.yaml`](../../infrastructure/environments/kind/postgres/manifests/argocd-rbac.yaml)
-and are applied by `deploy-postgres.sh` alongside the namespaces.
+[`environments/kind/postgres/manifests/prereq/argocd-rbac.yaml`](../../infrastructure/environments/kind/postgres/manifests/prereq/argocd-rbac.yaml)
+and are deployed by the postgres ApplicationSet at **sync-wave `-2`** (the
+imperative `deploy-postgres.sh` / `deploy-postgres.sh` manual path applies the
+same `prereq/` dir).
 
 **kagent is the same shape:** `kagent-crds` installs cluster-scoped CRDs (covered
 by the ClusterRole); the kagent controller `Deployment` and `Agent` CRs are
 namespaced (covered by a `kagent` Role in
-[`environments/kind/kagent/manifests/argocd-rbac.yaml`](../../infrastructure/environments/kind/kagent/manifests/argocd-rbac.yaml),
-applied by `deploy-kagent.sh`). kagent is still installed imperatively, so that
-grant is dormant until kagent is onboarded to Argo CD.
+[`environments/kind/kagent/manifests/prereq/argocd-rbac.yaml`](../../infrastructure/environments/kind/kagent/manifests/prereq/argocd-rbac.yaml),
+deployed at wave `-2` by the kagent ApplicationSet when the tier is toggled on).
 
 ### What we grant, and who owns it
 
 Two tiers, split by lifecycle so Argo CD's bootstrap never depends on other
 products existing:
 
-1. **Argo CD bootstrap** applies
-   [`argo-cd/manifests/rbac.yaml`](../../infrastructure/environments/kind/argo-cd/manifests/rbac.yaml)
+1. **Argo CD bootstrap** (the [`bootstrap`](../../infrastructure/bootstrap) Helm
+   chart) applies
+   [`bootstrap/templates/cluster-rbac.yaml`](../../infrastructure/bootstrap/templates/cluster-rbac.yaml)
    — **one narrow ClusterRole** (`argocd-appcontroller-cluster`, limited to
    `customresourcedefinitions`, `clusterroles`, `clusterrolebindings`,
-   `validating/mutatingwebhookconfigurations`, `storageclasses`, `namespaces`)
-   plus a `Role` in the **`argocd`** namespace (for self-management). No product
-   namespaces are referenced.
+   `roles`, `rolebindings`, `validating/mutatingwebhookconfigurations`,
+   `storageclasses`, `namespaces`, `persistentvolumes`) plus a `Role` in the
+   **`argocd`** namespace (for self-management). It grants namespaced
+   `roles`/`rolebindings` so the controller can lay down its OWN per-namespace
+   grants (item 2) declaratively.
 2. **Each product** ships its own per-namespace `Role`+`RoleBinding`
    (`argocd-appcontroller-ns`, bound to `argocd-application-controller`) in its
-   `manifests/argocd-rbac.yaml`, applied by that product's installer when its
-   namespace is created — e.g.
-   [postgres](../../infrastructure/environments/kind/postgres/manifests/argocd-rbac.yaml)
+   `manifests/prereq/argocd-rbac.yaml`, deployed by that product's ApplicationSet
+   at **sync-wave `-2`** — e.g.
+   [postgres](../../infrastructure/environments/kind/postgres/manifests/prereq/argocd-rbac.yaml)
    (`cnpg-system` + `postgres`) and
-   [external-secrets](../../infrastructure/environments/kind/external-secrets/manifests/argocd-rbac.yaml).
+   [external-secrets](../../infrastructure/environments/kind/external-secrets/manifests/prereq/argocd-rbac.yaml).
 
 ### ⚠️ Security caveat: `bind` + `escalate`
 
@@ -157,22 +161,29 @@ GitOps-managing operators under a namespaced install. If that's not acceptable,
 use **Option A**: install the operators' CRDs + cluster RBAC out-of-band and keep
 them out of Argo CD, leaving Argo CD with only the per-namespace Roles.
 
-### Why the RBAC is bootstrapped, not GitOps-managed
+### Why the per-namespace RBAC is now a GitOps prerequisite
 
-The RBAC is applied by the installer (out-of-band), **not** by an Argo CD
-Application — chicken-and-egg: Argo CD needs these grants *before* it can create
-ClusterRoles / cross-namespace resources, so it cannot create its own grant. (Same
-reason the AppProject + root app are applied by the bootstrap script.)
+Namespaces + per-namespace RBAC are deployed by each product's ApplicationSet as
+**sync-wave `-2`** prerequisites (the `manifests/prereq/` bundle), before the
+operator (wave `0`). This is possible because the ONE out-of-band cluster grant
+(item 1) allows the controller to create namespaced `roles`/`rolebindings`
+cluster-wide — so Argo CD lays down its own per-namespace admin declaratively.
+
+Only the **cluster grant** itself, the **AppProject**, and the **ApplicationSets**
+remain out-of-band (installed by the bootstrap Helm chart) — chicken-and-egg:
+Argo CD needs the cluster grant *before* it can reconcile ClusterRoles /
+cross-namespace resources, so it cannot create its own cluster grant.
 
 ### Adding a managed namespace
 
 1. Ship a `Role` + `RoleBinding` for it in the **product's** own
-   `manifests/argocd-rbac.yaml` (bound to `argocd-application-controller` in
-   `argocd`), applied by that product's installer when the namespace is created —
-   **not** in argo-cd's `rbac.yaml` (which would fail if the namespace doesn't
-   exist yet).
-2. Add the namespace to the AppProject `destinations` in
-   [`infrastructure/projects/kind.yaml`](../../infrastructure/projects/kind.yaml).
+   `manifests/prereq/argocd-rbac.yaml` (`sync-wave: "-2"`, bound to
+   `argocd-application-controller` in `argocd`). Its ApplicationSet deploys it as
+   a prerequisite.
+2. Add the namespace to `project.destinationNamespaces` in the bootstrap chart
+   values so the AppProject
+   [`bootstrap/templates/appproject.yaml`](../../infrastructure/bootstrap/templates/appproject.yaml)
+   admits it as a `destination` (the list is explicit).
 3. If the product installs a cluster kind not already in the narrow ClusterRole,
    add that kind to `argo-cd/manifests/rbac.yaml` and re-run
    `scripts/bootstrap/deploy-argo-cd.sh kind`.

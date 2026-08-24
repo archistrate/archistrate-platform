@@ -1,0 +1,134 @@
+# ===========================================================================
+# Bootstrap chart values — installs Argo CD + the GitOps handover objects
+# (AppProject, controller cluster RBAC, kgateway HTTPRoute).
+#
+# It NO LONGER generates ApplicationSets — those are EXPLICIT static files under
+# infrastructure/environments/<env>/applicationsets/, applied by
+# scripts/bootstrap/deploy-argo-cd.sh. This keeps product definitions as plain,
+# reviewable Kubernetes YAML (GitOps transparency) rather than Helm-templated.
+# ===========================================================================
+
+global:
+  # --- shared with the argo-cd subchart (Helm propagates global.* to subcharts) ---
+  # UI hostname / generated links; also used by the kgateway HTTPRoute below.
+  domain: argocd.local
+  # Mirrored Argo CD image (infrastructure/images/argo-cd/images.yaml).
+  image:
+    repository: "ghcr.io/senglehardt/images/argo-cd"
+    tag: "v3.5.1"
+  # No imagePullSecrets: image pull auth is node-level (kubelet config.json set
+  # by deploy-kind.sh; on AKS/EKS the node identity via attach-ACR / ECR).
+
+  # --- used by the AppProject + repo credential ---
+  repoURL: "https://github.com/senglehardt/devenv.git"
+  environment: "kind"
+  project: "kind"
+  destinationServer: "https://kubernetes.default.svc"
+
+# --- AppProject rendered by this chart (templates/appproject.yaml) -----------
+project:
+  enabled: true
+  # Namespaces the ApplicationSets deploy into (explicit — the ApplicationSets
+  # are static, so there's no tier map to derive them from).
+  destinationNamespaces:
+    - argocd
+    - external-secrets
+    - cnpg-system
+    - postgres
+    - kafka
+    - kafka-operator
+    - kagent
+  extraDestinationNamespaces: []
+
+# --- Argo CD controller cluster RBAC (templates/cluster-rbac.yaml) -----------
+# The single out-of-band cluster grant. Per-namespace grants are GitOps prereqs.
+clusterRbac:
+  enabled: true
+  name: argocd-appcontroller-cluster
+  controllerServiceAccount: argocd-application-controller
+
+# --- kgateway HTTPRoute for the Argo CD UI (templates/httproute.yaml) --------
+httproute:
+  enabled: true
+  gateway:
+    name: distributed-gateway
+    namespace: kgateway-system
+    sectionName: https
+
+# ===========================================================================
+# Argo CD subchart (../charts/argo-cd). Only OVERRIDES; chart defaults ship
+# with the vendored chart. global.domain / global.image above are shared with
+# this subchart automatically (Helm global propagation).
+# ===========================================================================
+argo-cd:
+  enabled: true
+
+  # Namespace-scoped install: chart creates only namespaced Roles, no broad
+  # ClusterRoles. The controller SA is granted least-privilege via
+  # templates/cluster-rbac.yaml (one narrow ClusterRole) + GitOps prereq bundles.
+  createClusterRoles: false
+
+  # Argo CD CRDs are shipped in this chart's crds/ directory (rendered from the
+  # subchart) so Helm installs them BEFORE the AppProject in the same release.
+  # Disable the subchart's own CRD templates to avoid duplicate/ordering
+  # conflicts. NOTE: Helm installs crds/ only on FIRST install and never upgrades
+  # them — bump CRDs by re-rendering crds/ from the vendored chart on upgrade.
+  crds:
+    install: false
+    keep: true
+
+  configs:
+    params:
+      # TLS terminated at kgateway; argocd-server serves plain HTTP on :80.
+      server.insecure: "true"
+      # Enable ApplicationSet Progressive Syncs (RollingSync) — the static
+      # ApplicationSets use a RollingSync strategy to roll out their generated
+      # Applications in sync-wave steps, gating workloads behind their
+      # ExternalSecret so they don't start until ESO materialised the secret.
+      applicationsetcontroller.enable.progressive.syncs: "true"
+    cm:
+      # -------------------------------------------------------------------
+      # Enable Argo CD health assessment for the Application CRD so sync-wave
+      # steps / progressive syncs can gate on child Application health (off by
+      # default in Argo CD).
+      # -------------------------------------------------------------------
+      resource.customizations.health.argoproj.io_Application: |
+        hs = {}
+        hs.status = "Progressing"
+        hs.message = ""
+        if obj.status ~= nil then
+          if obj.status.health ~= nil then
+            hs.status = obj.status.health.status
+            if obj.status.health.message ~= nil then
+              hs.message = obj.status.health.message
+            end
+          end
+        end
+        return hs
+
+  # No SSO/OIDC for local. Multi-tenant still provides UI + RBAC + projects and
+  # the local `admin` user (secret argocd-initial-admin-secret).
+  dex:
+    enabled: false
+
+  # High Availability: redis-ha replaces single redis. On single-node kind relax
+  # the subchart's hard pod anti-affinity so its pods can co-schedule.
+  redis-ha:
+    enabled: true
+    hardAntiAffinity: false
+    haproxy:
+      enabled: true
+      hardAntiAffinity: false
+
+  controller:
+    replicas: 1
+    resources: {}
+
+  server:
+    replicas: 2
+    service:
+      type: ClusterIP
+  repoServer:
+    replicas: 2
+  applicationSet:
+    replicas: 2

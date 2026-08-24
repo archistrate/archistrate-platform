@@ -1,0 +1,160 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — kagent tier (kind). EXPLICIT / static.
+#
+# RollingSync gates the controller (wave 1) behind wave 0, which includes
+# kagent-secrets (the ExternalSecret). The ExternalSecret is Healthy only when
+# ESO has materialised kagent-openai, so the controller won't start until ESO
+# is up + the OPENAI key is seeded (kagent-local-vault; see deploy-argo-cd.sh).
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-kagent
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: kagent
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+  generators:
+    - list:
+        elements:
+          - name: kind-kagent-prereq
+            namespace: kagent
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests/prereq
+          - name: kind-kagent-crds
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/kagent-crds
+            releaseName: kagent-crds
+          - name: kind-kagent-storage
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: storage.yaml
+          - name: kind-kagent-secrets
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: external-secrets.yaml
+          - name: kind-kagent-grafana-mcp
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: grafana-mcp-pull-secret.yaml
+          - name: kind-kagent-querydoc
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: querydoc-pull-secret.yaml
+          - name: kind-kagent-controller
+            namespace: kagent
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/kagent
+            releaseName: kagent
+            valuesFile: infrastructure/environments/kind/kagent/values.yaml
+  template:
+    metadata:
+      name: kind-kagent-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: kagent
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

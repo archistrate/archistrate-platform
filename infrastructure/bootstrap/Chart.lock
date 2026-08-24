@@ -1,0 +1,6 @@
+dependencies:
+- name: argo-cd
+  repository: file://../charts/argo-cd
+  version: 10.3.3
+digest: sha256:c6fba5ecba8765ce9d4824c7bf40e6104fdb910013b1905085b3e3f0aec14112
+generated: "2026-08-23T14:14:02.309358563-05:00"

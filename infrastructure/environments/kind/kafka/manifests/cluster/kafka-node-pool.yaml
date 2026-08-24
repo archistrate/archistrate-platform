@@ -15,7 +15,8 @@ spec:
     - broker
   storage:
     type: persistent-claim
-    size: 5Gi
+    # Matches the pre-provisioned local PV capacity in storage.yaml (1Gi).
+    size: 1Gi
     class: strimzi-kafka-local-path
     deleteClaim: false
     kraftMetadata: shared

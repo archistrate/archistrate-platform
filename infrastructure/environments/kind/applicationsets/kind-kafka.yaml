@@ -1,0 +1,123 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — kafka tier (kind). EXPLICIT / static (no Helm generation).
+#
+# One list element per component; the RollingSync strategy rolls them out in
+# sync-wave steps (prereq -> operator -> cluster). kafka has NO ExternalSecret,
+# so it does not depend on ESO.
+#
+# Branch: each element's `targetRevision` is `main`. To track a pushed branch,
+# either edit them or let scripts/bootstrap/deploy-argo-cd.sh rewrite them via
+# ARGOCD_TARGET_REVISION=<branch>.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-kafka
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: kafka
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  # Progressive Syncs: roll out in sync-wave steps, waiting for each Healthy
+  # (uses the Application health check enabled in the argo-cd config).
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+  generators:
+    - list:
+        elements:
+          - name: kind-kafka-prereq
+            namespace: kafka
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kafka/manifests/prereq
+          - name: kind-kafka-operator
+            namespace: kafka-operator
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/strimzi-kafka-operator
+            releaseName: strimzi-kafka-operator
+            valuesFile: infrastructure/environments/kind/kafka/values.yaml
+          - name: kind-kafka-cluster
+            namespace: kafka
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kafka/manifests/cluster
+  template:
+    metadata:
+      name: kind-kafka-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: kafka
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

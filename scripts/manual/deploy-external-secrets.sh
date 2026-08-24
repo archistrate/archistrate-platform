@@ -68,9 +68,9 @@ echo "==> Ensuring external-secrets namespace exists..."
 kubectl create namespace external-secrets --dry-run=client -o yaml | kubectl apply -f -
 
 # Grant Argo CD's controller RBAC in this namespace (for GitOps management).
-if [[ -f "$ENV_DIR/manifests/argocd-rbac.yaml" ]]; then
+if [[ -f "$ENV_DIR/manifests/prereq/argocd-rbac.yaml" ]]; then
   echo "==> Applying Argo CD controller RBAC in external-secrets..."
-  kubectl apply -f "$ENV_DIR/manifests/argocd-rbac.yaml"
+  kubectl apply -f "$ENV_DIR/manifests/prereq/argocd-rbac.yaml"
 fi
 
 if [[ -n "$LOGIN_TOKEN" && -n "$LOGIN_USER" ]] && ! kubectl -n external-secrets get secret "$PULL_SECRET_NAME" >/dev/null 2>&1; then

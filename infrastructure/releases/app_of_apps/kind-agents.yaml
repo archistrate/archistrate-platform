@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# ArgoCD grouped root app-of-apps — kind AGENTS tier (LEGACY / preserved).
+#
+# Renders the kagent product parent. One of the grouped roots that replace the
+# old single `kind` root (see kind-platform.yaml). kagent depends on the
+# platform tier (external-secrets) for its OPENAI ExternalSecret.
+#
+#   kubectl apply -f infrastructure/releases/app_of_apps/kind-agents.yaml
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-agents
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  source:
+    repoURL: https://github.com/senglehardt/devenv.git
+    targetRevision: main
+    path: infrastructure/releases/app_of_apps
+    directory:
+      recurse: false
+      include: "{\
+        kind-kagent.yaml\
+        }"
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# ArgoCD grouped root app-of-apps — kind PLATFORM tier (LEGACY / preserved).
+#
+# One of the 2-4 grouped roots that REPLACE the old single `kind` root. There is
+# deliberately NO monolithic `kind` parent any more; apply whichever group(s)
+# you want:
+#   platform : this file        -> argo-cd (self) + external-secrets (shared dep)
+#   data     : kind-data.yaml    -> postgres + kafka
+#   agents   : kind-agents.yaml  -> kagent
+#
+# NOTE: This app-of-apps tree is PRESERVED for the option to switch back from
+# the ApplicationSet-based bootstrap (infrastructure/bootstrap). It is NOT
+# applied by scripts/bootstrap/deploy-argo-cd.sh. Apply manually:
+#   kubectl apply -f infrastructure/releases/app_of_apps/kind-platform.yaml
+#
+# external-secrets is a SHARED upstream dependency (postgres-secrets +
+# kagent-secrets need ESO), so it lives in this always-first platform tier.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kind-platform
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kind
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  source:
+    repoURL: https://github.com/senglehardt/devenv.git
+    targetRevision: main
+    path: infrastructure/releases/app_of_apps
+    directory:
+      recurse: false
+      include: "{\
+        kind-external-secrets.yaml,\
+        kind-argo-cd.yaml\
+        }"
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

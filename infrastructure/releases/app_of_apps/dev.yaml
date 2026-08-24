@@ -1,0 +1,30 @@
+# ArgoCD ROOT app-of-apps — dev environment. PLACEHOLDER for AKS/EKS.
+# Aggregates the dev product parents (dev-<product>.yaml). Renders parents only:
+#   include: dev-*.yaml   exclude: dev-*-*.yaml (drops component children).
+# Bootstrap: kubectl apply -f infrastructure/releases/dev.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dev
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  source:
+    repoURL: https://github.com/senglehardt/devenv.git
+    targetRevision: main
+    path: infrastructure/releases/app_of_apps
+    directory:
+      recurse: false
+      include: "dev-*.yaml"
+      exclude: "dev-*-*.yaml"
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

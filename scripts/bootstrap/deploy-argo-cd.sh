@@ -1,24 +1,29 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# Bootstrap Argo CD itself, then hand the environment over to GitOps.
+# Bootstrap Argo CD via the `infrastructure/bootstrap` Helm chart, then hand the
+# environment over to GitOps ApplicationSets.
 #
-# Argo CD cannot install itself, so this is the ONE manual step. It installs the
-# vendored argo-cd chart with the environment values, wires the kgateway
-# HTTPRoute, then applies the AppProject + ROOT app-of-apps so Argo CD manages
-# everything else (postgres, external-secrets, ... and Argo CD itself).
+# This is the ONE manual step. Instead of the old imperative helm+kubectl flow,
+# a single umbrella chart:
+#   * installs Argo CD itself (vendored argo-cd subchart),
+#   * renders the AppProject + controller cluster RBAC + kgateway HTTPRoute
+#     (the handover objects Argo CD can't create for itself);
+# then this script applies the explicit, static ApplicationSets from:
+#         infrastructure/environments/<env>/applicationsets/
+#   (one file per tier; toggle a product by adding/removing its file or
+#    commenting elements, branch-pin via each element's targetRevision).
 #
-#   chart   : infrastructure/charts/argo-cd
-#   values  : infrastructure/environments/<env>/argo-cd/server-values.yaml
-#   route   : infrastructure/environments/<env>/argo-cd/manifests/httproute.yaml
-#   project : infrastructure/projects/<env>.yaml
-#   root    : infrastructure/releases/<env>.yaml
+# From that point Argo CD reconciles everything (namespaces + per-namespace RBAC
+# are now GitOps sync-wave "-2" prerequisites, NOT script steps).
 #
-# Topology: multi-tenant + HA + namespace-scoped, single-instance hub-and-spoke
-# (see the values file). This is the CANONICAL installer — not to be confused
-# with the legacy scripts/argocd/deploy-argo-cd.sh.
+#   chart  : infrastructure/bootstrap
+#   values : infrastructure/environments/<env>/bootstrap/values.yaml
 #
 # Usage:
-#   scripts/bootstrap/deploy-argo-cd.sh [environment]   # default: kind
+#   scripts/bootstrap/deploy-argo-cd.sh [environment]        # default: kind
+#   ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh kind
+#       -> point ALL generated Applications at a pushed branch (rewrites every
+#          static ApplicationSet element's targetRevision at apply, no edit).
 #
 # Prereqs: a running cluster + helm/kubectl/yq. For private-mirror image pulls
 # export GHCR_USER + GHCR_TOKEN. For a PRIVATE GitOps repo, also export
@@ -30,15 +35,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ENVIRONMENT="${1:-kind}"
 
-CHART="$REPO_ROOT/infrastructure/charts/argo-cd"
-ENV_DIR="$REPO_ROOT/infrastructure/environments/$ENVIRONMENT/argo-cd"
-VALUES_FILE="$ENV_DIR/server-values.yaml"
-MANIFESTS="$ENV_DIR/manifests"
+CHART="$REPO_ROOT/infrastructure/bootstrap"
+VALUES_FILE="$REPO_ROOT/infrastructure/environments/$ENVIRONMENT/bootstrap/values.yaml"
+APPLICATIONSETS_DIR="$REPO_ROOT/infrastructure/environments/$ENVIRONMENT/applicationsets"
 REGISTRY_FILE="$REPO_ROOT/infrastructure/registry.yaml"
-PROJECT="$REPO_ROOT/infrastructure/projects/${ENVIRONMENT}.yaml"
-ROOT_APP="$REPO_ROOT/infrastructure/releases/${ENVIRONMENT}.yaml"
 
-for f in "$CHART/Chart.yaml" "$VALUES_FILE" "$REGISTRY_FILE" "$PROJECT" "$ROOT_APP"; do
+for f in "$CHART/Chart.yaml" "$VALUES_FILE" "$REGISTRY_FILE"; do
   [[ -f "$f" ]] || { echo "Error: required file missing: $f"; exit 1; }
 done
 command -v helm >/dev/null 2>&1 || { echo "Error: helm is required."; exit 1; }
@@ -61,71 +63,55 @@ else
 fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
-TARGET="$(yq -r '.registry.target' "$REGISTRY_FILE")"
 LOGIN_USER="${GHCR_USER:-${GITHUB_ACTOR:-}}"
 LOGIN_TOKEN="${GHCR_TOKEN:-${GITHUB_TOKEN:-}}"
-PULL_SECRET_NAME="${GHCR_PULL_SECRET_NAME:-ghcr-pull-secret}"
-REGISTRY_HOST="${TARGET%%/*}"
+TARGET_REVISION="${ARGOCD_TARGET_REVISION:-}"
 
 echo "Environment : $ENVIRONMENT"
 echo "Chart       : $CHART (-f $(basename "$VALUES_FILE"))"
+[[ -n "$TARGET_REVISION" ]] && echo "Branch      : $TARGET_REVISION (ARGOCD_TARGET_REVISION override)"
 
-# --- Namespace + optional GHCR pull secret ----------------------------------
+# --- Namespace -------------------------------------------------------------
+# Image pull auth is NODE-LEVEL (kubelet config.json set by deploy-kind.sh), so
+# no argocd pull secret is created here.
 echo "==> Ensuring argocd namespace..."
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 
-if [[ -n "$LOGIN_TOKEN" && -n "$LOGIN_USER" ]]; then
-  echo "==> Creating image pull secret '$PULL_SECRET_NAME' in argocd..."
-  kubectl -n argocd create secret docker-registry "$PULL_SECRET_NAME" \
-    --docker-server="$REGISTRY_HOST" --docker-username="$LOGIN_USER" \
-    --docker-password="$LOGIN_TOKEN" --docker-email="${GHCR_EMAIL:-unused@example.com}" \
-    --dry-run=client -o yaml | kubectl apply -f -
-else
-  echo "==> No GHCR creds; assuming the mirror is public or the image is already pullable."
-fi
+# --- Vendor the argo-cd subchart into the bootstrap chart --------------------
+echo "==> helm dependency build (vendor argo-cd subchart)..."
+helm dependency build "$CHART" >/dev/null
 
-# --- 1) Install Argo CD (vendored chart) ------------------------------------
-echo "==> Installing Argo CD (chart)..."
-helm upgrade --install argocd "$CHART" \
-  --namespace argocd --create-namespace \
-  -f "$VALUES_FILE" --wait --timeout 10m
+# --- Install the bootstrap chart (Argo CD + AppProject + RBAC + HTTPRoute +
+#     ApplicationSets). Helm installs the argo-cd CRDs before the AppProject/
+#     ApplicationSet custom resources in the same release. --------------------
+HELM_ARGS=(upgrade --install argocd "$CHART"
+  --namespace argocd --create-namespace
+  -f "$VALUES_FILE" --wait --timeout 10m)
+if [[ -n "$TARGET_REVISION" ]]; then
+  HELM_ARGS+=(--set "global.targetRevision=$TARGET_REVISION")
+fi
+echo "==> helm ${HELM_ARGS[*]}"
+helm "${HELM_ARGS[@]}"
 
 echo "==> Waiting for argocd-server..."
 kubectl -n argocd rollout status deploy/argocd-server --timeout=300s
 
-# --- 1b) Controller RBAC (namespace-scoped install + narrow cluster grant) ---
-# Applied out-of-band: Argo CD cannot create its own cluster grant (chicken-egg).
-# See platforms/argo-cd/README.md ("Namespace-scoped RBAC").
-if [[ -f "$MANIFESTS/rbac.yaml" ]]; then
-  echo "==> Applying Argo CD controller RBAC (cluster grant + argocd-namespace Role)..."
-  kubectl apply -f "$MANIFESTS/rbac.yaml"
-fi
-
-# --- 2) kgateway HTTPRoute --------------------------------------------------
-if [[ -f "$MANIFESTS/httproute.yaml" ]]; then
-  echo "==> Applying kgateway HTTPRoute..."
-  kubectl apply -f "$MANIFESTS/httproute.yaml" || \
-    echo "    warning: HTTPRoute not applied (kgateway / Gateway API CRDs may be absent)."
-fi
+# --- /etc/hosts entry so the kgateway HTTPRoute resolves locally -------------
 if ! grep -q "argocd.local" /etc/hosts 2>/dev/null; then
-  #echo "    NOTE: add '127.0.0.1 argocd.local' to /etc/hosts to reach the UI through the gateway."
   HOST_ENTRY="127.0.0.1   argocd.local"
   echo "Adding '$HOST_ENTRY' to /etc/hosts..."
   echo "$HOST_ENTRY" | sudo tee -a /etc/hosts > /dev/null
   echo "Entry added successfully!"
 fi
 
-# --- 2b) Git repository credential (private GitOps repo) --------------------
-# Argo CD must read the repo BEFORE it can sync anything — including any
-# ExternalSecret that might later manage this very credential (chicken-and-egg).
-# So it's a bootstrap-tier secret, created out-of-band here from an env var, the
-# same way as the GHCR pull secret above. Token via ARGOCD_REPO_TOKEN (falls
-# back to GHCR_TOKEN/GITHUB_TOKEN); username via ARGOCD_REPO_USER (falls back to
-# GHCR_USER/GITHUB_ACTOR); repo URL from the root app unless ARGOCD_REPO_URL set.
-REPO_URL="${ARGOCD_REPO_URL:-$(yq -r '.spec.source.repoURL // ""' "$ROOT_APP" 2>/dev/null)}"
+# --- Git repository credential (private GitOps repo) ------------------------
+# Argo CD must read the repo BEFORE it can sync anything. Bootstrap-tier secret,
+# created out-of-band here from an env var (same as the GHCR pull secret).
+REPO_URL="${ARGOCD_REPO_URL:-$(yq -r '.global.repoURL // ""' "$VALUES_FILE" 2>/dev/null)}"
+[[ -z "$REPO_URL" || "$REPO_URL" == "null" ]] && REPO_URL="$(yq -r '.global.repoURL // ""' "$CHART/values.yaml" 2>/dev/null)"
 REPO_USER="${ARGOCD_REPO_USER:-$LOGIN_USER}"
 REPO_TOKEN="${ARGOCD_REPO_TOKEN:-$LOGIN_TOKEN}"
-if [[ -n "$REPO_URL" && -n "$REPO_TOKEN" ]]; then
+if [[ -n "$REPO_URL" && "$REPO_URL" != "null" && -n "$REPO_TOKEN" ]]; then
   REPO_SECRET_NAME="${ARGOCD_REPO_SECRET_NAME:-repo-$(basename "${REPO_URL%.git}")}"
   echo "==> Creating Argo CD repository credential '$REPO_SECRET_NAME' for $REPO_URL..."
   kubectl -n argocd create secret generic "$REPO_SECRET_NAME" \
@@ -141,12 +127,58 @@ else
   echo "    assuming the GitOps repo is public or a credential already exists."
 fi
 
-# --- 3) Hand over to GitOps: AppProject + ROOT app-of-apps -------------------
-echo "==> Registering AppProject + ROOT app-of-apps ('$ENVIRONMENT')..."
-kubectl apply -f "$PROJECT"
-kubectl apply -f "$ROOT_APP"
+# --- Apply the explicit static ApplicationSets ------------------------------
+# Product definitions are plain, reviewable YAML under
+# environments/<env>/applicationsets/ (NOT Helm-generated). Toggle a product by
+# adding/removing its file. ARGOCD_TARGET_REVISION rewrites each element's
+# targetRevision to a pushed branch.
+if [[ -d "$APPLICATIONSETS_DIR" ]]; then
+  shopt -s nullglob
+  for f in "$APPLICATIONSETS_DIR"/*.yaml; do
+    echo "==> Applying ApplicationSet $(basename "$f")${TARGET_REVISION:+ (branch $TARGET_REVISION)}..."
+    if [[ -n "$TARGET_REVISION" ]]; then
+      TR="$TARGET_REVISION" yq '(.spec.generators[].list.elements[].targetRevision) = strenv(TR)' "$f" | kubectl apply -f -
+    else
+      kubectl apply -f "$f"
+    fi
+  done
+else
+  echo "==> No ApplicationSets dir ($APPLICATIONSETS_DIR); nothing to apply."
+fi
 
-echo "Done. Argo CD is installed and now manages the environment (including itself)."
+# --- Auto-seed per-product "true secrets" from your LOCAL env ----------------
+# ESO reads these (emulating a cloud vault) and materialises the workload Secret.
+# Seeded for products whose ApplicationSet is present, so there is NO manual
+# step. Values come from local env vars — never committed.
+if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kagent.yaml" ]]; then
+  if [[ -n "${OPENAI_API_KEY:-}" ]]; then
+    echo "==> Seeding kagent-local-vault (OPENAI_API_KEY) for ESO..."
+    kubectl create namespace kagent --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    kubectl -n kagent create secret generic kagent-local-vault \
+      --from-literal=OPENAI_API_KEY="$OPENAI_API_KEY" \
+      --dry-run=client -o yaml | kubectl apply -f -
+  else
+    echo "==> WARNING: kagent ApplicationSet present but OPENAI_API_KEY not set."
+    echo "    kagent-openai will NOT materialise. Export OPENAI_API_KEY and re-run."
+  fi
+fi
+
+# kafka: broker /etc/hosts entries for host->broker connectivity (host config,
+# not a cluster object). Added automatically when the kafka ApplicationSet is present.
+if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kafka.yaml" ]]; then
+  for host in kafka.local kafka-broker-0.local kafka-broker-1.local kafka-broker-2.local \
+              kafka-oauth.local kafka-oauth-broker-0.local kafka-oauth-broker-1.local kafka-oauth-broker-2.local; do
+    if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
+      echo "==> Adding 127.0.0.1 $host to /etc/hosts (kafka)..."
+      echo "127.0.0.1 $host" | sudo tee -a /etc/hosts >/dev/null
+    fi
+  done
+fi
+
+echo "Done. Argo CD is installed and now manages the environment via ApplicationSets."
+echo "Watch:   kubectl -n argocd get applicationsets,applications"
+echo "Toggle products: add/remove files in $APPLICATIONSETS_DIR"
+echo "Point at a branch: ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh $ENVIRONMENT"
 echo "Admin password:"
 echo "  kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo"
 echo "UI (after /etc/hosts + kgateway): https://argocd.local"

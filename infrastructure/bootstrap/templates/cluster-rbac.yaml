@@ -1,0 +1,97 @@
+{{- if .Values.clusterRbac.enabled }}
+# ---------------------------------------------------------------------------
+# Argo CD application-controller RBAC — namespace-scoped install (Option B).
+#
+# The argo-cd chart is installed with createClusterRoles: false, so Argo CD
+# ships NO broad ClusterRoles. This is the ONE out-of-band cluster grant Argo CD
+# cannot create for itself (it needs these rights BEFORE it can reconcile
+# ClusterRoles/CRDs — a chicken-and-egg). Everything else (per-namespace admin
+# Roles for the products) is now GitOps-managed as a sync-wave "-2" prerequisite
+# (environments/<env>/<product>/manifests/prereq), which is why this ClusterRole
+# grants namespaced roles/rolebindings cluster-wide: so the controller can lay
+# down its OWN per-namespace grants declaratively.
+#
+# SECURITY: bind + escalate on RBAC are required so Argo CD can create the
+# (Cluster)Roles the operator charts + the prereq bundles define (Kubernetes
+# privilege-escalation prevention). Powerful — review before using beyond kind.
+# ---------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Values.clusterRbac.name }}
+  labels:
+    {{- include "bootstrap.labels" . | nindent 4 }}
+rules:
+  # Cluster-wide READ of every kind so the controller's resource cache can sync
+  # (a single forbidden list aborts cache sync and all apps show Unknown).
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
+  # CRDs installed by the operator charts (cnpg, external-secrets, kagent, Strimzi).
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Admission webhooks shipped by cnpg / external-secrets.
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingwebhookconfigurations", "mutatingwebhookconfigurations"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # StorageClass, Namespaces (prereq bundles / CreateNamespace), and cluster-scoped
+  # local PersistentVolumes (postgres + kafka static storage manifests).
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["namespaces", "persistentvolumes"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Cluster RBAC created by operator charts + NAMESPACED RBAC created by the
+  # prereq bundles (the per-namespace argocd admin Role/RoleBinding). bind +
+  # escalate are mandatory (privilege-escalation prevention).
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles", "clusterrolebindings", "roles", "rolebindings"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "bind", "escalate"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Values.clusterRbac.name }}
+  labels:
+    {{- include "bootstrap.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Values.clusterRbac.name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.clusterRbac.controllerServiceAccount }}
+    namespace: argocd
+---
+# Argo CD's own namespace (self-management). Per-product namespace grants live
+# WITH each product's prereq bundle, not here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Values.clusterRbac.name }}-ns
+  namespace: argocd
+  labels:
+    {{- include "bootstrap.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Values.clusterRbac.name }}-ns
+  namespace: argocd
+  labels:
+    {{- include "bootstrap.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Values.clusterRbac.name }}-ns
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.clusterRbac.controllerServiceAccount }}
+    namespace: argocd
+{{- end }}

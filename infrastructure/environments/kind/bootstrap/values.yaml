@@ -1,0 +1,16 @@
+# ===========================================================================
+# kind — bootstrap chart overlay (Argo CD install only).
+#
+# The bootstrap chart installs Argo CD + AppProject + cluster RBAC + HTTPRoute.
+# It does NOT define products — those are explicit static ApplicationSets under
+# environments/kind/applicationsets/ (applied by deploy-argo-cd.sh).
+#
+# Put per-env Argo CD overrides here (HA sizing, image tag, domain). The branch
+# and which products deploy are controlled in the ApplicationSet files, not here:
+#   * branch  -> each element's `targetRevision` (or ARGOCD_TARGET_REVISION=<branch>)
+#   * toggle  -> add/remove the tier's file in environments/kind/applicationsets/
+# ===========================================================================
+
+global:
+  environment: kind
+  project: kind

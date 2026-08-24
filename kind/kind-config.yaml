@@ -39,6 +39,15 @@ nodes:
   - containerPort: 9095
     hostPort: 9095
     protocol: TCP
+  # Node-level GHCR auth: the kubelet reads /var/lib/kubelet/config.json as a
+  # cluster-wide image pull credential (like AKS attach-ACR / EKS ECR), so NO
+  # per-namespace imagePullSecrets are needed. hostPath is injected by
+  # deploy-kind.sh from GHCR_USER/GHCR_TOKEN and blanked again after, so the
+  # credential is never committed.
+  extraMounts:
+  - containerPath: /var/lib/kubelet/config.json
+    hostPath:
+    readOnly: true
 - role: worker
   #image: kindest/node:v1.28.0@sha256:b7a4cad12c197af3ba43202d3efe03246b3f0793f162afb40a33c923952d5b31
   #image: kindest/node:v1.33.4@sha256:25a6018e48dfcaee478f4a59af81157a437f15e6e140bf103f85a2e7cd0cbbf2
@@ -73,3 +82,7 @@ nodes:
     hostPath:
   - containerPath: /opt/strimzi-kafka-data/node-2
     hostPath:
+  # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json; see control-plane note).
+  - containerPath: /var/lib/kubelet/config.json
+    hostPath:
+    readOnly: true

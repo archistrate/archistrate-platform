@@ -102,11 +102,11 @@ apply_if_present() {
   local f="$1"
   if [[ -f "$f" ]]; then kubectl apply -f "$f"; else echo "    (skip: $(basename "$f") not present for $ENVIRONMENT)"; fi
 }
-apply_if_present "$MANIFESTS/namespace.yaml"
+apply_if_present "$MANIFESTS/prereq/namespaces.yaml"
 echo "    NOTE: fill in vault placeholders in external-secrets.yaml first."
 apply_if_present "$MANIFESTS/external-secrets.yaml"
 echo "==> Granting Argo CD controller RBAC in cnpg-system + postgres..."
-apply_if_present "$MANIFESTS/argocd-rbac.yaml"
+apply_if_present "$MANIFESTS/prereq/argocd-rbac.yaml"
 
 # --- 3) kind-only local storage ---------------------------------------------
 if [[ "$ENVIRONMENT" == "kind" ]]; then

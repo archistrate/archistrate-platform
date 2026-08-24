@@ -1,0 +1,29 @@
+# ---------------------------------------------------------------------------
+# Kafka — GitOps prerequisite bundle (Argo CD sync-wave "-2").
+#
+# Applied by the `<env>-kafka` ApplicationSet's `kafka-prereq` component BEFORE
+# the operator (wave 0). Creates both namespaces and grants the Argo CD
+# application-controller namespaced admin in each:
+#   kafka-operator - Strimzi Cluster Operator
+#   kafka          - Kafka custom resources (operator's watched namespace)
+# Source of truth for the Kafka namespaces + Argo CD RBAC.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kafka-operator
+  labels:
+    kubernetes.io/metadata.name: kafka-operator
+    app.kubernetes.io/part-of: kafka-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kafka
+  labels:
+    kubernetes.io/metadata.name: kafka
+    app.kubernetes.io/part-of: kafka-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

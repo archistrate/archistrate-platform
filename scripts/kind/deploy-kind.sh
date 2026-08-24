@@ -61,6 +61,15 @@ chmod 777 \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-2" \
     "$LOCAL_MOUNT/kagent"
 
+# Strimzi KRaft records a cluster ID in its data dir. A full kind recreate makes
+# Argo create a FRESH Kafka CR (new cluster ID) that mismatches any persisted
+# KRaft metadata -> brokers CrashLoop ("Invalid cluster.id"). Kafka data can't
+# survive a from-scratch recreate anyway, so wipe the broker dirs for a clean
+# format. (postgres/kagent data is left intact — they have no cluster-ID coupling.)
+rm -rf "$LOCAL_MOUNT/strimzi-kafka-data/node-0/"* \
+       "$LOCAL_MOUNT/strimzi-kafka-data/node-1/"* \
+       "$LOCAL_MOUNT/strimzi-kafka-data/node-2/"* 2>/dev/null || true
+
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
 echo "$LOCAL_MOUNT"
 export LOCAL_MOUNT="$LOCAL_MOUNT"
@@ -82,6 +91,28 @@ fill_mount /opt/strimzi-kafka-data/node-1 "$LOCAL_MOUNT/strimzi-kafka-data/node-
 fill_mount /opt/strimzi-kafka-data/node-2 "$LOCAL_MOUNT/strimzi-kafka-data/node-2"
 fill_mount /opt/kagent-data "$LOCAL_MOUNT/kagent"
 
+# --- Node-level GHCR auth (kubelet config.json) -----------------------------
+# Generate a Docker config.json from the LOCAL GHCR creds and mount it into the
+# nodes at /var/lib/kubelet/config.json (see kind-config.yaml). The kubelet uses
+# it as a cluster-wide image pull credential — the local analog of AKS
+# attach-ACR / EKS ECR — so workloads need NO imagePullSecrets and Argo CD never
+# manages a registry secret. The file is gitignored; only the blank mount is
+# committed, and its hostPath is blanked again by reset_mounts below.
+GHCR_DOCKER_CONFIG="$(dirname "$KINDCONFIG_PATH")/.ghcr-docker-config.json"
+REGISTRY_FILE="$(cd "$SCRIPT_DIR/../.." && pwd)/infrastructure/registry.yaml"
+GHCR_USER_VAL="${GHCR_USER:-${GITHUB_ACTOR:-}}"
+GHCR_TOKEN_VAL="${GHCR_TOKEN:-${GITHUB_TOKEN:-}}"
+if [[ -n "$GHCR_USER_VAL" && -n "$GHCR_TOKEN_VAL" ]]; then
+    REG_HOST="$(yq -r '.registry.target' "$REGISTRY_FILE" | cut -d/ -f1)"
+    AUTH_B64="$(printf '%s:%s' "$GHCR_USER_VAL" "$GHCR_TOKEN_VAL" | base64 | tr -d '\n')"
+    ( umask 077; printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$REG_HOST" "$AUTH_B64" > "$GHCR_DOCKER_CONFIG" )
+    fill_mount /var/lib/kubelet/config.json "$GHCR_DOCKER_CONFIG"
+    echo "Node registry auth configured for $REG_HOST (kubelet config.json)."
+else
+    echo "WARNING: GHCR_USER/GHCR_TOKEN not set — node registry auth NOT configured."
+    echo "         Private-mirror images will ImagePullBackOff. Export creds and re-run."
+fi
+
 kind create cluster \
     --name "$CLUSTER" \
     --kubeconfig "$KUBECONFIG" \
@@ -96,14 +127,25 @@ reset_mounts
 # ./deploy-nginx.sh
 "$SCRIPT_DIR/deploy-kgateway.sh"
 
-# Bootstrap GitOps prerequisites right after the cluster + kgateway exist. Each
-# script ONLY creates objects (namespaces, Argo CD RBAC, pull secrets, and for
-# Kafka the /etc/hosts entries) — no charts, no workloads/CRs, so no product
-# pods start here. Argo CD reconciles the operators/clusters afterwards. The
-# Argo CD install itself and the ESO/Postgres vault credentials remain separate
-# steps.
+# --- GitOps prerequisites + Argo CD -----------------------------------------
+# namespaces + Argo CD controller RBAC are GitOps sync-wave "-2" prerequisites
+# (environments/kind/<product>/manifests/prereq + the broadened cluster
+# ClusterRole in infrastructure/bootstrap/templates/cluster-rbac.yaml).
+#
+# Image pull auth is NODE-LEVEL now (kubelet config.json injected above), so
+# there are NO per-namespace pull secrets to seed here. The remaining
+# out-of-band items are TRUE secrets / host config, and deploy-argo-cd.sh
+# auto-seeds them from your LOCAL env for whichever products have an
+# ApplicationSet in environments/kind/applicationsets/ (no manual step):
+#   * OPENAI_API_KEY vault (kagent)  -> from $OPENAI_API_KEY
+#   * /etc/hosts broker entries (kafka)
+# Only the postgres vault secret must be filled by hand / a real vault.
 BOOTSTRAP_DIR="$SCRIPT_DIR/../bootstrap"
-"$BOOTSTRAP_DIR/deploy-external-secrets.sh" kind
-"$BOOTSTRAP_DIR/deploy-kafka.sh" kind
-"$BOOTSTRAP_DIR/deploy-postgres.sh" kind
-"$BOOTSTRAP_DIR/deploy-kagent.sh" kind
+
+# Stand up Argo CD + the ApplicationSets (installs the bootstrap Helm chart,
+# which hands the environment over to GitOps).
+"$BOOTSTRAP_DIR/deploy-argo-cd.sh" kind
+
+echo ""
+echo "kind cluster + kgateway + Argo CD ready."
+echo "Watch:  KUBECONFIG=~/.kube/config_kind kubectl -n argocd get applicationsets,applications"

@@ -1,0 +1,29 @@
+{{- if .Values.httproute.enabled }}
+# ---------------------------------------------------------------------------
+# Argo CD UI exposure via kgateway. Attaches an HTTPRoute to the shared gateway
+# on its `https` listener, routing the Argo CD domain to argocd-server:80 (TLS
+# terminated at the gateway; argocd-server runs with server.insecure).
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: argocd-server
+  namespace: argocd
+  labels:
+    {{- include "bootstrap.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ .Values.httproute.gateway.name }}
+      namespace: {{ .Values.httproute.gateway.namespace }}
+      sectionName: {{ .Values.httproute.gateway.sectionName }}
+  hostnames:
+    - {{ .Values.global.domain | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: argocd-server
+          port: 80
+{{- end }}
