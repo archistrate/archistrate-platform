@@ -46,6 +46,9 @@ mkdir -p \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-0" \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-1" \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-2" \
+    "$LOCAL_MOUNT/argo-events-jetstream-data/node-0" \
+    "$LOCAL_MOUNT/argo-events-jetstream-data/node-1" \
+    "$LOCAL_MOUNT/argo-events-jetstream-data/node-2" \
     "$LOCAL_MOUNT/kagent"
 # Let the non-root pod UIDs (Postgres runs as uid 26) create their data inside
 # these mounts. Done here — before any pod starts and while you still own these
@@ -59,6 +62,9 @@ chmod 777 \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-0" \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-1" \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-2" \
+    "$LOCAL_MOUNT/argo-events-jetstream-data/node-0" \
+    "$LOCAL_MOUNT/argo-events-jetstream-data/node-1" \
+    "$LOCAL_MOUNT/argo-events-jetstream-data/node-2" \
     "$LOCAL_MOUNT/kagent"
 
 # Strimzi KRaft records a cluster ID in its data dir. A full kind recreate makes
@@ -69,6 +75,14 @@ chmod 777 \
 rm -rf "$LOCAL_MOUNT/strimzi-kafka-data/node-0/"* \
        "$LOCAL_MOUNT/strimzi-kafka-data/node-1/"* \
        "$LOCAL_MOUNT/strimzi-kafka-data/node-2/"* 2>/dev/null || true
+
+# Argo Events JetStream persists NATS stream state + a peer/cluster identity. A
+# full kind recreate spins up a FRESH EventBus, so stale JetStream data would
+# mismatch the new peers -> NATS CrashLoop. Wipe the dirs for a clean re-init
+# (event history can't survive a from-scratch recreate anyway).
+rm -rf "$LOCAL_MOUNT/argo-events-jetstream-data/node-0/"* \
+       "$LOCAL_MOUNT/argo-events-jetstream-data/node-1/"* \
+       "$LOCAL_MOUNT/argo-events-jetstream-data/node-2/"* 2>/dev/null || true
 
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
 echo "$LOCAL_MOUNT"
@@ -89,6 +103,9 @@ fill_mount /opt/postgres-data/instance-3 "$LOCAL_MOUNT/postgres-data/instance-3"
 fill_mount /opt/strimzi-kafka-data/node-0 "$LOCAL_MOUNT/strimzi-kafka-data/node-0"
 fill_mount /opt/strimzi-kafka-data/node-1 "$LOCAL_MOUNT/strimzi-kafka-data/node-1"
 fill_mount /opt/strimzi-kafka-data/node-2 "$LOCAL_MOUNT/strimzi-kafka-data/node-2"
+fill_mount /opt/argo-events-jetstream-data/node-0 "$LOCAL_MOUNT/argo-events-jetstream-data/node-0"
+fill_mount /opt/argo-events-jetstream-data/node-1 "$LOCAL_MOUNT/argo-events-jetstream-data/node-1"
+fill_mount /opt/argo-events-jetstream-data/node-2 "$LOCAL_MOUNT/argo-events-jetstream-data/node-2"
 fill_mount /opt/kagent-data "$LOCAL_MOUNT/kagent"
 
 # --- Node-level GHCR auth (kubelet config.json) -----------------------------

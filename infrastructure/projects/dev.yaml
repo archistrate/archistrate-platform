@@ -20,7 +20,7 @@ spec:
     - server: https://kubernetes.default.svc
       namespace: postgres
     - server: https://kubernetes.default.svc
-      namespace: kafka-operator
+      namespace: strimzi-system
     - server: https://kubernetes.default.svc
       namespace: kafka
   clusterResourceWhitelist:

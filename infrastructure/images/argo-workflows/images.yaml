@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — Argo Workflows.
+#
+# The chart (argo-workflows 2.0.0, appVersion v4.1.0) runs several images: the
+# workflow-controller, the argoexec executor (injected into workflow pods), the
+# argocli server (Argo Workflows UI/API), and the crdinstaller Job that applies
+# the full CRDs (crds.full=true default). All are needed by the default deploy.
+#
+# `digest` is populated by scripts/staging/mirror-images.sh (and the
+# mirror-images workflow) after the image is copied to the GHCR mirror.
+# ---------------------------------------------------------------------------
+images:
+  - name: workflow-controller
+    role: controller
+    source: "quay.io/argoproj/workflow-controller"
+    tag: "v4.1.0"
+    # Mirrored to: <registry.target>/images/workflow-controller:<tag>
+    digest: ""
+  - name: argoexec
+    role: executor
+    source: "quay.io/argoproj/argoexec"
+    tag: "v4.1.0"
+    # Mirrored to: <registry.target>/images/argoexec:<tag>
+    digest: ""
+  - name: argocli
+    role: server
+    source: "quay.io/argoproj/argocli"
+    tag: "v4.1.0"
+    # Mirrored to: <registry.target>/images/argocli:<tag>
+    digest: ""
+  - name: argo-workflows-crdinstaller
+    role: crd-installer
+    source: "quay.io/argoproj/argo-workflows-crdinstaller"
+    tag: "v4.1.0"
+    # Mirrored to: <registry.target>/images/argo-workflows-crdinstaller:<tag>
+    digest: ""

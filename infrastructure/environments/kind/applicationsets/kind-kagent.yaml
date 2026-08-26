@@ -29,7 +29,7 @@ spec:
     - list:
         elements:
           - name: kind-kagent-prereq
-            namespace: kagent
+            namespace: kagent-system
             wave: "-2"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
@@ -39,7 +39,7 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests/prereq
           - name: kind-kagent-crds
-            namespace: kagent
+            namespace: kagent-system
             wave: "0"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
@@ -71,6 +71,28 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: external-secrets.yaml
+          - name: kind-kagent-modelconfig
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: modelconfig.yaml
+          - name: kind-kagent-builtin-prompts
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: builtin-prompts.yaml
           - name: kind-kagent-grafana-mcp
             namespace: kagent
             wave: "0"

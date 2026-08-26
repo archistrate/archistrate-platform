@@ -44,7 +44,7 @@ spec:
             type: path
             path: infrastructure/environments/kind/kafka/manifests/prereq
           - name: kind-kafka-operator
-            namespace: kafka-operator
+            namespace: strimzi-system
             wave: "0"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main

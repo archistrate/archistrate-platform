@@ -4,16 +4,16 @@
 # Applied by the `<env>-kafka` ApplicationSet's `kafka-prereq` component BEFORE
 # the operator (wave 0). Creates both namespaces and grants the Argo CD
 # application-controller namespaced admin in each:
-#   kafka-operator - Strimzi Cluster Operator
+#   strimzi-system - Strimzi Cluster Operator
 #   kafka          - Kafka custom resources (operator's watched namespace)
 # Source of truth for the Kafka namespaces + Argo CD RBAC.
 # ---------------------------------------------------------------------------
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: kafka-operator
+  name: strimzi-system
   labels:
-    kubernetes.io/metadata.name: kafka-operator
+    kubernetes.io/metadata.name: strimzi-system
     app.kubernetes.io/part-of: kafka-platform
   annotations:
     argocd.argoproj.io/sync-wave: "-3"

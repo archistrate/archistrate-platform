@@ -1,0 +1,50 @@
+{{- if .Values.applicationSets.selfManaged }}
+# ---------------------------------------------------------------------------
+# Self-managed "app of ApplicationSets".
+#
+# Reconciles the static ApplicationSet generators under
+# environments/<env>/applicationsets/ directly from git. Editing a generator
+# (add/remove/toggle a list element, change a product) now flows via git + Argo
+# CD sync — no imperative re-apply. The generators in turn render the per-
+# component Applications, so the whole tree becomes GitOps-managed.
+#
+# NOTE: this tracks global.targetRevision. The generators' own element
+# targetRevisions are static (baked to main), so pointing this at a feature
+# branch picks up generator STRUCTURE changes, but the generated child
+# Applications still track whatever each element pins. For full branch testing
+# use the imperative scripts/argocd/deploy-applicationsets.sh (which rewrites
+# element revisions), or merge to main.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ printf "%s-applicationsets" .Values.global.environment }}
+  namespace: argocd
+  labels:
+    {{- include "bootstrap.labels" . | nindent 4 }}
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ .Values.global.project | quote }}
+  source:
+    repoURL: {{ .Values.global.repoURL | quote }}
+    targetRevision: {{ .Values.global.targetRevision | default "main" | quote }}
+    path: {{ printf "infrastructure/environments/%s/applicationsets" .Values.global.environment | quote }}
+    directory:
+      recurse: false
+  destination:
+    server: {{ .Values.global.destinationServer | quote }}
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 20
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+{{- end }}

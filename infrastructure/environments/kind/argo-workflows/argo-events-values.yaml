@@ -1,0 +1,106 @@
+# ---------------------------------------------------------------------------
+# Argo Events chart values — kind (local).
+#
+# Chart:  infrastructure/charts/argo-events (argoproj/argo-events 2.4.24,
+#         appVersion v1.9.11).
+# Only OVERRIDES belong here; chart defaults ship with the vendored chart. Per
+# the "assume default helm for now" baseline, we keep chart behaviour at its
+# defaults (cluster-wide controller, CRDs rendered as templates) and ONLY
+# repoint the shared image at the GHCR mirror
+# (infrastructure/images/argo-events/images.yaml). global.image is applied to
+# the controller and to the eventbus/eventsource/sensor workloads it spawns.
+# ---------------------------------------------------------------------------
+
+# namespaceOverride: "argo-workflows"
+
+global:
+  image:
+    repository: ghcr.io/senglehardt/images/argo-events
+    tag: "v1.9.11"
+
+# JetStream/NATS images are now tracked in the mirror
+# (infrastructure/images/argo-events/images.yaml); the version referenced by
+# manifests/eventbus.yaml (2.10.10) is repointed at the GHCR mirror below.
+configs:
+  # NATS Streaming is DEPRECATED upstream in favour of JetStream, and this block
+  # had empty images (not applicable) — commented out.
+  # nats:
+  #   versions:
+  #     - version: latest
+  #       natsStreamingImage: ""
+  #       metricsExporterImage: ""
+  #     - version: 0.22.1
+  #       natsStreamingImage: ""
+  #       metricsExporterImage: ""
+  jetstream:
+    # Supported versions of JetStream eventbus
+    versions:
+      - version: latest
+        natsImage: ghcr.io/senglehardt/images/nats:2.10.10
+        metricsExporterImage: ghcr.io/senglehardt/images/prometheus-nats-exporter:0.14.0
+        configReloaderImage: ghcr.io/senglehardt/images/nats-server-config-reloader:0.14.0
+        startCommand: /nats-server
+      - version: 2.8.1
+        natsImage: nats:2.8.1
+        metricsExporterImage: ""
+        configReloaderImage: ""
+        startCommand: /nats-server
+      - version: 2.8.1-alpine
+        natsImage: nats:2.8.1-alpine
+        metricsExporterImage: ""
+        configReloaderImage: ""
+        startCommand: nats-server
+      - version: 2.8.2
+        natsImage: nats:2.8.2
+        metricsExporterImage: ""
+        configReloaderImage: ""
+        startCommand: /nats-server
+      - version: 2.8.2-alpine
+        natsImage: nats:2.8.2-alpine
+        metricsExporterImage: ""
+        configReloaderImage: ""
+        startCommand: nats-server
+      - version: 2.9.1
+        natsImage: nats:2.9.1
+        metricsExporterImage: ""
+        configReloaderImage: ""
+        startCommand: /nats-server
+      - version: 2.9.12
+        natsImage: nats:2.9.12
+        metricsExporterImage: ""
+        configReloaderImage: ""
+        startCommand: /nats-server
+      - version: 2.9.16
+        natsImage: nats:2.9.16
+        metricsExporterImage: ""
+        configReloaderImage: ""
+        startCommand: /nats-server
+      # 2.10.10 — the version used by manifests/eventbus.yaml (mirror images).
+      - version: 2.10.10
+        natsImage: ghcr.io/senglehardt/images/nats:2.10.10
+        metricsExporterImage: ghcr.io/senglehardt/images/prometheus-nats-exporter:0.14.0
+        configReloaderImage: ghcr.io/senglehardt/images/nats-server-config-reloader:0.14.0
+        startCommand: /nats-server
+
+controller:
+  nodeSelector:
+      kubernetes.io/os: linux
+  tolerations: []
+  affinity: {}
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+
+webhook:
+  # -- Enable admission webhook. Applies only for cluster-wide installation
+  enabled: false
+  nodeSelector:
+    kubernetes.io/os: linux
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 250m
+      memory: 256Mi

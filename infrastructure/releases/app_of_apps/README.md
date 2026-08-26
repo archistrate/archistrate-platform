@@ -53,7 +53,7 @@ kubectl apply -f infrastructure/releases/kind.yaml
 Every Application is scoped to a per-environment `AppProject` (not `default`):
 [`../projects/kind.yaml`](../projects/kind.yaml), `dev.yaml`, `prod.yaml`. A
 project restricts the source repo, the allowed destination namespaces
-(`argocd`, `cnpg-system`, `postgres`, `external-secrets`, `kafka-operator`, `kafka`), and resource kinds.
+(`argocd`, `cnpg-system`, `postgres`, `external-secrets`, `strimzi-system`, `kafka`, `kagent-system`, `kagent`, `argo-workflows-system`), and resource kinds.
 The project must exist **before** its root app (which sets `project: <env>`):
 
 - `scripts/bootstrap/deploy-argo-cd.sh` applies the kind project + root at bootstrap.
@@ -65,7 +65,7 @@ The project must exist **before** its root app (which sets `project: <env>`):
 | --- | --- | --- | --- | --- |
 | `kind-argo-cd-server.yaml` | argo-cd | kind/argo-cd/server-values.yaml | argocd | 0 |
 | `kind-external-secrets-operator.yaml` | external-secrets | kind/external-secrets/operator-values.yaml | external-secrets | 0 |
-| `kind-kafka-operator.yaml` | strimzi-kafka-operator | kind/kafka/values.yaml | kafka-operator | 0 |
+| `kind-kafka-operator.yaml` | strimzi-kafka-operator | kind/kafka/values.yaml | strimzi-system | 0 |
 | `kind-kafka-cluster.yaml` | kustomize | kind/kafka/manifests/cluster | kafka | 1 |
 | `kind-postgres-operator.yaml` | cloudnative-pg-operator | kind/postgres/operator-values.yaml | cnpg-system | 0 |
 | `kind-postgres-storage.yaml` | directory | kind/postgres/manifests (storage.yaml) | postgres | 0 |
@@ -74,11 +74,11 @@ The project must exist **before** its root app (which sets `project: <env>`):
 | `kind-postgres-migrations.yaml` | kustomize | products/postgres/migrations | postgres | 0 |
 | `kind-postgres-cluster.yaml` | cloudnative-pg-cluster | kind/postgres/cluster-values.yaml | postgres | 1 |
 | `dev-postgres-operator.yaml` | cloudnative-pg-operator | dev/postgres/operator-values.yaml | cnpg-system | 0 |
-| `dev-kafka-operator.yaml` | strimzi-kafka-operator | dev/kafka/values.yaml | kafka-operator | 0 |
+| `dev-kafka-operator.yaml` | strimzi-kafka-operator | dev/kafka/values.yaml | strimzi-system | 0 |
 | `dev-postgres-migrations.yaml` | kustomize | products/postgres/migrations | postgres | 0 |
 | `dev-postgres-cluster.yaml` | cloudnative-pg-cluster | dev/postgres/cluster-values.yaml | postgres | 1 |
 | `prod-postgres-operator.yaml` | cloudnative-pg-operator | prod/postgres/operator-values.yaml | cnpg-system | 0 |
-| `prod-kafka-operator.yaml` | strimzi-kafka-operator | prod/kafka/values.yaml | kafka-operator | 0 |
+| `prod-kafka-operator.yaml` | strimzi-kafka-operator | prod/kafka/values.yaml | strimzi-system | 0 |
 | `prod-postgres-migrations.yaml` | kustomize | products/postgres/migrations | postgres | 0 |
 | `prod-postgres-cluster.yaml` | cloudnative-pg-cluster | prod/postgres/cluster-values.yaml | postgres | 1 |
 

@@ -1,4 +1,4 @@
-# Argo CD controller RBAC for the Kafka product namespaces (dev): kafka-operator + kafka.
+# Argo CD controller RBAC for the Kafka product namespaces (dev): strimzi-system + kafka.
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -28,7 +28,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: argocd-appcontroller-ns
-  namespace: kafka-operator
+  namespace: strimzi-system
 rules:
   - apiGroups: ["*"]
     resources: ["*"]
@@ -38,7 +38,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: argocd-appcontroller-ns
-  namespace: kafka-operator
+  namespace: strimzi-system
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

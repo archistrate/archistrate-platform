@@ -1,0 +1,279 @@
+# Argo Workflows platform (with Argo Events + a dedicated PostgreSQL cluster)
+
+GitOps delivery of [Argo Workflows](https://argoproj.github.io/workflows/) and
+[Argo Events](https://argoproj.github.io/events/), backed by a **dedicated
+PostgreSQL cluster** for the Workflow Archive, made fault-tolerant with a
+JetStream EventBus and exposed through kgateway on `*.argo.local` subdomains. It
+is a single **product** whose components all live in the `argo-workflows-system`
+namespace:
+
+| Component | Chart | Role | Wave |
+| --- | --- | --- | --- |
+| `argo-workflows` | [`argo-workflows`](../../infrastructure/charts/argo-workflows) (2.0.0, appVersion `v4.1.0`) | workflow controller + server (UI/API) + CRDs | `1` |
+| `argo-events` | [`argo-events`](../../infrastructure/charts/argo-events) (2.4.24, appVersion `v1.9.11`) | events controller + CRDs | `0` |
+| `postgres-cluster` | [`cloudnative-pg-cluster`](../../infrastructure/charts/cloudnative-pg-cluster) (0.8.1) | a CloudNativePG `Cluster` CR (`argo-workflows-db`) | `0` |
+
+Delivered on the **ApplicationSet path** (the primary onboarding path in
+[`infrastructure/ADDING-A-PRODUCT.md`](../../infrastructure/ADDING-A-PRODUCT.md)),
+not the legacy app-of-apps. The dedicated database is a **second consumer of the
+existing CloudNativePG operator** (installed by the [postgres](../postgres)
+product in `cnpg-system`) — **no second operator is installed here**.
+
+Beyond the three Helm components, the product ships raw manifests (wired into the
+same ApplicationSet) for robustness and exposure:
+
+- **`storage.yaml`** (wave `0`) — a dedicated `StorageClass` + 3 local PVs backing JetStream.
+- **`eventbus.yaml`** (wave `1`) — a JetStream `EventBus` (`default`, 3 replicas) + a `PodDisruptionBudget` (minAvailable 2).
+- **`networking.yaml`** (wave `1`) — kgateway `HTTPRoute`s (Workflows UI, Events webhook, root + HTTP→HTTPS redirects) and a kgateway `TrafficPolicy` disabling timeouts on the long-lived UI stream.
+
+## Operator product decision
+
+Recorded per the ADDING-A-PRODUCT.md "Operator product decision" checklist:
+
+| Question | Argo Workflows | Argo Events | postgres-cluster |
+| --- | --- | --- | --- |
+| Chart bundles CRDs? | yes (via a hook `Job`, `crds.full=true`) | yes (rendered as templates) | no (CRDs owned by the postgres product's operator) |
+| Chart bundles cluster RBAC? | yes (aggregate `ClusterRole`s, `createAggregateRoles: true`) | no (namespaced by default) | no |
+| Chart creates the workload? | yes — controller + server | controller now; a JetStream `EventBus` is deployed via raw manifest (EventSource/Sensor are future CRs) | yes — the `Cluster` CR |
+| What starts at wave `0`? | — | events controller + CRDs | the `argo-workflows-db` Cluster |
+| What starts at wave `1`? | workflow controller + server + CRDs | — | — |
+| Images now vs later | controller/executor/server/crdinstaller now | events controller + JetStream (nats/exporter/reloader) now; eventsource/sensor share the argo-events image, added when those CRs exist | reuses the already-mirrored `postgresql` image |
+
+All cluster-scoped kinds these charts create (CRDs, aggregate `ClusterRole`s,
+admission webhooks) are already covered by the Argo CD bootstrap `ClusterRole`
+([`bootstrap/templates/cluster-rbac.yaml`](../../infrastructure/bootstrap/templates/cluster-rbac.yaml));
+**no novel cluster kind** was added.
+
+## Waves & dependency ordering
+
+Argo Workflows' archive backend is PostgreSQL, so the database must be Healthy
+before the workflow controller starts. RollingSync rolls the components out in
+sync-wave steps and gates each step on the previous one's health:
+
+```
+wave -2  prereq            namespace + Argo CD controller RBAC
+wave  0  postgres-cluster  argo-workflows-db (CNPG Cluster)   ┐
+wave  0  argo-events       events controller + CRDs           │ roll out together,
+wave  0  storage           JetStream StorageClass + local PVs ┘ gate wave 1
+wave  1  argo-workflows    workflow controller + server + CRDs  (waits for the DB)
+wave  1  eventbus          JetStream EventBus (3 replicas) + PDB
+wave  1  networking        kgateway HTTPRoutes + TrafficPolicy
+```
+
+Argo Events has no database dependency, so it sits at wave `0` alongside the DB.
+
+## Layout
+
+```
+infrastructure/
+├── registry.yaml                                     # pins argo-workflows 2.0.0, argo-events 2.4.24
+├── charts/
+│   ├── argo-workflows/                               # vendored chart (unpacked source)
+│   └── argo-events/                                  # vendored chart (unpacked source)
+├── images/
+│   ├── argo-workflows/images.yaml                    # controller, argoexec, argocli, crdinstaller
+│   └── argo-events/images.yaml                       # events controller + JetStream (nats, exporter, reloader)
+├── environments/kind/argo-workflows/
+│   ├── argo-workflows-values.yaml                    # workflow chart overrides (+ archive → DB)
+│   ├── argo-events-values.yaml                       # events chart overrides (+ JetStream image map)
+│   ├── postgres-cluster-values.yaml                  # argo-workflows-db Cluster config
+│   └── manifests/
+│       ├── prereq/namespaces.yaml                    # argo-workflows-system namespace (wave -3)
+│       ├── prereq/argocd-rbac.yaml                   # per-namespace controller RBAC (wave -2)
+│       ├── storage.yaml                              # JetStream StorageClass + 3 local PVs (wave 0)
+│       ├── eventbus.yaml                             # JetStream EventBus + PodDisruptionBudget (wave 1)
+│       └── networking.yaml                           # kgateway HTTPRoutes + TrafficPolicy (wave 1)
+└── environments/kind/applicationsets/
+    └── kind-argo-workflows.yaml                      # the static ApplicationSet (all components)
+
+kind/kind-config.yaml                                 # JetStream local-PV extraMounts (worker)
+scripts/kind/deploy-kind.sh                           # creates/wipes JetStream data dirs + fills mounts
+scripts/kind/deploy-kgateway.sh                       # gateway cert SANs incl. *.argo.local
+infrastructure/bootstrap/values.yaml                  # argo-workflows-system in destinationNamespaces; Argo CD domain cd.argo.local
+scripts/staging/validate-helm.sh                      # argo-workflows + argo-events in CHART_VALUES
+platforms/argo-workflows/README.md                    # this doc
+```
+
+## Design decisions
+
+- **Assume-default Helm (baseline).** Chart behaviour is left at its defaults
+  (cluster-wide controllers, `crds.full=true` installer Job for Workflows,
+  server/UI enabled, CNPG auto-generated DB credential) and only images are
+  repointed at the GHCR mirror. The archive wiring is the one functional
+  override. Refactor (ESO credentials, managed roles, single-namespace scope,
+  event workloads) is a follow-up stage.
+- **One namespace per product.** All components deploy into
+  `argo-workflows-system`; the CNPG operator (cluster-wide watch from
+  `cnpg-system`) reconciles the `Cluster` CR there, and the cluster-wide
+  argo-events controller reconciles the `EventBus` there.
+- **Vendor charts, mirror images.** Charts are unpacked into
+  `infrastructure/charts/` and committed; images are mirrored to GHCR and pinned
+  in `infrastructure/images/**/images.yaml`.
+
+## Deploy (ApplicationSet path)
+
+`scripts/bootstrap/deploy-argo-cd.sh` applies every file under
+`environments/<env>/applicationsets/`, including `kind-argo-workflows.yaml`:
+
+```bash
+# Re-run to (re)generate the product's Applications:
+scripts/bootstrap/deploy-argo-cd.sh kind
+
+# Local branch test (repoints every generated Application at the branch):
+ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh kind
+```
+
+Toggle the whole product by adding/removing (or commenting elements in)
+`environments/kind/applicationsets/kind-argo-workflows.yaml`.
+
+> **Before the first deploy:** the image digests in `images/**/images.yaml` are
+> empty until mirrored. Push the branch so the `mirror-images` workflow copies
+> them to GHCR, or run `scripts/staging/mirror-images.sh argo-workflows argo-events`
+> with GHCR push credentials. The `postgresql` image is already mirrored; the
+> JetStream `nats` / `prometheus-nats-exporter` / `nats-server-config-reloader`
+> images are tracked under `images/argo-events` and mirrored by the same command.
+
+## The dedicated PostgreSQL cluster
+
+[`postgres-cluster-values.yaml`](../../infrastructure/environments/kind/argo-workflows/postgres-cluster-values.yaml)
+renders a single-instance CNPG `Cluster` named `argo-workflows-db` from the
+mirrored `postgresql:18.4` image:
+
+```
+argo-workflows-db-rw.argo-workflows-system.svc.cluster.local:5432   # read-write (primary)
+argo-workflows-db-ro.argo-workflows-system.svc.cluster.local:5432   # read-only (replicas)
+```
+
+- Database + owner role: `argo_workflows` (underscore — Postgres-idiomatic; the
+  Kubernetes objects use the hyphenated `argo-workflows`).
+- Credential secret: `argo-workflows-db-app` (auto-generated by CNPG — no ESO
+  wiring yet), keys `username` / `password`.
+- Superuser access disabled; single instance, `2Gi`, kind default StorageClass.
+
+## Workflow Archive wiring
+
+`argo-workflows-values.yaml` sets `controller.persistence` so the workflow
+controller archives completed workflows into the dedicated database:
+
+```yaml
+controller:
+  persistence:
+    archive: true
+    archiveTTL: 5d
+    nodeStatusOffLoad: true            # also offload live node status to the DB
+    connectionPool: { maxIdleConns: 50, maxOpenConns: 80 }
+    postgresql:
+      host: argo-workflows-db-rw
+      port: 5432
+      database: argo_workflows
+      tableName: argo_workflows
+      userNameSecret: { name: argo-workflows-db-app, key: username }
+      passwordSecret: { name: argo-workflows-db-app, key: password }
+      ssl: true
+      sslMode: require                # CNPG serves TLS with its own CA (no CA verification)
+```
+
+The controller and the `argo-workflows-db-app` secret are in the **same**
+`argo-workflows-system` namespace, as the chart requires. The chart's own
+`server.httproute` is disabled — routing is done by raw manifests (below).
+
+## Fault tolerance: JetStream EventBus
+
+Argo Events runs on a **JetStream (NATS)** `EventBus` (`default`) for durability
+and recovery ([`manifests/eventbus.yaml`](../../infrastructure/environments/kind/argo-workflows/manifests/eventbus.yaml)):
+
+- **Network layer** — `replicas: 3` form a RAFT quorum; the bus survives a single
+  node/pod loss. A `PodDisruptionBudget` (`minAvailable: 2`) preserves the
+  majority during drains/rollouts.
+- **Disk layer** — `persistence` binds each replica to a dedicated local PV
+  (`volumeSize: 100Mi`) from the `argo-events-jetstream-local-path` StorageClass
+  ([`manifests/storage.yaml`](../../infrastructure/environments/kind/argo-workflows/manifests/storage.yaml)),
+  so stream state survives pod teardowns.
+- **Images** — the `version: "2.10.10"` image set (nats + exporter + reloader) is
+  resolved from `configs.jetstream.versions` in `argo-events-values.yaml`,
+  repointed at the GHCR mirror.
+
+On kind, the PV host paths (`/opt/argo-events-jetstream-data/node-{0,1,2}`) are
+bind-mounted into the worker by `deploy-kind.sh` (see `kind-config.yaml`
+`extraMounts`) and wiped on a full recreate so a fresh EventBus re-inits cleanly.
+In production, drop `storage.yaml` and point `persistence.storageClassName` at a
+cloud SSD class (dynamic provisioning).
+
+## Networking & exposure (kgateway)
+
+All routes attach to the shared `distributed-gateway` (kgateway-system) on
+`*.argo.local` subdomains (added to the gateway cert SANs in
+[`deploy-kgateway.sh`](../../scripts/kind/deploy-kgateway.sh); `/etc/hosts`
+entries seeded by `deploy-argo-cd.sh`). See
+[`manifests/networking.yaml`](../../infrastructure/environments/kind/argo-workflows/manifests/networking.yaml):
+
+| Route | Host / listener | Behaviour |
+| --- | --- | --- |
+| `argo-workflows-server` | `workflows.argo.local` (https) | `/argo-workflows` → `argo-workflows-server:2746` (matches `server.baseHref`) |
+| `argo-workflows-root-redirect` | `workflows.argo.local` (https) | exact `/` → `/argo-workflows` (301) |
+| `argo-http-to-https` | `workflows`/`events.argo.local` (http :80) | → https (301) |
+| `argo-events-webhook` | `events.argo.local` (https) | `/` → `webhook-eventsource-svc:12000` (webhook EventSource) |
+
+A kgateway **`TrafficPolicy`** (`argo-workflows-stream-timeouts`) targets the
+Workflows route and sets `timeouts.request: "0s"` + `timeouts.streamIdle: "0s"`
+(kgateway treats `0` as "no timeout") so the UI's long-lived SSE watch stream is
+not severed with a 504.
+
+> The `webhook-eventsource-svc` backend is created by argo-events when a webhook
+> `EventSource` named `webhook` is applied; the route is ready ahead of it.
+
+> Argo CD itself now lives at `cd.argo.local` (was `argocd.local`); Workflows at
+> `workflows.argo.local`, Events at `events.argo.local`.
+
+## Access
+
+```bash
+# Argo Workflows UI/API via kgateway (after /etc/hosts + gateway are up)
+#   → https://workflows.argo.local/argo-workflows   ("/" redirects here)
+
+# Or port-forward directly (server on :2746)
+kubectl -n argo-workflows-system port-forward svc/argo-workflows-server 2746:2746
+
+# Inspect the archive database
+kubectl -n argo-workflows-system port-forward svc/argo-workflows-db-rw 5432:5432
+PGPASSWORD=$(kubectl -n argo-workflows-system get secret argo-workflows-db-app -o jsonpath='{.data.password}' | base64 -d) \
+  psql "host=localhost sslmode=require dbname=argo_workflows user=argo_workflows"
+```
+
+The events controller runs as `argo-events-controller-manager`; the JetStream
+bus runs as `EventBus/default`. Additional event workloads (EventSource/Sensor)
+are added later as custom resources.
+
+## CRD lifecycle
+
+- **Argo Workflows** uses `crds.full=true`: the full CRDs are applied by a
+  pre-install/pre-upgrade **hook `Job`** running the `argo-workflows-crdinstaller`
+  image (server-side apply), not as ordinary templates. On upgrade, review the
+  CRD diff and let the installer Job apply them — do **not** assume a normal Helm
+  template sync upgrades these CRDs. See the upstream
+  [CRD installer docs](https://argo-workflows.readthedocs.io/en/latest/crd-installer/).
+- **Argo Events** renders its CRDs as normal templates (`crds.install: true`,
+  `crds.keep: true`).
+
+## Upgrade
+
+1. Bump the chart `version` in
+   [`infrastructure/registry.yaml`](../../infrastructure/registry.yaml)
+   (`argo-workflows` and/or `argo-events`).
+2. Re-vendor and review the diff:
+   `scripts/staging/mirror-charts.sh argo-workflows argo-events`.
+3. Bump the image `tag`s in
+   [`images/argo-workflows/images.yaml`](../../infrastructure/images/argo-workflows/images.yaml)
+   / [`images/argo-events/images.yaml`](../../infrastructure/images/argo-events/images.yaml)
+   **and** the matching `tag`s in the values files together.
+4. `scripts/staging/validate-helm.sh kind dev prod`.
+5. Push/merge; `mirror-images.yml` mirrors the images and Argo CD reconciles the
+   chart from `main`. For a Workflows CRD bump, confirm the installer `Job`
+   completed.
+
+## Related docs
+
+- [`infrastructure/ADDING-A-PRODUCT.md`](../../infrastructure/ADDING-A-PRODUCT.md) — the onboarding playbook this product follows.
+- [`platforms/postgres/README.md`](../postgres/README.md) — the CloudNativePG operator that reconciles this product's `Cluster`.
+- [`infrastructure/bootstrap/README.md`](../../infrastructure/bootstrap/README.md) — the ApplicationSet bootstrap chart.
+- [`platforms/argo-cd/README.md`](../argo-cd/README.md) — the namespace-scoped Argo CD RBAC model.

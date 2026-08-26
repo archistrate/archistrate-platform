@@ -34,6 +34,8 @@ declare -A CHART_VALUES=(
   ["argo-cd"]="argo-cd/server-values.yaml"
   ["strimzi-kafka-operator"]="kafka/values.yaml"
   ["kagent"]="kagent/values.yaml"
+  ["argo-workflows"]="argo-workflows/argo-workflows-values.yaml"
+  ["argo-events"]="argo-workflows/argo-events-values.yaml"
 )
 
 rc=0

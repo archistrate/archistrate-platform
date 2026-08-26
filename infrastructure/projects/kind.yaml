@@ -33,16 +33,21 @@ spec:
     # external-secrets: the External Secrets Operator (shared infra).
     - server: https://kubernetes.default.svc
       namespace: external-secrets
-    # kafka-operator: Strimzi Cluster Operator (chart + operator RBAC).
+    # strimzi-system: Strimzi Cluster Operator (chart + operator RBAC).
     - server: https://kubernetes.default.svc
-      namespace: kafka-operator
+      namespace: strimzi-system
     # kafka: Kafka custom resources (brokers, topics, users).
     - server: https://kubernetes.default.svc
       namespace: kafka
-    # kagent: kagent controller, UI, kmcp, and Agent custom resources.
+    # kagent-system: kagent controller and system resources.
+    - server: https://kubernetes.default.svc
+      namespace: kagent-system
+    # kagent: kagent agents and MCP resources.
     - server: https://kubernetes.default.svc
       namespace: kagent
-    # Future products add their namespaces here (e.g. kagent).
+    # argo-workflows-system: Argo Workflows, Argo Events, and its database.
+    - server: https://kubernetes.default.svc
+      namespace: argo-workflows-system
   # Permissive whitelists — the operator chart installs CRDs/ClusterRoles and the
   # storage manifest creates a StorageClass/PVs. Tighten to specific groups/kinds
   # once the resource set is stable.

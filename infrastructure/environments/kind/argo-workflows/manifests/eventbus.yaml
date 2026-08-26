@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# Argo Events EventBus (JetStream) + PodDisruptionBudget — kind (local).
+#
+# JetStream gives the EventBus fault tolerance and recovery:
+#   * Network layer  — 3 replicas form a RAFT quorum (survives a node/pod loss).
+#   * Disk layer     — persistence pins each replica to a dedicated local PV
+#                      (manifests/storage.yaml) so stream state survives pod
+#                      teardowns.
+#
+# The image set for `version` is resolved by the argo-events controller from the
+# `configs.jetstream.versions` map in argo-events-values.yaml (repointed at the
+# GHCR mirror). Keep the version here in sync with an entry in that map.
+#
+# NOTE: single-namespace layout — Events, Workflows and the Postgres cluster all
+# live in `argo-workflows-system`; the cluster-wide argo-events controller
+# reconciles this EventBus here (the user's `namespace: argo-events` example was
+# a generic template).
+# ---------------------------------------------------------------------------
+---
+apiVersion: argoproj.io/v1alpha1
+kind: EventBus
+metadata:
+  name: default
+  namespace: argo-workflows-system
+spec:
+  jetstream:
+    version: "2.10.10"
+    replicas: 3
+    persistence:
+      storageClassName: argo-events-jetstream-local-path
+      accessMode: ReadWriteOnce
+      volumeSize: 100Mi
+    # Scheduling left open for now (single-node kind). Populate to spread
+    # replicas across nodes/zones on a real cluster.
+    affinity: {}
+---
+# Keep a quorum available during voluntary disruptions (node drains, rollouts):
+# with 3 JetStream replicas, minAvailable 2 preserves the RAFT majority.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: argo-events-jetstream
+  namespace: argo-workflows-system
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      controller: eventbus-controller
+      eventbus-name: default

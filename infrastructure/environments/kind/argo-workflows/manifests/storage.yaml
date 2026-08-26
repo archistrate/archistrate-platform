@@ -1,0 +1,106 @@
+# ---------------------------------------------------------------------------
+# Argo Events JetStream (NATS) dedicated storage — kind (local).
+#
+# JetStream is the fault-tolerant EventBus backend (see manifests/eventbus.yaml).
+# Each of the 3 EventBus replicas gets its own local PV so stream state survives
+# pod teardowns. Mirrors the postgres/kafka pattern: a dedicated StorageClass
+# with Retain + WaitForFirstConsumer and three static local PVs pinned to the
+# kind worker node.
+#
+# KIND note: the PV paths (/opt/argo-events-jetstream-data/node-*) are bind-
+# mounted into the worker by scripts/kind/deploy-kind.sh (see kind-config.yaml
+# extraMounts). In production, delete this file and set the EventBus
+# persistence.storageClassName to your cloud SSD StorageClass (dynamic
+# provisioning), so no static PVs are needed.
+# ---------------------------------------------------------------------------
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: argo-events-jetstream-local-path
+  annotations:
+    storageclass.kubernetes.io/description: >
+      Dedicated StorageClass for the Argo Events JetStream EventBus.
+      Retain policy — PV data survives PVC deletion.
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: argo-events-jetstream-pv-0
+  labels:
+    app: argo-events-jetstream
+    replica: "0"
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: argo-events-jetstream-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/argo-events-jetstream-data/node-0
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - distributed-cluster-worker
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: argo-events-jetstream-pv-1
+  labels:
+    app: argo-events-jetstream
+    replica: "1"
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: argo-events-jetstream-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/argo-events-jetstream-data/node-1
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - distributed-cluster-worker
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: argo-events-jetstream-pv-2
+  labels:
+    app: argo-events-jetstream
+    replica: "2"
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: argo-events-jetstream-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/argo-events-jetstream-data/node-2
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - distributed-cluster-worker

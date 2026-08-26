@@ -11,22 +11,24 @@
 # path (kmcp, kagent-tools, bundled postgres) are overridden individually.
 # ---------------------------------------------------------------------------
 
-# Global image + pull settings. Empty per-component registries fall back here.
+# The release stays in kagent so bundled agents and MCP servers render there;
+# controller-side resources are placed in kagent-system.
+namespaceOverride: "kagent-system"
+
+# Global image settings. Empty per-component registries fall back here.
+# Image-pull auth is node-level (kubelet config.json, see scripts/kind/deploy-kind.sh;
+# the AKS attach-ACR / EKS ECR analog), so no imagePullSecrets are needed.
 registry: "ghcr.io/senglehardt/images"
 tag: "0.9.10"
-imagePullSecrets:
-  - name: ghcr-pull-secret
-global:
-  imagePullSecrets:
-    - name: ghcr-pull-secret
 
 # Core kagent controller — mirrored controller image.
 controller:
+  watchNamespaces:
+    - kagent
   agentImage:
     registry: "ghcr.io/senglehardt/images"
     repository: "kagent-app"
     tag: "0.9.10"
-    pullSecret: "ghcr-pull-secret"
   skillsInitImage:
     registry: "ghcr.io/senglehardt/images"
     repository: "kagent-skills-init"
@@ -43,6 +45,11 @@ controller:
       cpu: 2
       memory: 256Mi
 
+rbac:
+  namespaces:
+    - kagent-system
+    - kagent
+
 # Web UI — mirrored ui image.
 ui:
   image:
@@ -51,9 +58,11 @@ ui:
     tag: "0.9.10"
 
 # kagent-tools MCP server subchart — mirrored tools image.
+# Pinned to kagent-system so the tool-server URL (built from the chart's parent
+# namespace, kagent-system) resolves; the RemoteMCPServer CR agents consume
+# still renders into the kagent workload namespace.
 kagent-tools:
-  imagePullSecrets:
-    - name: ghcr-pull-secret
+  namespaceOverride: "kagent-system"
   tools:
     image:
       registry: "ghcr.io/senglehardt/images"
@@ -63,8 +72,11 @@ kagent-tools:
 # kmcp controller subchart — mirrored kmcp controller image.
 kmcp:
   enabled: true
-  imagePullSecrets:
-    - name: ghcr-pull-secret
+  namespaceOverride: "kagent-system"
+  rbac:
+    namespaces:
+      - kagent-system
+      - kagent
   image:
     repository: "ghcr.io/senglehardt/images/kmcp-controller"
     tag: "0.3.0"
@@ -98,19 +110,33 @@ providers:
 
 istio-agent:
   enabled: false
+  namespaceOverride: "kagent"
+  runtime: "go"
 cilium-policy-agent:
   enabled: false
+  namespaceOverride: "kagent"
+  runtime: "go"
 cilium-manager-agent:
   enabled: false
+  namespaceOverride: "kagent"
+  runtime: "go"
 cilium-debug-agent:
   enabled: false
+  namespaceOverride: "kagent"
+  runtime: "go"
 
 promql-agent:
   enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
 kgateway-agent:
   enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
 k8s-agent:
   enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
 
 grafana-mcp:
   enabled: true
@@ -132,7 +158,13 @@ querydoc:
     tag: "1.1.14"
 observability-agent:
   enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
 argo-rollouts-agent:
   enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
 helm-agent:
   enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"

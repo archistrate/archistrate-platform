@@ -11,7 +11,7 @@
 global:
   # --- shared with the argo-cd subchart (Helm propagates global.* to subcharts) ---
   # UI hostname / generated links; also used by the kgateway HTTPRoute below.
-  domain: argocd.local
+  domain: cd.argo.local
   # Mirrored Argo CD image (infrastructure/images/argo-cd/images.yaml).
   image:
     repository: "ghcr.io/senglehardt/images/argo-cd"
@@ -24,6 +24,9 @@ global:
   environment: "kind"
   project: "kind"
   destinationServer: "https://kubernetes.default.svc"
+  # Git revision the self-managed app-of-applicationsets tracks (below).
+  # deploy-argo-cd.sh overrides via --set global.targetRevision=<branch>.
+  targetRevision: "main"
 
 # --- AppProject rendered by this chart (templates/appproject.yaml) -----------
 project:
@@ -36,8 +39,10 @@ project:
     - cnpg-system
     - postgres
     - kafka
-    - kafka-operator
+    - strimzi-system
     - kagent
+    - kagent-system
+    - argo-workflows-system
   extraDestinationNamespaces: []
 
 # --- Argo CD controller cluster RBAC (templates/cluster-rbac.yaml) -----------
@@ -54,6 +59,16 @@ httproute:
     name: distributed-gateway
     namespace: kgateway-system
     sectionName: https
+
+# --- Self-managed ApplicationSets (templates/applicationsets-app.yaml) --------
+# When enabled, an Argo CD Application reconciles the static ApplicationSet
+# generators under environments/<env>/applicationsets/ straight from git, so
+# editing a generator (add/remove/toggle an element) flows via git + sync with
+# NO imperative re-apply. Those generators in turn render the component
+# Applications. Disable to drive the generators imperatively instead
+# (scripts/argocd/deploy-applicationsets.sh).
+applicationSets:
+  selfManaged: true
 
 # ===========================================================================
 # Argo CD subchart (../charts/argo-cd). Only OVERRIDES; chart defaults ship

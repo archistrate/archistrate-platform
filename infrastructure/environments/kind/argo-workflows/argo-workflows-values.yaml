@@ -1,0 +1,180 @@
+# ---------------------------------------------------------------------------
+# Argo Workflows chart values — kind (local).
+#
+# Chart:  infrastructure/charts/argo-workflows (argoproj/argo-workflows 2.0.0,
+#         appVersion v4.1.0).
+# Only OVERRIDES belong here; chart defaults ship with the vendored chart. Per
+# the "assume default helm for now" baseline, we keep chart behaviour at its
+# defaults (cluster-wide controller, server enabled, crds.full=true installer
+# Job) and ONLY repoint every image at the GHCR mirror
+# (infrastructure/images/argo-workflows/images.yaml).
+# ---------------------------------------------------------------------------
+
+images:
+  # Common tag for the Argo Workflows images (keep in sync with images.yaml).
+  tag: "v4.1.0"
+
+# namespaceOverride: "argo-system"
+
+workflow:
+  # -- Deprecated; use controller.workflowNamespaces instead.
+  namespace:
+  serviceAccount:
+    # -- Specifies whether a service account should be created
+    create: true
+
+# crds.full=true (chart default): the full CRDs are applied by a hook Job that
+# runs the crdinstaller image — repoint it at the mirror.
+crds:
+  upgradeJob:
+    image:
+      registry: ghcr.io
+      repository: senglehardt/images/argo-workflows-crdinstaller
+      tag: "v4.1.0"
+
+singleNamespace: false
+
+controller:
+  image:
+    registry: ghcr.io
+    repository: senglehardt/images/workflow-controller
+    tag: "v4.1.0"
+  metricsConfig:
+      # -- Enables prometheus metrics server
+      enabled: true
+  # NOTE: this persistence block was the chart's PLACEHOLDER example (it targets a
+  # non-existent `argo-workflows-postgresql.local` / `argo-postgres-config`).
+  # Commented out as not-applicable; its tuning knobs (pool 50/80,
+  # nodeStatusOffLoad, archiveTTL) were merged into the REAL archive block below.
+  # persistence:
+  #   connectionPool:
+  #     maxIdleConns: 50
+  #     maxOpenConns: 80
+  #   nodeStatusOffLoad: true
+  #   archive: true
+  #   archiveTTL: 5d
+  #   postgresql:
+  #     host: argo-workflows-postgresql.local
+  #     port: 5432
+  #     database: postgres
+  #     tableName: argo_workflows
+  #     userNameSecret:
+  #       name: argo-postgres-config
+  #       key: username
+  #     passwordSecret:
+  #       name: argo-postgres-config
+  #       key: password
+  #     ssl: false
+  workflowDefaults:
+    spec:
+      ttlStrategy:
+        secondsAfterCompletion: 86400
+      archiveLogs: true
+      templateDefaults:
+        archiveLocation:
+          archiveLogs: true
+        # NOTE: not-applicable — a template-default input parameter literally
+        # named "ghcr.io" looks like an accidental paste. Commented out.
+        # inputs:
+        #   parameters:
+        #     - name: ghcr.io
+        #       value: "senglehardt/images/workflow-controller"
+        nodeSelector:
+          kubernetes.io/os: linux
+        tolerations: []
+        affinity: {}
+        initContainers: []
+        container:
+          env: []
+          volumeMounts: []
+        script:
+          env: []
+          volumeMounts: []
+      serviceAccountName: argo-workflows
+      hostNetwork: false
+      dnsPolicy: ClusterFirst
+      volumes: []
+  workflowNamespaces:
+    - argo-workflows-system
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations: []
+  affinity: {}
+
+  # Workflow archive backend — the dedicated CloudNativePG cluster (argo-workflows-db)
+  # defined in postgres-cluster-values.yaml. The controller and the CNPG-generated
+  # `argo-workflows-db-app` secret live in the same `argo-workflows-system` namespace (required).
+  persistence:
+    connectionPool:
+      maxIdleConns: 50
+      maxOpenConns: 80
+    # Offload large live node status to the DB as well as archiving completed runs.
+    nodeStatusOffLoad: true
+    archive: true
+    archiveTTL: 5d
+    postgresql:
+      host: argo-workflows-db-rw
+      port: 5432
+      database: argo_workflows
+      tableName: argo_workflows
+      userNameSecret:
+        name: argo-workflows-db-app
+        key: username
+      passwordSecret:
+        name: argo-workflows-db-app
+        key: password
+      ssl: true
+      # CNPG serves TLS with its own CA; require encryption without CA verification.
+      sslMode: require
+
+executor:
+  image:
+    registry: ghcr.io
+    repository: senglehardt/images/argoexec
+    tag: "v4.1.0"
+
+server:
+  image:
+    registry: ghcr.io
+    repository: senglehardt/images/argocli
+    tag: "v4.1.0"
+  baseHref: /argo-workflows/
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  replicas: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 3
+  tolerations: []
+  affinity: {}
+  authModes:
+    #- server
+    - client
+    # NOTE: `sso` requires server.sso (OIDC) config which isn't set here —
+    # commented out to avoid the server failing to start. Re-add with SSO config.
+    #- sso
+  httproute:
+    # -- HTTPRoute for the Argo Workflows server (Gateway API).
+    # Disabled: routing is handled by RAW manifests in manifests/networking.yaml
+    # (HTTPRoute argo-workflows-server + root/HTTPS redirects + a kgateway
+    # TrafficPolicy that disables timeouts for the long-lived UI stream). This
+    # avoids a duplicate, unconfigured chart route.
+    enabled: false
+  livenessProbe:
+    enabled: true
+
+useStaticCredentials: true
+artifactRepository:
+  # -- Archive the main container logs as an artifact
+  archiveLogs: false
+  # -- Store artifact in a S3-compliant object store
+  # @default -- See [values.yaml]
+  s3: {}
+  gcs: {}
+  azure: {}

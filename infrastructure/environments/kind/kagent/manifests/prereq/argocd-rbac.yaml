@@ -1,11 +1,39 @@
 # ---------------------------------------------------------------------------
-# Argo CD controller RBAC for the kagent namespace.
+# Argo CD controller RBAC for the kagent-system and kagent namespaces.
 # GitOps prerequisite (sync-wave "-2"): grants the Argo CD
 # application-controller ServiceAccount (argocd namespace) full control of
-# namespaced resources in kagent, so Argo CD can manage the controller + Agent
+# namespaced resources in kagent-system and kagent, so Argo CD can manage the controller + Agent
 # CRs. Cluster-scoped kinds (kagent CRDs, local-storage StorageClass/PV) are
 # covered by the bootstrap chart's ClusterRole.
 # ---------------------------------------------------------------------------
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: kagent-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: kagent-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-appcontroller-ns
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

@@ -7,7 +7,7 @@
 # ---------------------------------------------------------------------------
 replicas: 2
 
-# Operator runs in the kafka-operator namespace and watches the kafka namespace.
+# Operator runs in the strimzi-system namespace and watches the kafka namespace.
 watchNamespaces: [kafka]
 watchAnyNamespace: false
 

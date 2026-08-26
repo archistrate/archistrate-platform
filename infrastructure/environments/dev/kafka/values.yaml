@@ -2,7 +2,7 @@
 # Populate when the kafka platform is onboarded. Chart is vendored under
 # infrastructure/charts/strimzi-kafka-operator/ once pinned in infrastructure/registry.yaml.
 replicas: 2
-# Operator runs in the kafka-operator namespace and watches the kafka namespace.
+# Operator runs in the strimzi-system namespace and watches the kafka namespace.
 watchNamespaces: [kafka]
 watchAnyNamespace: false
 image:

@@ -17,7 +17,7 @@
 
 global:
   # UI hostname / generated links; matches the kgateway HTTPRoute (manifests/httproute.yaml).
-  domain: argocd.local
+  domain: cd.argo.local
   # Mirrored Argo CD image — applies to controller/server/repo-server/applicationset/notifications.
   image:
     repository: "ghcr.io/senglehardt/images/argo-cd"

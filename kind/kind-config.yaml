@@ -82,6 +82,15 @@ nodes:
     hostPath:
   - containerPath: /opt/strimzi-kafka-data/node-2
     hostPath:
+  # Argo Events JetStream (NATS) local PVs — one per EventBus replica. containerPaths
+  # MUST match the PV .local.path values in
+  # infrastructure/environments/kind/argo-workflows/manifests/storage.yaml.
+  - containerPath: /opt/argo-events-jetstream-data/node-0
+    hostPath:
+  - containerPath: /opt/argo-events-jetstream-data/node-1
+    hostPath:
+  - containerPath: /opt/argo-events-jetstream-data/node-2
+    hostPath:
   # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json; see control-plane note).
   - containerPath: /var/lib/kubelet/config.json
     hostPath:

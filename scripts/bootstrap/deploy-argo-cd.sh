@@ -37,7 +37,6 @@ ENVIRONMENT="${1:-kind}"
 
 CHART="$REPO_ROOT/infrastructure/bootstrap"
 VALUES_FILE="$REPO_ROOT/infrastructure/environments/$ENVIRONMENT/bootstrap/values.yaml"
-APPLICATIONSETS_DIR="$REPO_ROOT/infrastructure/environments/$ENVIRONMENT/applicationsets"
 REGISTRY_FILE="$REPO_ROOT/infrastructure/registry.yaml"
 
 for f in "$CHART/Chart.yaml" "$VALUES_FILE" "$REGISTRY_FILE"; do
@@ -96,13 +95,16 @@ helm "${HELM_ARGS[@]}"
 echo "==> Waiting for argocd-server..."
 kubectl -n argocd rollout status deploy/argocd-server --timeout=300s
 
-# --- /etc/hosts entry so the kgateway HTTPRoute resolves locally -------------
-if ! grep -q "argocd.local" /etc/hosts 2>/dev/null; then
-  HOST_ENTRY="127.0.0.1   argocd.local"
-  echo "Adding '$HOST_ENTRY' to /etc/hosts..."
-  echo "$HOST_ENTRY" | sudo tee -a /etc/hosts > /dev/null
-  echo "Entry added successfully!"
-fi
+# --- /etc/hosts entries so the kgateway HTTPRoutes resolve locally -----------
+# Argo CD (cd.argo.local) plus the Argo Workflows/Events subdomains, all served
+# by the shared gateway on 127.0.0.1.
+for host in cd.argo.local workflows.argo.local events.argo.local; do
+  if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
+    HOST_ENTRY="127.0.0.1   ${host}"
+    echo "Adding '$HOST_ENTRY' to /etc/hosts..."
+    echo "$HOST_ENTRY" | sudo tee -a /etc/hosts > /dev/null
+  fi
+done
 
 # --- Git repository credential (private GitOps repo) ------------------------
 # Argo CD must read the repo BEFORE it can sync anything. Bootstrap-tier secret,
@@ -127,59 +129,32 @@ else
   echo "    assuming the GitOps repo is public or a credential already exists."
 fi
 
-# --- Apply the explicit static ApplicationSets ------------------------------
-# Product definitions are plain, reviewable YAML under
-# environments/<env>/applicationsets/ (NOT Helm-generated). Toggle a product by
-# adding/removing its file. ARGOCD_TARGET_REVISION rewrites each element's
-# targetRevision to a pushed branch.
-if [[ -d "$APPLICATIONSETS_DIR" ]]; then
-  shopt -s nullglob
-  for f in "$APPLICATIONSETS_DIR"/*.yaml; do
-    echo "==> Applying ApplicationSet $(basename "$f")${TARGET_REVISION:+ (branch $TARGET_REVISION)}..."
-    if [[ -n "$TARGET_REVISION" ]]; then
-      TR="$TARGET_REVISION" yq '(.spec.generators[].list.elements[].targetRevision) = strenv(TR)' "$f" | kubectl apply -f -
-    else
-      kubectl apply -f "$f"
-    fi
-  done
+# --- Hand over to GitOps: ApplicationSets -----------------------------------
+# The ApplicationSet generators are either self-managed by an Argo CD
+# app-of-applicationsets (bootstrap values applicationSets.selfManaged=true, the
+# default — Argo reconciles them from git) or applied imperatively. Either way,
+# the dedicated script also seeds the per-product LOCAL secrets that Argo cannot
+# (kagent vault, kafka /etc/hosts). ARGOCD_TARGET_REVISION / OPENAI_API_KEY are
+# inherited via the env. When self-managed, run it seed-only so kubectl does not
+# fight Argo for ownership of the generator resources.
+SELF_MANAGED="$(yq -r '.applicationSets.selfManaged // true' "$VALUES_FILE" 2>/dev/null)"
+if [[ "$SELF_MANAGED" == "true" ]]; then
+  echo "==> ApplicationSets self-managed by Argo CD; seeding local secrets only..."
+  SEED_ONLY=1 "$REPO_ROOT/scripts/argocd/deploy-applicationsets.sh" "$ENVIRONMENT"
 else
-  echo "==> No ApplicationSets dir ($APPLICATIONSETS_DIR); nothing to apply."
-fi
-
-# --- Auto-seed per-product "true secrets" from your LOCAL env ----------------
-# ESO reads these (emulating a cloud vault) and materialises the workload Secret.
-# Seeded for products whose ApplicationSet is present, so there is NO manual
-# step. Values come from local env vars — never committed.
-if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kagent.yaml" ]]; then
-  if [[ -n "${OPENAI_API_KEY:-}" ]]; then
-    echo "==> Seeding kagent-local-vault (OPENAI_API_KEY) for ESO..."
-    kubectl create namespace kagent --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-    kubectl -n kagent create secret generic kagent-local-vault \
-      --from-literal=OPENAI_API_KEY="$OPENAI_API_KEY" \
-      --dry-run=client -o yaml | kubectl apply -f -
-  else
-    echo "==> WARNING: kagent ApplicationSet present but OPENAI_API_KEY not set."
-    echo "    kagent-openai will NOT materialise. Export OPENAI_API_KEY and re-run."
-  fi
-fi
-
-# kafka: broker /etc/hosts entries for host->broker connectivity (host config,
-# not a cluster object). Added automatically when the kafka ApplicationSet is present.
-if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kafka.yaml" ]]; then
-  for host in kafka.local kafka-broker-0.local kafka-broker-1.local kafka-broker-2.local \
-              kafka-oauth.local kafka-oauth-broker-0.local kafka-oauth-broker-1.local kafka-oauth-broker-2.local; do
-    if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
-      echo "==> Adding 127.0.0.1 $host to /etc/hosts (kafka)..."
-      echo "127.0.0.1 $host" | sudo tee -a /etc/hosts >/dev/null
-    fi
-  done
+  echo "==> Applying ApplicationSets imperatively (scripts/argocd/deploy-applicationsets.sh)..."
+  "$REPO_ROOT/scripts/argocd/deploy-applicationsets.sh" "$ENVIRONMENT"
 fi
 
 echo "Done. Argo CD is installed and now manages the environment via ApplicationSets."
-echo "Watch:   kubectl -n argocd get applicationsets,applications"
-echo "Toggle products: add/remove files in $APPLICATIONSETS_DIR"
-echo "Point at a branch: ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh $ENVIRONMENT"
+if [[ "$SELF_MANAGED" == "true" ]]; then
+  echo "ApplicationSets are self-managed: edit a generator + git push, then sync"
+  echo "  the '${ENVIRONMENT}-applicationsets' Application (or wait for auto-sync)."
+else
+  echo "Re-apply/toggle ApplicationSets without re-bootstrapping:"
+  echo "  scripts/argocd/deploy-applicationsets.sh $ENVIRONMENT"
+fi
 echo "Admin password:"
 echo "  kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo"
-echo "UI (after /etc/hosts + kgateway): https://argocd.local"
-echo "CLI: argocd login --insecure --grpc-web argocd.local --username admin"
+echo "UI (after /etc/hosts + kgateway): https://cd.argo.local"
+echo "CLI: argocd login --insecure --grpc-web cd.argo.local --username admin"

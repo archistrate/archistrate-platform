@@ -32,7 +32,8 @@ alternative.
 ### Onboard a product on the ApplicationSet path
 
 1. **Prereq bundle** — create `environments/<env>/<product>/manifests/prereq/`
-   with `namespaces.yaml` (the product namespace(s), `sync-wave: "-3"`) and
+  with `namespaces.yaml` (the product's system and workload namespace(s),
+  `sync-wave: "-3"`) and
    `argocd-rbac.yaml` (per-namespace Argo CD controller Role/RoleBinding,
    `sync-wave: "-2"`). Copy [postgres's](environments/kind/postgres/manifests/prereq).
    This is the source of truth (the imperative `scripts/manual/deploy-<product>.sh`
@@ -52,9 +53,11 @@ alternative.
      templatePatch builds each Application's `sources` and is the only place
      goTemplate `if/else` is legal).
 
-   Waves: `-2` prereq, `0` operator/CRDs + `*-secrets` (ExternalSecret), `1`
-   dependent workloads. Put the workload at wave `1` and its `ExternalSecret` at
-   wave `0` so RollingSync gates the workload until ESO materialises the secret.
+  Waves: `-2` prereq, `0` operator/CRDs + `*-secrets` (ExternalSecret), `1`
+  dependent workloads. Put the operator in its system namespace and the
+  workload CRs in their workload namespace. Put the workload at wave `1` and
+  its `ExternalSecret` at wave `0` so RollingSync gates the workload until ESO
+  materialises the secret.
    Follow the **centralised-operator / toggleable-cluster** pattern: ship the
    operator element active and **comment out** the cluster-stack elements
    (uncomment to deploy them), like `kind-postgres.yaml`.
@@ -68,10 +71,19 @@ alternative.
    already allows namespaced `roles`/`rolebindings`, so your prereq bundle's RBAC
    applies itself. Add a novel cluster-scoped kind there only if your chart needs one.
 
-5. **Deploy** — `scripts/bootstrap/deploy-argo-cd.sh <env>` applies every file in
-   `environments/<env>/applicationsets/`. Toggle a product by adding/removing its
-   file (or commenting elements); point at a branch with the element's
-   `targetRevision` or `ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh <env>`.
+5. **Deploy** — the ApplicationSet generators are **self-managed** by the
+   `<env>-applicationsets` app-of-applicationsets (bootstrap chart value
+   `applicationSets.selfManaged: true`). Once Argo CD is bootstrapped
+   (`scripts/bootstrap/deploy-argo-cd.sh <env>`, one-time), a new or toggled
+   product ships by **git push + sync** of that Application (or wait for
+   auto-sync) — no imperative re-apply. To apply the generators imperatively
+   (local/branch iteration) run `scripts/argocd/deploy-applicationsets.sh <env>`;
+   point at a branch with the element's `targetRevision` or
+   `ARGOCD_TARGET_REVISION=<branch> scripts/argocd/deploy-applicationsets.sh <env>`.
+   The imperative element-revision override fights the self-managed app's
+   self-heal, so pause it (or set `applicationSets.selfManaged: false`) while
+   iterating on a branch. Toggle a product by adding/removing its file (or
+   commenting elements).
 
 ---
 
@@ -125,6 +137,28 @@ projects/<env>.yaml                        (AppProject: allowed destination name
   product may use `values.yaml` if the release Application and validation map
   use that same path.
 
+### Namespace conventions
+
+Use separate namespaces for a product's control plane and the workloads it
+manages:
+
+- Controller, operator, CRD support resources, and other platform control-plane
+  resources go in `<product>-system`.
+- Custom resources, agents, MCP servers, applications, and other product
+  workloads go in the unsuffixed `<product>` namespace.
+- An operator that manages a workload in another namespace must explicitly watch
+  that workload namespace and have Argo CD RBAC in both namespaces.
+- Add every namespace to the prereq `namespaces.yaml`, the product's
+  `argocd-rbac.yaml`, and the AppProject destination list. Each ApplicationSet
+  component must use the namespace where its rendered resources belong.
+- `cnpg-system` is the existing CloudNativePG namespace and remains unchanged;
+  do not rename it to `postgres-system`.
+
+Current examples are `strimzi-system` + `kafka`, `kagent-system` + `kagent`,
+and `argo-workflows-system`. These are namespace names only: keep chart names,
+product directories, release names, and Application component names based on
+the product (`strimzi-kafka-operator`, `kagent`, and `argo-workflows`).
+
 ## Operator product decision (required before editing files)
 
 Before adding a chart, classify the product. An **operator chart** installs a
@@ -134,20 +168,23 @@ controller and often CRDs, but may not install the workload it controls.
 | --- | --- |
 | Does the chart bundle CRDs or cluster RBAC? | Which cluster-scoped kinds require the Argo CD bootstrap ClusterRole? |
 | Does the chart create the actual workload? | If no, create a separate GitOps component for its custom resources at wave `1`. |
-| What starts at wave `0`? | Operator/CRDs/prerequisites. |
+| What starts at wave `0`? | Operator/CRDs/prerequisites in the `-system` namespace. |
 | What starts at wave `1`? | Workload CRs that require the operator/CRDs to be Healthy. |
 | Which images run now vs later? | Operator/controller images now; workload images when a CR is introduced. |
+| Which namespaces are required? | `<product>-system` for control-plane resources and `<product>` for managed workloads, unless an established exception applies. |
 
-Example: Strimzi's operator chart installs the controller + Kafka CRDs at wave
-`0`; it does **not** create Kafka brokers. A later `Kafka` custom resource is a
-separate wave-`1` component. No second Helm chart is required.
+Example: Strimzi's operator chart installs the controller + Kafka CRDs in
+`strimzi-system` at wave `0`; it does **not** create Kafka brokers. A later
+`Kafka` custom resource in `kafka` is a separate wave-`1` component. No second
+Helm chart is required.
 
 ---
 
 ## Step-by-step
 
 Assume placeholders: `<product>` (e.g. `kafka`), `<chart>` (chart dir name, often
-same as product), `<component>` (e.g. `operator`), `<namespace>`, `<env>`.
+same as product), `<component>` (e.g. `operator`), `<system-namespace>`,
+`<workload-namespace>`, `<env>`.
 
 ### 1. Pin the chart — [registry.yaml](registry.yaml)
 
@@ -288,7 +325,7 @@ spec:
   project: <env>
   destination:
     server: https://kubernetes.default.svc
-    namespace: <namespace>
+    namespace: <system-namespace>  # use <workload-namespace> for workload apps
   sources:
     - repoURL: https://github.com/senglehardt/devenv.git
       targetRevision: main
@@ -355,7 +392,9 @@ Add each namespace the product deploys into:
 
 ```yaml
     - server: https://kubernetes.default.svc
-      namespace: <namespace>
+      namespace: <system-namespace>
+    - server: https://kubernetes.default.svc
+      namespace: <workload-namespace>
 ```
 
 ### 9. Argo CD RBAC (namespace-scoped install)
@@ -365,7 +404,7 @@ controller SA needs explicit grants — see
 [platforms/argo-cd/README.md](../platforms/argo-cd/README.md).
 
 - **Namespaced resources (owned by THIS product):** ship a `Role` + `RoleBinding`
-  for `<namespace>` in the product's **prereq bundle**
+  for each of `<system-namespace>` and `<workload-namespace>` in the product's **prereq bundle**
   `environments/<env>/<product>/manifests/prereq/argocd-rbac.yaml`
   (`sync-wave: "-2"`), binding `argocd-application-controller` (ns `argocd`). Copy
   [postgres's](environments/kind/postgres/manifests/prereq/argocd-rbac.yaml). On
@@ -416,7 +455,9 @@ yq -r '.spec.source.directory.include' infrastructure/releases/kind.yaml
 
 # After bootstrap, confirm the controller may manage the target namespace.
 kubectl auth can-i --as=system:serviceaccount:argocd:argocd-application-controller \
-  '*' '*' -n <namespace>
+  '*' '*' -n <system-namespace>
+kubectl auth can-i --as=system:serviceaccount:argocd:argocd-application-controller \
+  '*' '*' -n <workload-namespace>
 ```
 
 ### 11a. Prevent API-defaulting drift
@@ -437,25 +478,31 @@ into Git.
 ### 12. Deploy
 
 Script folders (by purpose):
-- `scripts/bootstrap/` — `deploy-argo-cd.sh` installs the ApplicationSet
-  **bootstrap Helm chart** (Argo CD + AppProject + cluster RBAC + HTTPRoute +
-  ApplicationSets). `deploy-{kafka,kagent}.sh` are slim **secret-seeders** for
-  TRUE out-of-band items only (`/etc/hosts`, the OPENAI vault key) — namespaces +
-  RBAC are GitOps prereqs and registry auth is node-level, so there are no
-  pull-secret seeders. `deploy-kind.sh` runs `deploy-argo-cd.sh` after the cluster.
+- `scripts/bootstrap/` — `deploy-argo-cd.sh` installs the **bootstrap Helm chart**
+  (Argo CD + AppProject + cluster RBAC + HTTPRoute + the self-managed
+  `<env>-applicationsets` app-of-applicationsets), then hands over to
+  `scripts/argocd/deploy-applicationsets.sh` (seed-only when self-managed).
+  `deploy-{kafka,kagent}.sh` are slim **secret-seeders** for TRUE out-of-band
+  items only (`/etc/hosts`, the OPENAI vault key) — namespaces + RBAC are GitOps
+  prereqs and registry auth is node-level, so there are no pull-secret seeders.
+  `deploy-kind.sh` runs `deploy-argo-cd.sh` after the cluster.
+- `scripts/argocd/` — `deploy-applicationsets.sh` (re)applies the ApplicationSet
+  generators + seeds local secrets, runnable standalone without re-bootstrapping;
+  `argocd-sync.sh` is the legacy app-of-apps launcher.
 - `scripts/manual/` — **imperative, Argo CD-independent installers** (`helm
   install` the whole product) — the local alternative to GitOps.
 - `scripts/kind/` — kind cluster lifecycle (`deploy-kind.sh`, `deploy-kgateway.sh`);
   `deploy-kind.sh` also injects the node-level GHCR kubelet `config.json`.
 
-- **PRIMARY (ApplicationSets):** add/uncomment the product in
-  `environments/<env>/applicationsets/<env>-<product>.yaml`, then
-  `scripts/bootstrap/deploy-argo-cd.sh <env>` (re-run — it re-applies the files).
-  Argo CD reconciles the new tier: prereq (wave `-2`) → operator (`0`) →
-  workloads (`1`).
+- **PRIMARY (ApplicationSets, self-managed):** add/uncomment the product in
+  `environments/<env>/applicationsets/<env>-<product>.yaml`, **push**, then sync
+  the `<env>-applicationsets` Application (or wait for auto-sync). Argo CD
+  reconciles the new tier: prereq (wave `-2`) → operator (`0`) → workloads (`1`).
+  To apply imperatively instead: `scripts/argocd/deploy-applicationsets.sh <env>`.
 - **Branch test on kind:** push the branch, then
-  `ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh kind`
-  (repoints every generated Application at that branch).
+  `ARGOCD_TARGET_REVISION=<branch> scripts/argocd/deploy-applicationsets.sh kind`
+  (repoints every generated Application at that branch; pause the self-managed
+  `<env>-applicationsets` app first so its self-heal doesn't revert it).
 - **True secrets:** if the product needs vault keys / `/etc/hosts` (image pull
   auth is node-level, so NOT pull secrets), add/keep
   `scripts/bootstrap/deploy-<product>.sh` (secret-seeder, modeled on
@@ -480,11 +527,14 @@ ApplicationSet path (primary):
 - [ ] static ApplicationSet `environments/<env>/applicationsets/<env>-<product>.yaml`
       created (list elements + RollingSync steps; workload wave `1` behind its
       ExternalSecret wave `0`; operator active, cluster stack commented)
-- [ ] namespace(s) added to `project.destinationNamespaces` in `bootstrap/values.yaml`
+- [ ] `<system-namespace>` and `<workload-namespace>` added to
+  `project.destinationNamespaces` in `bootstrap/values.yaml`
 - [ ] novel cluster-scoped kind (if any) added to `bootstrap/templates/cluster-rbac.yaml`
 - [ ] `yq -e .` the ApplicationSet file; `helm lint`/`helm template` the bootstrap chart clean
 - [ ] true secrets seeder added if needed (`scripts/bootstrap/deploy-<product>.sh`)
-- [ ] `deploy-argo-cd.sh <env>` re-run; ApplicationSet generates the Applications
+- [ ] product pushed; `<env>-applicationsets` synced (or
+      `scripts/argocd/deploy-applicationsets.sh <env>` run) → ApplicationSet
+      generates the Applications
 - [ ] `yq`/`bash -n` + `validate-helm.sh` sanity checks pass
 
 Legacy app-of-apps path (only if you use it):
@@ -497,12 +547,12 @@ Legacy app-of-apps path (only if you use it):
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | ApplicationSet generates no Applications | templatePatch/generator error (e.g. a literal `{{`/`}}` in a comment) | `kubectl -n argocd describe applicationset <env>-<tier>` and read the goTemplate error |
-| Component not deployed | element missing/commented in the ApplicationSet file | Add/uncomment the element in `applicationsets/<env>-<product>.yaml`; re-run `deploy-argo-cd.sh` |
+| Component not deployed | element missing/commented in the ApplicationSet file | Add/uncomment the element in `applicationsets/<env>-<product>.yaml`; push + sync `<env>-applicationsets` (or re-run `deploy-applicationsets.sh`) |
 | `ComparisonError: app path does not exist` | Manifests not on the tracked branch | Push the branch, set `ARGOCD_TARGET_REVISION=<branch>` (or merge to `main`) |
 | `no matches for kind ApplicationSet/AppProject` on install | Argo CRDs not present before the CRs | Ensure CRDs ship in `bootstrap/crds/` (installed first); `argo-cd.crds.install: false` |
 | `helm template` fails for the product | Bad values overlay | Fix `<product>/<component>-values.yaml`; never edit the vendored chart |
 | `ImagePullBackOff` | Image not mirrored / wrong tag / node registry auth missing | Run `mirror-images.sh`; align `images.yaml` tag with values; ensure `deploy-kind.sh` set the kubelet `config.json` (GHCR_USER/GHCR_TOKEN exported) |
-| App `OutOfSync` / forbidden | Namespace-scoped RBAC gap | Prereq `argocd-rbac.yaml` at wave `-2`, or add a cluster kind to `cluster-rbac.yaml`; re-run `deploy-argo-cd.sh` |
+| App `OutOfSync` / forbidden | Namespace-scoped RBAC gap | Prereq `argocd-rbac.yaml` at wave `-2`, or add a cluster kind to `cluster-rbac.yaml`; re-run `deploy-argo-cd.sh` (bootstrap chart) |
 | Healthy resource remains `OutOfSync` after every sync | API/controller defaulted fields omitted from Git | Add only stable defaults to the manifest; do not commit `status` or generated fields |
 | App rejected by project | Namespace not in the AppProject | It's the union of tier component namespaces — check the component's `namespace` |
 | Wave 1 syncs before CRDs exist | Missing/incorrect `sync-wave` | Prereq `-2`, operator/CRDs `0`, workloads `1` |

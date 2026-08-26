@@ -3,7 +3,7 @@
 #
 # Attaches an HTTPRoute to the shared kgateway Gateway (distributed-gateway in
 # kgateway-system, created by scripts/kind/deploy-kgateway.sh) on its `https`
-# listener, routing host `argocd.local` to the argocd-server Service.
+# listener, routing host `cd.argo.local` to the argocd-server Service.
 #
 # Placed in the argocd namespace so the backendRef is same-namespace (no
 # ReferenceGrant needed). The cross-namespace parentRef to the gateway is
@@ -13,8 +13,8 @@
 # (see server-values.yaml) so the backend is plain HTTP on port 80.
 #
 # NOTE: the gateway's TLS cert SANs are distributed.local/kagent.local, not
-# argocd.local, so browsers/CLI will warn — use `argocd login --insecure`.
-# Add `127.0.0.1 argocd.local` to /etc/hosts to resolve it locally.
+# cd.argo.local, so browsers/CLI will warn — use `argocd login --insecure`.
+# Add `127.0.0.1 cd.argo.local` to /etc/hosts to resolve it locally.
 # ---------------------------------------------------------------------------
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -28,7 +28,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - argocd.local
+    - cd.argo.local
   rules:
     - matches:
         - path:

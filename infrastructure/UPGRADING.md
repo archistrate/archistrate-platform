@@ -48,7 +48,13 @@ Scripts live in [`scripts/staging`](../scripts/staging) and
 The branch each Application tracks is the element's `targetRevision` in its
 static ApplicationSet file under
 [`environments/kind/applicationsets/`](environments/kind/applicationsets)
-(default `main`):
+(default `main`). The generators are **self-managed** by the `kind-applicationsets`
+app-of-applicationsets (bootstrap `applicationSets.selfManaged: true`): for a
+clean bump, edit the element `targetRevision`(s), **push**, and sync that
+Application. For a quick local override use the imperative script below — but its
+element-revision rewrite fights the self-managed app's `selfHeal`, so pause it
+first (`kubectl -n argocd patch app kind-applicationsets --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'`)
+or set `applicationSets.selfManaged: false`.
 
 | Scope | Where |
 | --- | --- |
@@ -56,21 +62,18 @@ static ApplicationSet file under
 | **Whole product** | every element in `kind-<product>.yaml` |
 | **All products** | `ARGOCD_TARGET_REVISION=<branch>` (rewrites every element at apply) |
 
-8. **All products:**
-   `ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh kind`
+8. **All products (imperative override):**
+   `ARGOCD_TARGET_REVISION=<branch> scripts/argocd/deploy-applicationsets.sh kind`
    rewrites every element's `targetRevision` at apply time. A plain run uses
-   whatever is committed (usually `main`).
+   whatever is committed (usually `main`). Bootstrapping Argo CD itself is the
+   one-time `scripts/bootstrap/deploy-argo-cd.sh kind`, which hands over to this
+   script.
 
    **Per product (recommended when bumping one product):** edit that product's
-   ApplicationSet elements' `targetRevision`, then run a plain deploy:
+   ApplicationSet elements' `targetRevision`, push, then apply:
 
-   ```yaml
-   # infrastructure/environments/kind/applicationsets/kind-<product>.yaml
-   #   set each element's targetRevision to your branch:
-   #     targetRevision: <branch>
-   ```
    ```bash
-   scripts/bootstrap/deploy-argo-cd.sh kind
+   scripts/argocd/deploy-applicationsets.sh kind
    ```
    `ARGOCD_TARGET_REVISION` overrides whatever is committed in the files at
    apply time.
@@ -84,9 +87,9 @@ static ApplicationSet file under
 
 10. Verify on kind: `kubectl -n argocd get applications` (Synced / Healthy).
 11. **Reset kind to main:** if you used the global env var, just re-run
-    `scripts/bootstrap/deploy-argo-cd.sh kind` (no env var). If you set a
+    `scripts/argocd/deploy-applicationsets.sh kind` (no env var). If you set a
     per-product/component `targetRevision:` in the values file, **remove that
-    line** and re-run.
+    line** and re-run. (Re-enable the self-managed app if you paused it.)
 12. **Open a PR → merge to `main`** → dev/prod reconcile from `main`.
 
 ## Gotchas
@@ -95,8 +98,9 @@ static ApplicationSet file under
   a chart bump doesn't require an image bump and vice-versa.
 - The correct script is `validate-helm.sh` (not `helm-validate.sh`), and it runs
   **after** the image/values bump.
-- The branch override is `deploy-argo-cd.sh` (ApplicationSet path); `argocd-sync.sh`
-  is the legacy app-of-apps launcher.
+- The branch override is `scripts/argocd/deploy-applicationsets.sh` (ApplicationSet
+  path); `scripts/bootstrap/deploy-argo-cd.sh` bootstraps Argo CD and hands over
+  to it; `argocd-sync.sh` is the legacy app-of-apps launcher.
 - Argo CD syncs the **remote** branch — push **before** you sync; `mirror-images`
   runs in **CI on push** (or pre-seed with `mirror-images.sh`).
 

@@ -1,0 +1,39 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — Argo Events.
+#
+# The chart (argo-events 2.4.24, appVersion v1.9.11) uses a single image for
+# the events controller AND the eventbus/eventsource/sensor workloads it
+# spawns (global.image.repository). One entry covers all roles.
+#
+# `digest` is populated by scripts/staging/mirror-images.sh (and the
+# mirror-images workflow) after the image is copied to the GHCR mirror.
+# ---------------------------------------------------------------------------
+images:
+  - name: argo-events
+    role: controller
+    source: "quay.io/argoproj/argo-events"
+    tag: "v1.9.11"
+    # Mirrored to: <registry.target>/images/argo-events:<tag>
+    digest: ""
+  # --- JetStream (NATS) EventBus images -------------------------------------
+  # Referenced by configs.jetstream.versions["2.10.10"] in
+  # environments/kind/argo-workflows/argo-events-values.yaml (repointed at the
+  # GHCR mirror). Keep the tags in step with that version entry.
+  - name: nats
+    role: jetstream
+    source: "docker.io/library/nats"
+    tag: "2.10.10"
+    # Mirrored to: <registry.target>/images/nats:<tag>
+    digest: ""
+  - name: prometheus-nats-exporter
+    role: jetstream-metrics
+    source: "docker.io/natsio/prometheus-nats-exporter"
+    tag: "0.14.0"
+    # Mirrored to: <registry.target>/images/prometheus-nats-exporter:<tag>
+    digest: ""
+  - name: nats-server-config-reloader
+    role: jetstream-reloader
+    source: "docker.io/natsio/nats-server-config-reloader"
+    tag: "0.14.0"
+    # Mirrored to: <registry.target>/images/nats-server-config-reloader:<tag>
+    digest: ""

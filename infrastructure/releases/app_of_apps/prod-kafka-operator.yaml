@@ -12,7 +12,7 @@ spec:
   project: prod
   destination:
     server: https://kubernetes.default.svc
-    namespace: kafka-operator
+    namespace: strimzi-system
   sources:
     - repoURL: https://github.com/senglehardt/devenv.git
       targetRevision: main
