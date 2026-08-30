@@ -15,22 +15,22 @@ images:
     source: "quay.io/argoproj/workflow-controller"
     tag: "v4.1.0"
     # Mirrored to: <registry.target>/images/workflow-controller:<tag>
-    digest: ""
+    digest: "sha256:183327f1bfb7d61570114e092df8bf6d8eff4417c57d2dc88e95c82c2d1c527c"
   - name: argoexec
     role: executor
     source: "quay.io/argoproj/argoexec"
     tag: "v4.1.0"
     # Mirrored to: <registry.target>/images/argoexec:<tag>
-    digest: ""
+    digest: "sha256:12424cb9fd3eaedd3e8e1a471905a411e710ae2ddb83d9679fd246a4330a229b"
   - name: argocli
     role: server
     source: "quay.io/argoproj/argocli"
     tag: "v4.1.0"
     # Mirrored to: <registry.target>/images/argocli:<tag>
-    digest: ""
+    digest: "sha256:9a65f616eb2cafcbed895f19cec80781c3f9641d7e0bda3dfbb867be6ca87ace"
   - name: argo-workflows-crdinstaller
     role: crd-installer
     source: "quay.io/argoproj/argo-workflows-crdinstaller"
     tag: "v4.1.0"
     # Mirrored to: <registry.target>/images/argo-workflows-crdinstaller:<tag>
-    digest: ""
+    digest: "sha256:48f1477aa16db70af0f3d0a977c58bdb92efaf84c79b0e3e9f97227d3bd3a3fd"

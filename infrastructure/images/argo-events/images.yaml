@@ -14,7 +14,7 @@ images:
     source: "quay.io/argoproj/argo-events"
     tag: "v1.9.11"
     # Mirrored to: <registry.target>/images/argo-events:<tag>
-    digest: ""
+    digest: "sha256:fa07b2c9ece6ec60a3a8377866dfe21e8bad062d5b5407f1f181d3f1d24fb861"
   # --- JetStream (NATS) EventBus images -------------------------------------
   # Referenced by configs.jetstream.versions["2.10.10"] in
   # environments/kind/argo-workflows/argo-events-values.yaml (repointed at the
@@ -24,16 +24,16 @@ images:
     source: "docker.io/library/nats"
     tag: "2.10.10"
     # Mirrored to: <registry.target>/images/nats:<tag>
-    digest: ""
+    digest: "sha256:2beede2be3f342faeda669c3cfa33100f2e51619e48970b0ef98a4d08144ce95"
   - name: prometheus-nats-exporter
     role: jetstream-metrics
     source: "docker.io/natsio/prometheus-nats-exporter"
     tag: "0.14.0"
     # Mirrored to: <registry.target>/images/prometheus-nats-exporter:<tag>
-    digest: ""
+    digest: "sha256:839c59f6a23473a657f6560c2a14dca9b9ce722a017933a41d071a3c9dd3a7d7"
   - name: nats-server-config-reloader
     role: jetstream-reloader
     source: "docker.io/natsio/nats-server-config-reloader"
     tag: "0.14.0"
     # Mirrored to: <registry.target>/images/nats-server-config-reloader:<tag>
-    digest: ""
+    digest: "sha256:8c28b75bc416bb068761b19edf9a471bf8e35062bf619ea49c8e22af517e383e"
