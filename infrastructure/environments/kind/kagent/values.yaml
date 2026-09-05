@@ -16,7 +16,7 @@
 namespaceOverride: "kagent-system"
 
 # Global image settings. Empty per-component registries fall back here.
-# Image-pull auth is node-level (kubelet config.json, see scripts/kind/deploy-kind.sh;
+# Image-pull auth is node-level (kubelet config.json, see kind/scripts/deploy-kind.sh;
 # the AKS attach-ACR / EKS ECR analog), so no imagePullSecrets are needed.
 registry: "ghcr.io/senglehardt/images"
 tag: "0.9.10"

@@ -24,7 +24,7 @@ infrastructure/
 Create the two namespaces (`kafka-operator`, `kafka`), the GHCR pull secret, the
 local worker data paths, and the controller RBAC once (export
 `GHCR_USER`/`GHCR_TOKEN` if the mirror is private). On kind this runs
-automatically at the end of `scripts/kind/deploy-kind.sh`; to run it standalone:
+automatically at the end of `kind/scripts/deploy-kind.sh`; to run it standalone:
 
 ```bash
 scripts/bootstrap/deploy-kafka.sh kind
@@ -65,7 +65,7 @@ This is **KRaft**, not ZooKeeper. The cluster-wide replication factors in the
 `acks=all` tolerates one broker down). The `app-events` topic matches (`replicas:
 3`, `min.insync.replicas: 2`).
 
-`scripts/kind/deploy-kind.sh` creates `/opt/strimzi-kafka-data/node-{0,1,2}` as
+`kind/scripts/deploy-kind.sh` creates `/opt/strimzi-kafka-data/node-{0,1,2}` as
 bind-mounts in the kind worker (persisted across `kind delete`) before Argo CD
 applies the local PVs. The bootstrap also creates `ghcr-pull-secret`, which the
 Kafka pods use to pull the mirrored broker image. Internal endpoints:

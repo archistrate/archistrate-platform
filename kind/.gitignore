@@ -1,4 +1,4 @@
-# Generated at deploy time by scripts/kind/deploy-kind.sh from GHCR_USER/
+# Generated at deploy time by kind/scripts/deploy-kind.sh from GHCR_USER/
 # GHCR_TOKEN and mounted into the kind nodes as /var/lib/kubelet/config.json.
 # It contains a REAL registry credential — never commit it.
 .ghcr-docker-config.json

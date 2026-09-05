@@ -251,7 +251,7 @@ for the matching ESO secret.
 # Postgres is exposed on localhost:5432 via the kgateway TCPRoute.
 # No port-forward needed — connect directly as long as the KIND cluster is running.
 # See infrastructure/environments/kind/postgres/manifests/networking.yaml (TCPRoute + ReferenceGrant)
-# and scripts/kind/deploy-kgateway.sh (port 5432 extraPortMapping).
+# and kind/scripts/deploy-kgateway.sh (port 5432 extraPortMapping).
 
 # Retrieve credentials from ESO-managed secrets
 export PGUSER=$(kubectl -n postgres get secret postgres-app -o jsonpath='{.data.username}' | base64 -d)

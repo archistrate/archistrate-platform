@@ -1,0 +1,202 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: keycloak-operator-role
+  namespace: keycloak
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "secrets", "configmaps", "persistentvolumeclaims"]
+    verbs: ["*"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["*"]
+  - apiGroups: ["k8s.keycloak.org"]
+    resources: ["keycloaks", "keycloaks/status", "keycloakrealmimports", "keycloakrealmimports/status"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: keycloak-operator-binding
+  namespace: keycloak
+subjects:
+# This RoleBinding ensures that the keycloak-operator has the necessary permissions within the keycloak namespace.
+# It is bound to the keycloak-operator's ServiceAccount in the keycloak-system namespace.
+# The ServiceAccount is created by the keycloak-operator in the keycloak-system namespace.
+  - kind: ServiceAccount
+    name: keycloak-operator
+    namespace: keycloak-system
+roleRef:
+  kind: Role
+  name: keycloak-operator-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: keycloak-initial-admin
+  namespace: keycloak
+type: Opaque
+stringData:
+  username: admin
+  password: admin
+---
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: dev-keycloak-instance
+  namespace: keycloak
+spec:
+  instances: 1
+  db:
+    vendor: dev-file
+    # Cannot be shared across multiple pods (1 replica allowed) - need to use postgres in production
+
+  # Without this, the operator ignores keycloak-initial-admin and generates its own temp-admin/random-password.
+  bootstrapAdmin:
+    user:
+      secret: keycloak-initial-admin
+
+  # Bypasses complex entrypoint configurations dynamically
+  startOptimized: false
+
+  # CRITICAL PROXY HEADERS FIX
+  proxy:
+    headers: xforwarded
+
+  # Core entrypoint configurations matching your HTTPRoute mapping
+  http:
+    httpEnabled: true
+  hostname:
+    hostname: id.localhost
+    strict: false
+    strictBackchannel: false
+---
+# Service is owned/created by the keycloak-operator itself (dev-keycloak-instance-service);
+# defining it here causes a 409 field-manager conflict that aborts the whole reconcile.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: keycloak-route
+  namespace: keycloak 
+spec:
+  parentRefs:
+  - name: distributed-gateway # MATCHES YOUR UPDATED GATEWAY NAME
+    namespace: kgateway-system  # Use whatever your $KGATEWAY_NAMESPACE variable evaluates to
+  hostnames:
+  - "id.localhost"
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    - name: dev-keycloak-instance-service 
+      port: 8080 # Keeps targeting the operator's pod container target port
+---
+# Bootstraps a realm (+ client + user) on startup via the operator's RealmImport CR.
+# Re-applying only updates on generation change; edits to an already-imported realm
+# in the Admin Console are NOT reverted unless you bump metadata or delete/recreate.
+# apiVersion: k8s.keycloak.org/v2beta1
+# kind: KeycloakRealmImport
+# metadata:
+#   name: dev-realm
+#   namespace: keycloak
+# spec:
+#   keycloakCRName: dev-keycloak-instance
+#   realm:
+#     realm: dev
+#     enabled: true
+#     clients:
+#       - clientId: dev-client
+#         enabled: true
+#         publicClient: true
+#         redirectUris:
+#           - "http://localhost:3000/*"
+#           - "https://id.localhost/*"
+#         webOrigins:
+#           - "*"
+#         directAccessGrantsEnabled: true
+#     roles:
+#       realm:
+#         - name: dev-user
+#     users:
+#       - username: devuser
+#         enabled: true
+#         email: devuser@example.com
+#         emailVerified: true
+#         firstName: Dev
+#         lastName: User
+#         realmRoles:
+#           - dev-user
+#         credentials:
+#           - type: password
+#             value: devpassword
+#             temporary: false
+# ---
+# KeycloakRealmImport does NOT work with db.vendor: dev-file: the operator runs
+# the import as a SEPARATE one-shot Job pod with its own ephemeral H2 file, so
+# the imported realm never reaches the actually-running dev-keycloak-instance-0
+# pod. Instead, bootstrap the realm via kcadm.sh against the live server.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dev-realm-bootstrap
+  namespace: keycloak
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: kcadm
+          image: quay.io/keycloak/keycloak:26.7.3
+          env:
+            - name: KC_URL
+              value: http://dev-keycloak-instance-service:8080
+            - name: KC_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-initial-admin
+                  key: username
+            - name: KC_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-initial-admin
+                  key: password
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              KCADM=/opt/keycloak/bin/kcadm.sh
+
+              echo "Waiting for Keycloak admin API to accept credentials..."
+              until $KCADM config credentials --server "$KC_URL" --realm master \
+                  --user "$KC_ADMIN_USER" --password "$KC_ADMIN_PASSWORD"; do
+                sleep 3
+              done
+
+              if $KCADM get realms/dev >/dev/null 2>&1; then
+                echo "Realm 'dev' already exists, skipping."
+                exit 0
+              fi
+
+              $KCADM create realms -s realm=dev -s enabled=true
+
+              $KCADM create clients -r dev \
+                -s clientId=dev-client -s publicClient=true -s enabled=true \
+                -s 'redirectUris=["http://localhost:3000/*","https://id.localhost/*"]' \
+                -s 'webOrigins=["*"]' -s directAccessGrantsEnabled=true
+
+              $KCADM create roles -r dev -s name=dev-user
+
+              $KCADM create users -r dev -s username=devuser -s enabled=true \
+                -s email=devuser@example.com -s emailVerified=true \
+                -s firstName=Dev -s lastName=User
+
+              $KCADM set-password -r dev --username devuser --new-password devpassword --temporary=false
+              $KCADM add-roles -r dev --uusername devuser --rolename dev-user
+
+              echo "Realm 'dev' bootstrapped."
+---

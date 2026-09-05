@@ -33,7 +33,7 @@ reset_mounts() {
 export KUBECONFIG="$HOME/.kube/config_kind"
 
 # Persistent data lives inside the repo at devenv/local_mount (2 dirs up from
-# scripts/kind), bind-mounted into the worker node.
+# kind/scripts), bind-mounted into the worker node.
 LOCAL_MOUNT="$(cd "$SCRIPT_DIR/../../local_mount" && pwd)"
 mkdir -p "$LOCAL_MOUNT"
 # Persistent host dirs bind-mounted into the worker node (see kind-config.yaml
@@ -144,25 +144,6 @@ reset_mounts
 # ./deploy-nginx.sh
 "$SCRIPT_DIR/deploy-kgateway.sh"
 
-# --- GitOps prerequisites + Argo CD -----------------------------------------
-# namespaces + Argo CD controller RBAC are GitOps sync-wave "-2" prerequisites
-# (environments/kind/<product>/manifests/prereq + the broadened cluster
-# ClusterRole in infrastructure/bootstrap/templates/cluster-rbac.yaml).
-#
-# Image pull auth is NODE-LEVEL now (kubelet config.json injected above), so
-# there are NO per-namespace pull secrets to seed here. The remaining
-# out-of-band items are TRUE secrets / host config, and deploy-argo-cd.sh
-# auto-seeds them from your LOCAL env for whichever products have an
-# ApplicationSet in environments/kind/applicationsets/ (no manual step):
-#   * OPENAI_API_KEY vault (kagent)  -> from $OPENAI_API_KEY
-#   * /etc/hosts broker entries (kafka)
-# Only the postgres vault secret must be filled by hand / a real vault.
-BOOTSTRAP_DIR="$SCRIPT_DIR/../bootstrap"
-
-# Stand up Argo CD + the ApplicationSets (installs the bootstrap Helm chart,
-# which hands the environment over to GitOps).
-"$BOOTSTRAP_DIR/deploy-argo-cd.sh" kind
-
 echo ""
-echo "kind cluster + kgateway + Argo CD ready."
+echo "kind cluster + kgateway ready."
 echo "Watch:  KUBECONFIG=~/.kube/config_kind kubectl -n argocd get applicationsets,applications"

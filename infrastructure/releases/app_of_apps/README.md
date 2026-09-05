@@ -111,7 +111,7 @@ Argo CD cannot do them:
   creates the `postgres` + `cnpg-system` namespaces and the Argo CD controller
   RBAC (a namespace-scoped Argo CD can't grant itself access to a namespace
   before it exists), and the PV host dirs are bind-mounted into the kind worker
-  by `kind/kind-config.yaml` (via `scripts/kind/deploy-kind.sh`).
+  by `kind/kind-config.yaml` (via `kind/scripts/deploy-kind.sh`).
 - The **vault backing Secret** (`postgres-local-vault`) that the ExternalSecrets
   read is filled by hand (or by a real vault).
 

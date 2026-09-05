@@ -87,8 +87,8 @@ infrastructure/
     └── kind-argo-workflows.yaml                      # the static ApplicationSet (all components)
 
 kind/kind-config.yaml                                 # JetStream local-PV extraMounts (worker)
-scripts/kind/deploy-kind.sh                           # creates/wipes JetStream data dirs + fills mounts
-scripts/kind/deploy-kgateway.sh                       # gateway cert SANs incl. *.argo.local
+kind/scripts/deploy-kind.sh                           # creates/wipes JetStream data dirs + fills mounts
+kind/scripts/deploy-kgateway.sh                       # gateway cert SANs incl. *.argo.local
 infrastructure/bootstrap/values.yaml                  # argo-workflows-system in destinationNamespaces; Argo CD domain cd.argo.local
 scripts/staging/validate-helm.sh                      # argo-workflows + argo-events in CHART_VALUES
 platforms/argo-workflows/README.md                    # this doc
@@ -203,7 +203,7 @@ cloud SSD class (dynamic provisioning).
 
 All routes attach to the shared `distributed-gateway` (kgateway-system) on
 `*.argo.local` subdomains (added to the gateway cert SANs in
-[`deploy-kgateway.sh`](../../scripts/kind/deploy-kgateway.sh); `/etc/hosts`
+[`deploy-kgateway.sh`](../../kind/scripts/deploy-kgateway.sh); `/etc/hosts`
 entries seeded by `deploy-argo-cd.sh`). See
 [`manifests/networking.yaml`](../../infrastructure/environments/kind/argo-workflows/manifests/networking.yaml):
 

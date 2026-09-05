@@ -23,7 +23,7 @@ KGATEWAY_NAMESPACE="kgateway-system"
 GATEWAY_API_VERSION="${GATEWAY_API_VERSION:-v1.4.1}"
 
 # --- TLS Certificate ---
-# Store cert/key at the devenv repo root (2 levels up from scripts/kind/)
+# Store cert/key at the devenv repo root (2 levels up from kind/scripts/)
 DEVENV_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 TLS_KEY="$DEVENV_DIR/tls.key"
 TLS_CERT="$DEVENV_DIR/tls.crt"
@@ -37,8 +37,7 @@ if [[ ! -f "$TLS_KEY" ]] || [[ ! -f "$TLS_CERT" ]]; then
         -nodes \
         -sha256 \
         -subj "/CN=distributed.local" \
-        -addext "subjectAltName=DNS:distributed.local,DNS:kagent.local,DNS:*.argo.local,DNS:cd.argo.local,DNS:workflows.argo.local,DNS:events.argo.local"
-    echo "TLS cert: $TLS_CERT"
+        -addext "subjectAltName=DNS:distributed.local,DNS:kagent.local,DNS:id.localhost,DNS:*.argo.local,DNS:cd.argo.local,DNS:workflows.argo.local,DNS:events.argo.local"    echo "TLS cert: $TLS_CERT"
     echo "TLS key:  $TLS_KEY"
 else
     echo "TLS certificate already exists at $TLS_CERT"

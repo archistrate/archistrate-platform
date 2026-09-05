@@ -8,7 +8,7 @@
 # kind worker node.
 #
 # KIND note: the PV paths (/opt/argo-events-jetstream-data/node-*) are bind-
-# mounted into the worker by scripts/kind/deploy-kind.sh (see kind-config.yaml
+# mounted into the worker by kind/scripts/deploy-kind.sh (see kind-config.yaml
 # extraMounts). In production, delete this file and set the EventBus
 # persistence.storageClassName to your cloud SSD StorageClass (dynamic
 # provisioning), so no static PVs are needed.

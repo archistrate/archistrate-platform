@@ -1,6 +1,6 @@
 # Shared mock OAuth (kind, local testing only).
 #
-# Applied at bootstrap by scripts/kind/deploy-kgateway.sh right after the
+# Applied at bootstrap by kind/scripts/deploy-kgateway.sh right after the
 # Gateway is created, so the JWKS endpoint is live BEFORE any product (Kafka,
 # apps, ...) starts and tries to fetch it. It is gateway routing config (a
 # DirectResponse + HTTPRoute, no pods), so it belongs with the gateway.

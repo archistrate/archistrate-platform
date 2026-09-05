@@ -2,7 +2,7 @@
 
 ## The two delivery paths
 
-**Imperative scripts (`scripts/manual/*.sh`, `scripts/kind/*.sh`, `scripts/argocd/*.sh`)** — best for kind/local:
+**Imperative scripts (`scripts/manual/*.sh`, `kind/scripts/*.sh`, `scripts/argocd/*.sh`)** — best for kind/local:
 - Direct `helm upgrade --install` + `kubectl apply`. Fast, no ArgoCD needed.
 - Great for iterating locally and for the **one-time bootstrap** of things ArgoCD can't do for itself.
 - Stateless: they don't watch anything. You re-run them to push a change.

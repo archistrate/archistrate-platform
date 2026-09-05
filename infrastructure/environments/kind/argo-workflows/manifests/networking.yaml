@@ -2,7 +2,7 @@
 # Argo Workflows + Argo Events — kgateway exposure (raw manifests).
 #
 # All routes attach to the shared gateway (distributed-gateway in
-# kgateway-system, created by scripts/kind/deploy-kgateway.sh). Backends are
+# kgateway-system, created by kind/scripts/deploy-kgateway.sh). Backends are
 # same-namespace (argo-workflows-system) so no ReferenceGrant is needed; the
 # cross-namespace parentRef is allowed because the gateway listeners accept
 # routes from all namespaces. Hostnames are covered by the gateway cert SANs

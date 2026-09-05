@@ -4,7 +4,7 @@
 # GitOps-managed StorageClass (kagent-local-path) + static local PersistentVolume
 # for the kind bundled PostgreSQL. The PV .local.path host dir is bind-mounted
 # into the kind worker by kind/kind-config.yaml (host dir created by
-# scripts/kind/deploy-kind.sh); this app only creates the K8s StorageClass/PV
+# kind/scripts/deploy-kind.sh); this app only creates the K8s StorageClass/PV
 # objects. Wave 0 so the class + PV exist before the kagent controller (wave 1)
 # binds its PVC.
 #

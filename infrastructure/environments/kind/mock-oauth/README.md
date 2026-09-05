@@ -84,7 +84,7 @@ Re-apply `manifests/` and restart consumers to pick up the new key.
 ## Deployment
 
 Bootstrapped with the gateway in
-[scripts/kind/deploy-kgateway.sh](../../../../../scripts/kind/deploy-kgateway.sh)
+[kind/scripts/deploy-kgateway.sh](../../../../../kind/scripts/deploy-kgateway.sh)
 (`kubectl apply -k manifests/`), so the JWKS is live before any product starts —
 Strimzi fails fast if `jwksEndpointUri` is unreachable at broker boot.
 

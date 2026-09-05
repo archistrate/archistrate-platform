@@ -11,7 +11,7 @@
 # even if the PVC is deleted.
 #
 # KIND note: the /opt/kagent-data path must exist inside the worker node. The
-# host dir is created by scripts/kind/deploy-kind.sh and mounted in.
+# host dir is created by kind/scripts/deploy-kind.sh and mounted in.
 # In production, replace with your cloud StorageClass and remove this file.
 # ---------------------------------------------------------------------------
 ---
