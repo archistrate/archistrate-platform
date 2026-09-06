@@ -4,11 +4,14 @@
 #
 # An ApplicationSet is a GENERATOR that lives on the cluster and renders the
 # per-component Argo CD Applications. The generators are plain, reviewable YAML
-# under infrastructure/environments/<env>/applicationsets/ and are applied
-# IMPERATIVELY — they are NOT themselves reconciled from git. So after editing a
-# generator (e.g. adding a list element, toggling a product) you must re-apply it
-# here for Argo CD to pick up the change. `argocd-sync.sh` only syncs the child
-# Applications; it never re-applies the ApplicationSet resources.
+# under infrastructure/environments/<env>/applicationsets/. There are two modes:
+#   * self-managed (DEFAULT, bootstrap applicationSets.selfManaged=true): the
+#     `<env>-applicationsets` app-of-applicationsets reconciles them from git, so
+#     edits flow via git push + sync — this script runs SEED_ONLY (secrets only).
+#   * imperative (applicationSets.selfManaged=false): this script applies the
+#     generators with kubectl, so after editing one you re-run it here.
+# `argocd-sync.sh` only syncs the child Applications; it never re-applies the
+# ApplicationSet resources.
 #
 # scripts/bootstrap/deploy-argo-cd.sh calls this as its final handover step. Run
 # it standalone whenever you add/remove a product or refresh a generator, WITHOUT
@@ -58,6 +61,40 @@ kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBE
 echo "Environment : $ENVIRONMENT"
 [[ -n "$TARGET_REVISION" ]] && echo "Branch      : $TARGET_REVISION (ARGOCD_TARGET_REVISION override)"
 
+# --- Subset filter (applicationSets.include/exclude from the bootstrap overlay) -
+# Mirror the app-of-applicationsets' directory.include/exclude here so imperative
+# apply AND local secret seeding act on the SAME set of products. Without this,
+# the seeders key off file presence and would seed products the subset excludes.
+BOOTSTRAP_VALUES="$REPO_ROOT/infrastructure/environments/$ENVIRONMENT/bootstrap/values.yaml"
+INCLUDE_GLOB="$(yq -r '.applicationSets.include // ""' "$BOOTSTRAP_VALUES" 2>/dev/null)"
+EXCLUDE_GLOB="$(yq -r '.applicationSets.exclude // ""' "$BOOTSTRAP_VALUES" 2>/dev/null)"
+[[ "$INCLUDE_GLOB" == "null" ]] && INCLUDE_GLOB=""
+[[ "$EXCLUDE_GLOB" == "null" ]] && EXCLUDE_GLOB=""
+
+# Match a filename against a glob spec that may be one pattern or a brace list
+# "{a.yaml,b.yaml}" (the shape Argo CD's directory.include accepts).
+_matches_glob() {
+  local name="$1" spec="$2" inner pat
+  [[ -z "$spec" ]] && return 1
+  inner="$spec"
+  [[ "$spec" == \{*\} ]] && { inner="${spec#\{}"; inner="${inner%\}}"; }
+  local IFS=,
+  for pat in $inner; do
+    pat="${pat//[[:space:]]/}"
+    [[ -n "$pat" && "$name" == $pat ]] && return 0
+  done
+  return 1
+}
+
+# True if an ApplicationSet file is in the active subset (empty include = all;
+# exclude wins), mirroring the bootstrap's directory.include/exclude.
+is_active() {
+  local name="$1"
+  [[ -n "$EXCLUDE_GLOB" ]] && _matches_glob "$name" "$EXCLUDE_GLOB" && return 1
+  [[ -z "$INCLUDE_GLOB" ]] && return 0
+  _matches_glob "$name" "$INCLUDE_GLOB"
+}
+
 # --- Apply the explicit static ApplicationSets ------------------------------
 # Product definitions are plain YAML under environments/<env>/applicationsets/
 # (NOT Helm-generated). Toggle a product by adding/removing its file.
@@ -69,6 +106,10 @@ elif [[ -d "$APPLICATIONSETS_DIR" ]]; then
   found=""
   for f in "$APPLICATIONSETS_DIR"/*.yaml; do
     found=1
+    if ! is_active "$(basename "$f")"; then
+      echo "==> Skipping $(basename "$f") (excluded by applicationSets.include/exclude)."
+      continue
+    fi
     echo "==> Applying ApplicationSet $(basename "$f")${TARGET_REVISION:+ (branch $TARGET_REVISION)}..."
     if [[ -n "$TARGET_REVISION" ]]; then
       TR="$TARGET_REVISION" yq '(.spec.generators[].list.elements[].targetRevision) = strenv(TR)' "$f" | kubectl apply -f -
@@ -83,9 +124,10 @@ fi
 
 # --- Auto-seed per-product "true secrets" from your LOCAL env ----------------
 # ESO reads these (emulating a cloud vault) and materialises the workload Secret.
-# Seeded for products whose ApplicationSet is present, so there is NO manual step.
-# Values come from local env vars — never committed.
-if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kagent.yaml" ]]; then
+# Seeded for products whose ApplicationSet is present AND in the active subset
+# (applicationSets.include/exclude), so there is NO manual step and excluded
+# products are not seeded. Values come from local env vars — never committed.
+if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kagent.yaml" ]] && is_active "${ENVIRONMENT}-kagent.yaml"; then
   if [[ -n "${OPENAI_API_KEY:-}" ]]; then
     echo "==> Seeding kagent-local-vault (OPENAI_API_KEY) for ESO..."
     kubectl create namespace kagent --dry-run=client -o yaml | kubectl apply -f - >/dev/null
@@ -99,8 +141,8 @@ if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kagent.yaml" ]]; then
 fi
 
 # kafka: broker /etc/hosts entries for host->broker connectivity (host config,
-# not a cluster object). Added automatically when the kafka ApplicationSet is present.
-if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kafka.yaml" ]]; then
+# not a cluster object). Added when the kafka ApplicationSet is present AND active.
+if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kafka.yaml" ]] && is_active "${ENVIRONMENT}-kafka.yaml"; then
   for host in kafka.local kafka-broker-0.local kafka-broker-1.local kafka-broker-2.local \
               kafka-oauth.local kafka-oauth-broker-0.local kafka-oauth-broker-1.local kafka-oauth-broker-2.local; do
     if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then

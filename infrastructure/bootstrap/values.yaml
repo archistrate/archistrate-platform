@@ -9,40 +9,31 @@
 # ===========================================================================
 
 global:
-  # --- shared with the argo-cd subchart (Helm propagates global.* to subcharts) ---
-  # UI hostname / generated links; also used by the kgateway HTTPRoute below.
-  domain: cd.argo.local
-  # Mirrored Argo CD image (infrastructure/images/argo-cd/images.yaml).
-  image:
-    repository: "ghcr.io/senglehardt/images/argo-cd"
-    tag: "v3.5.1"
-  # No imagePullSecrets: image pull auth is node-level (kubelet config.json set
-  # by deploy-kind.sh; on AKS/EKS the node identity via attach-ACR / ECR).
-
-  # --- used by the AppProject + repo credential ---
+  # --- shared across ALL environments (generic defaults) ---
   repoURL: "https://github.com/senglehardt/devenv.git"
-  environment: "kind"
-  project: "kind"
   destinationServer: "https://kubernetes.default.svc"
   # Git revision the self-managed app-of-applicationsets tracks (below).
   # deploy-argo-cd.sh overrides via --set global.targetRevision=<branch>.
   targetRevision: "main"
 
+  # --- REQUIRED per-env overrides (set in environments/<env>/bootstrap/values.yaml) ---
+  # environment/project : env name + AppProject name (kind/dev/prod).
+  # domain              : Argo CD UI hostname (also used by the kgateway HTTPRoute).
+  # image               : mirrored Argo CD image; repo differs by registry
+  #                       (GHCR on kind, ACR/ECR on AKS/EKS), tag by release.
+  # No imagePullSecrets: pull auth is node-level (kind kubelet config.json;
+  # AKS/EKS node identity via attach-ACR / ECR).
+  environment: ""
+  project: ""
+  domain: ""
+  image: {}
+
 # --- AppProject rendered by this chart (templates/appproject.yaml) -----------
 project:
   enabled: true
-  # Namespaces the ApplicationSets deploy into (explicit — the ApplicationSets
-  # are static, so there's no tier map to derive them from).
-  destinationNamespaces:
-    - argocd
-    - external-secrets
-    - cnpg-system
-    - postgres
-    - kafka
-    - strimzi-system
-    - kagent
-    - kagent-system
-    - argo-workflows-system
+  # Destination namespaces are env-specific — set the list in
+  # environments/<env>/bootstrap/values.yaml (must include at least `argocd`).
+  destinationNamespaces: []
   extraDestinationNamespaces: []
 
 # --- Argo CD controller cluster RBAC (templates/cluster-rbac.yaml) -----------
@@ -69,6 +60,11 @@ httproute:
 # (scripts/argocd/deploy-applicationsets.sh).
 applicationSets:
   selfManaged: true
+  # Subset bootstrap: glob / brace-list of ApplicationSet files the
+  # app-of-applicationsets reconciles. Empty include = ALL. Set the real value
+  # in the per-env overlay (environments/<env>/bootstrap/values.yaml).
+  include: ""
+  exclude: ""
 
 # ===========================================================================
 # Argo CD subchart (../charts/argo-cd). Only OVERRIDES; chart defaults ship
@@ -126,24 +122,11 @@ argo-cd:
   dex:
     enabled: false
 
-  # High Availability: redis-ha replaces single redis. On single-node kind relax
-  # the subchart's hard pod anti-affinity so its pods can co-schedule.
-  redis-ha:
-    enabled: true
-    hardAntiAffinity: false
-    haproxy:
-      enabled: true
-      hardAntiAffinity: false
-
-  controller:
-    replicas: 1
-    resources: {}
-
+  # argocd-server is always fronted by kgateway (TLS terminated there) → ClusterIP.
   server:
-    replicas: 2
     service:
       type: ClusterIP
-  repoServer:
-    replicas: 2
-  applicationSet:
-    replicas: 2
+
+  # HA sizing (redis-ha, replica counts, pod anti-affinity) is env-specific — set
+  # it per env in environments/<env>/bootstrap/values.yaml. Single-node kind
+  # relaxes hard anti-affinity; multi-node dev/prod should keep it on.

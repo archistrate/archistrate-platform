@@ -63,8 +63,10 @@ alternative.
    (uncomment to deploy them), like `kind-postgres.yaml`.
 
 3. **AppProject** — add the product's namespace(s) to
-   `project.destinationNamespaces` in [`bootstrap/values.yaml`](bootstrap/values.yaml)
-   (explicit list — the ApplicationSets are static, so it's no longer auto-derived).
+   `project.destinationNamespaces` in the per-env overlay
+   [`environments/<env>/bootstrap/values.yaml`](environments/kind/bootstrap/values.yaml)
+   (explicit list — the ApplicationSets are static, so it's no longer
+   auto-derived; the base `bootstrap/values.yaml` keeps this empty).
 
 4. **RBAC** — the controller cluster grant
    ([`bootstrap/templates/cluster-rbac.yaml`](bootstrap/templates/cluster-rbac.yaml))
@@ -85,25 +87,57 @@ alternative.
    iterating on a branch. Toggle a product by adding/removing its file (or
    commenting elements).
 
+> **Subset bootstrap (deploy only some products).** You don't have to delete
+> files. The app-of-applicationsets root honours `applicationSets.include` /
+> `applicationSets.exclude` (glob or brace-list) from the bootstrap values —
+> only the matched ApplicationSet files are reconciled. Example (ESO + postgres
+> + kagent, nothing else) in `environments/<env>/bootstrap/values.yaml`:
+>
+> ```yaml
+> applicationSets:
+>   include: "{kind-shared-infra.yaml,kind-postgres.yaml,kind-kagent.yaml}"
+> ```
+>
+> Argo CD itself always comes from the bootstrap chart; `include` only scopes the
+> product tiers. Empty/absent `include` = every file under `applicationsets/`.
+
 ---
 
 ## Mental model (the pipeline)
+
+The **primary** path is the app-of-applicationsets. One self-managed root
+Application (`<env>-applicationsets`) reconciles the static ApplicationSet files;
+each ApplicationSet renders that product's component Applications:
 
 ```
 registry.yaml (chart pin)  ──mirror-charts.sh──▶  infrastructure/charts/<chart>/   (vendored, in git)
 images/<comp>/images.yaml  ──mirror-images.sh──▶  GHCR mirror + recorded digest
 environments/<env>/<product>/<component>-values.yaml   (per-env chart overrides, references the mirrored image)
-environments/<env>/<product>/manifests/*.yaml          (raw manifests the chart can't express)
-releases/<env>-<product>-<component>.yaml  (Argo CD Application: chart + values)
-releases/<env>-<product>.yaml              (app-of-apps parent; renders the components)
-releases/<env>.yaml                        (ROOT app-of-apps; include list of product parents)
-projects/<env>.yaml                        (AppProject: allowed destination namespaces)
+environments/<env>/<product>/manifests/prereq/*.yaml   (namespaces wave -3 + argocd-rbac wave -2)
+environments/<env>/<product>/manifests/*.yaml          (raw manifests / CRs the chart can't express)
+environments/<env>/applicationsets/<env>-<product>.yaml (ApplicationSet: list of components → renders the Applications)
+environments/<env>/bootstrap/values.yaml  project.destinationNamespaces  (AppProject: allowed destination namespaces, per env)
+bootstrap/templates/applicationsets-app.yaml           (the app-of-applicationsets root; recurses applicationsets/)
 ```
 
 - **Charts are vendored** into git (not pulled at sync). **Images are mirrored** to
   GHCR and referenced by the values file.
-- Argo CD reconciles the vendored chart + values from `main` (per-env root →
-  product parent → component apps).
+- The `<env>-applicationsets` root (rendered by the bootstrap chart when
+  `applicationSets.selfManaged: true`) reconciles every file under
+  `environments/<env>/applicationsets/` — one file per product/tier. Each
+  ApplicationSet's `list` generator + `templatePatch` render the component
+  Applications, which sync the vendored chart + values from the tracked branch.
+- **There is exactly one app-of-applicationsets per environment** (`kind-applicationsets`).
+  Its `directory.include`/`exclude` (`applicationSets.include`/`exclude`, set in
+  the per-env overlay `environments/<env>/bootstrap/values.yaml`) selects WHICH
+  product files it reconciles — the subset switch.
+
+> **Legacy app-of-apps pipeline** (preserved under `releases/app_of_apps/`):
+> `releases/<env>-<product>-<component>.yaml` (component Application) →
+> `releases/<env>-<product>.yaml` (product parent) → grouped roots
+> `kind-platform/data/agents.yaml`. AppProject was `projects/<env>.yaml`. Not
+> applied by `deploy-argo-cd.sh`; see the LEGACY step 7 below.
+
 
 ---
 
@@ -491,7 +525,7 @@ Script folders (by purpose):
   `argocd-sync.sh` is the legacy app-of-apps launcher.
 - `scripts/manual/` — **imperative, Argo CD-independent installers** (`helm
   install` the whole product) — the local alternative to GitOps.
-- `scripts/kind/` — kind cluster lifecycle (`deploy-kind.sh`, `deploy-kgateway.sh`);
+- `kind/scripts/` — kind cluster lifecycle (`deploy-kind.sh`, `deploy-kgateway.sh`);
   `deploy-kind.sh` also injects the node-level GHCR kubelet `config.json`.
 
 - **PRIMARY (ApplicationSets, self-managed):** add/uncomment the product in
@@ -528,7 +562,7 @@ ApplicationSet path (primary):
       created (list elements + RollingSync steps; workload wave `1` behind its
       ExternalSecret wave `0`; operator active, cluster stack commented)
 - [ ] `<system-namespace>` and `<workload-namespace>` added to
-  `project.destinationNamespaces` in `bootstrap/values.yaml`
+  `project.destinationNamespaces` in `environments/<env>/bootstrap/values.yaml`
 - [ ] novel cluster-scoped kind (if any) added to `bootstrap/templates/cluster-rbac.yaml`
 - [ ] `yq -e .` the ApplicationSet file; `helm lint`/`helm template` the bootstrap chart clean
 - [ ] true secrets seeder added if needed (`scripts/bootstrap/deploy-<product>.sh`)

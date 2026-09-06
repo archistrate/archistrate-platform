@@ -45,22 +45,53 @@ Scripts live in [`scripts/staging`](../scripts/staging) and
 
 ## E. Point Argo CD at the branch (kind)
 
-The branch each Application tracks is the element's `targetRevision` in its
-static ApplicationSet file under
-[`environments/kind/applicationsets/`](environments/kind/applicationsets)
-(default `main`). The generators are **self-managed** by the `kind-applicationsets`
-app-of-applicationsets (bootstrap `applicationSets.selfManaged: true`): for a
-clean bump, edit the element `targetRevision`(s), **push**, and sync that
-Application. For a quick local override use the imperative script below — but its
-element-revision rewrite fights the self-managed app's `selfHeal`, so pause it
-first (`kubectl -n argocd patch app kind-applicationsets --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'`)
-or set `applicationSets.selfManaged: false`.
+**There are two levels of branch tracking — know which one you're changing:**
+
+1. The **app-of-applicationsets** root (`kind-applicationsets`, rendered by the
+   bootstrap chart) tracks `global.targetRevision`. Pointing it at a branch only
+   changes which branch the **generator files** (ApplicationSet YAML) are read
+   from — the *structure* of the tree.
+2. Each **generated child Application** tracks the **element's `targetRevision`**
+   in its static ApplicationSet file under
+   [`environments/kind/applicationsets/`](environments/kind/applicationsets)
+   (default `main`). This is what decides which branch the **chart + values +
+   manifests** (i.e. the actual workload) sync from.
+
+So to make your local kind actually deploy a pushed branch's charts/images you
+must move level 2 (the element revisions), not just level 1.
+
+The generators are **self-managed** by `kind-applicationsets` (bootstrap
+`applicationSets.selfManaged: true`). Two ways to move the child apps to a branch:
+
+- **Clean / durable (recommended):** edit the element `targetRevision`(s) in
+  `kind-<product>.yaml`, **push**, then sync `kind-applicationsets` (or wait for
+  auto-sync). Because it's committed, self-heal keeps it — no conflict.
+- **Quick local override:** run the imperative script with
+  `ARGOCD_TARGET_REVISION=<branch>` (below). It rewrites every element's
+  `targetRevision` at apply time, but that fights the self-managed root's
+  `selfHeal`, so **pause the root first**:
+  `kubectl -n argocd patch app kind-applicationsets --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'`
+  (or set `applicationSets.selfManaged: false`).
 
 | Scope | Where |
 | --- | --- |
 | **One app** | that element's `targetRevision` in `kind-<product>.yaml` |
 | **Whole product** | every element in `kind-<product>.yaml` |
 | **All products** | `ARGOCD_TARGET_REVISION=<branch>` (rewrites every element at apply) |
+
+### Local branch-test loop (push → GHCR → local kind syncs the branch)
+
+```bash
+# 1. commit + push your branch (charts/values/images/manifests)
+git push origin <branch>
+# 2. wait for mirror-images.yml (CI) to push the new image tags to GHCR
+#    (or pre-seed locally: scripts/staging/mirror-images.sh <component>)
+# 3. pause the self-managed root so the override sticks
+kubectl -n argocd patch app kind-applicationsets --type merge \
+  -p '{"spec":{"syncPolicy":{"automated":null}}}'
+# 4. repoint every generated Application at the branch and apply
+ARGOCD_TARGET_REVISION=<branch> scripts/argocd/deploy-applicationsets.sh kind
+```
 
 8. **All products (imperative override):**
    `ARGOCD_TARGET_REVISION=<branch> scripts/argocd/deploy-applicationsets.sh kind`
@@ -87,9 +118,11 @@ or set `applicationSets.selfManaged: false`.
 
 10. Verify on kind: `kubectl -n argocd get applications` (Synced / Healthy).
 11. **Reset kind to main:** if you used the global env var, just re-run
-    `scripts/argocd/deploy-applicationsets.sh kind` (no env var). If you set a
-    per-product/component `targetRevision:` in the values file, **remove that
-    line** and re-run. (Re-enable the self-managed app if you paused it.)
+    `scripts/argocd/deploy-applicationsets.sh kind` (no env var). If you edited a
+    per-product/component element `targetRevision:` in the ApplicationSet file,
+    **restore it to `main`**, push, and re-sync. (Re-enable the self-managed
+    `kind-applicationsets` app if you paused it:
+    `kubectl -n argocd patch app kind-applicationsets --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'`.)
 12. **Open a PR → merge to `main`** → dev/prod reconcile from `main`.
 
 ## Gotchas

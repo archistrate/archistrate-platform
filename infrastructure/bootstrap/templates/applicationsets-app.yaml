@@ -32,6 +32,15 @@ spec:
     path: {{ printf "infrastructure/environments/%s/applicationsets" .Values.global.environment | quote }}
     directory:
       recurse: false
+      {{- with .Values.applicationSets.include }}
+      # Bootstrap only a SUBSET of the product ApplicationSets (glob or brace
+      # list, e.g. "{kind-shared-infra.yaml,kind-postgres.yaml,kind-kagent.yaml}").
+      # Empty = every file in the applicationsets/ dir is reconciled.
+      include: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.applicationSets.exclude }}
+      exclude: {{ . | quote }}
+      {{- end }}
   destination:
     server: {{ .Values.global.destinationServer | quote }}
     namespace: argocd

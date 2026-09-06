@@ -5,12 +5,62 @@
 # It does NOT define products — those are explicit static ApplicationSets under
 # environments/kind/applicationsets/ (applied by deploy-argo-cd.sh).
 #
-# Put per-env Argo CD overrides here (HA sizing, image tag, domain). The branch
-# and which products deploy are controlled in the ApplicationSet files, not here:
-#   * branch  -> each element's `targetRevision` (or ARGOCD_TARGET_REVISION=<branch>)
-#   * toggle  -> add/remove the tier's file in environments/kind/applicationsets/
+# Put per-env Argo CD overrides here (HA sizing, image tag, domain), plus which
+# subset of products to bootstrap (applicationSets.include below). Branch is per
+# element `targetRevision` (or ARGOCD_TARGET_REVISION=<branch>); a single product
+# is also toggled by adding/removing its file in environments/kind/applicationsets/.
 # ===========================================================================
 
 global:
+  targetRevision: "se3/feat_devops_process_update"
   environment: kind
   project: kind
+  # Argo CD UI hostname (kgateway HTTPRoute + generated links).
+  domain: cd.argo.local
+  # Mirrored Argo CD image (infrastructure/images/argo-cd/images.yaml).
+  image:
+    repository: "ghcr.io/senglehardt/images/argo-cd"
+    tag: "v3.5.1"
+
+# AppProject destination namespaces for kind (must include argocd).
+project:
+  destinationNamespaces:
+    - argocd
+    - external-secrets
+    - cnpg-system
+    - postgres
+    - kafka
+    - strimzi-system
+    - kagent
+    - kagent-system
+    - argo-workflows-system
+    #- keycloak-system
+
+# Subset bootstrap — deploy only SOME products without deleting files. Uncomment
+# `include` to have the self-managed kind-applicationsets root reconcile just
+# these tiers. Empty/absent = all files under applicationsets/ are deployed.
+# The example below brings up Argo CD (always) + external-secrets (shared-infra)
+# + postgres + kagent, and leaves out kafka and argo-workflows.
+# applicationSets:
+#   include: "{kind-shared-infra.yaml,kind-postgres.yaml,kind-kagent.yaml}"
+applicationSets:
+  include: "main" #"{kind-shared-infra.yaml}"
+  exclude: ""
+
+# --- Argo CD HA sizing for kind (single-node: relax hard pod anti-affinity) ---
+argo-cd:
+  redis-ha:
+    enabled: true
+    hardAntiAffinity: false
+    haproxy:
+      enabled: true
+      hardAntiAffinity: false
+  controller:
+    replicas: 1
+    resources: {}
+  server:
+    replicas: 2
+  repoServer:
+    replicas: 2
+  applicationSet:
+    replicas: 2

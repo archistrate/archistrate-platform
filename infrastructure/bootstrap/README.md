@@ -45,6 +45,20 @@ each Application's **sources** — `helm` (chart + `$values`) or `path`
 
 - **Toggle a product:** add/remove/edit its file (or comment elements, like the
   postgres cluster stack). The diff shows the exact operational change.
+- **Bootstrap a subset (deploy only some products):** set
+  `applicationSets.include` (glob / brace-list) in
+  `environments/<env>/bootstrap/values.yaml` — the self-managed
+  `<env>-applicationsets` root then reconciles only the matched files. Argo CD
+  itself always installs from this chart. Example (ESO + postgres + kagent,
+  nothing else):
+
+  ```yaml
+  applicationSets:
+    include: "{kind-shared-infra.yaml,kind-postgres.yaml,kind-kagent.yaml}"
+  ```
+
+  Empty/absent `include` = every file under `applicationsets/`. Use
+  `applicationSets.exclude` for the inverse.
 - **Pick a branch:** each element's `targetRevision` (default `main`), or
   `ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh kind`
   rewrites them at apply time.
@@ -90,13 +104,19 @@ Secrets Manager via ESO using **Workload Identity** — Argo CD manages the
 - **Argo CD self-management** is not wired up by default; add a static
   ApplicationSet element pointing at the vendored argo-cd chart (and commit
   `bootstrap/charts`) if you want Argo CD to manage itself.
-- **dev/prod:** copy `environments/kind/bootstrap/values.yaml` to
-  `environments/<env>/bootstrap/values.yaml` and adjust image tags, HA
-  sizing, domain, `project.destinationNamespaces`, and (AKS/EKS) storage/gateway
+- **dev/prod:** the chart's own `values.yaml` is **env-agnostic** — every
+  environment-specific value (`global.environment`/`project`/`domain`/`image`,
+  `project.destinationNamespaces`, and the Argo CD HA sizing / replica counts)
+  lives ONLY in the per-env overlay `environments/<env>/bootstrap/values.yaml`.
+  To onboard dev/prod, copy the kind overlay to
+  `environments/<env>/bootstrap/values.yaml` and set those values (image repo
+  differs by registry — GHCR on kind, ACR/ECR on AKS/EKS; keep hard pod
+  anti-affinity ON for multi-node clusters), plus (AKS/EKS) storage/gateway
   specifics + registry auth (attach-ACR / ECR instead of the kind kubelet
   `config.json`). Mirror the static ApplicationSets under
   `environments/<env>/applicationsets/`, repointing the `environments/kind/...`
-  value/manifest paths in each element.
+  value/manifest paths in each element. The base chart is reused as-is — no
+  chart edits per env.
 
 ## Legacy path
 

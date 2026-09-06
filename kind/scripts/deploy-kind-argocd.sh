@@ -157,8 +157,7 @@ reset_mounts
 #   * OPENAI_API_KEY vault (kagent)  -> from $OPENAI_API_KEY
 #   * /etc/hosts broker entries (kafka)
 # Only the postgres vault secret must be filled by hand / a real vault.
-BOOTSTRAP_DIR="$SCRIPT_DIR/../bootstrap"
-
+BOOTSTRAP_DIR="$SCRIPT_DIR/../../scripts/bootstrap"
 # Stand up Argo CD + the ApplicationSets (installs the bootstrap Helm chart,
 # which hands the environment over to GitOps).
 "$BOOTSTRAP_DIR/deploy-argo-cd.sh" kind
