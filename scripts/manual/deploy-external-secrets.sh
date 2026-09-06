@@ -95,4 +95,4 @@ kubectl -n external-secrets wait --for=condition=available --timeout=300s \
 
 echo "Done. External Secrets Operator is installed."
 echo "Consumers can now create SecretStore/ExternalSecret resources in their own"
-echo "namespaces (e.g. infrastructure/environments/kind/postgres/manifests/external-secrets.yaml)."
+echo "namespaces (e.g. infrastructure/environments/kind/keycloak/manifests/db-secrets.yaml)."

@@ -3,10 +3,16 @@
 Operational procedures for mirroring, validating, deploying, rolling back, and
 promoting the PostgreSQL platform across environments (`kind` → `dev` → `prod`).
 
-The platform is delivered as **two Helm charts** plus raw manifests:
-- the **operator** chart — [`infrastructure/charts/cloudnative-pg-operator`](../../../infrastructure/charts/cloudnative-pg-operator)
-- the **cluster** chart — [`infrastructure/charts/cloudnative-pg-cluster`](../../../infrastructure/charts/cloudnative-pg-cluster)
-- surrounding wiring — [`infrastructure/environments/<env>/postgres/manifests`](../../../infrastructure/environments/kind/postgres/manifests)
+> **Model.** The shared `postgres` product ships the **operator only**
+> (cluster-wide, in `cnpg-system`). Databases are owned by the application that
+> needs them: each app deploys its own `Cluster` into its own namespace, reusing
+> the cluster chart. Cluster-scoped procedures below apply to those app-owned
+> clusters (substitute the app's namespace/release for the examples).
+
+The platform is delivered as **two vendored Helm charts**:
+- the **operator** chart — [`infrastructure/charts/cloudnative-pg-operator`](../../../infrastructure/charts/cloudnative-pg-operator) (shared `postgres` product)
+- the **cluster** chart — [`infrastructure/charts/cloudnative-pg-cluster`](../../../infrastructure/charts/cloudnative-pg-cluster) (reused per app)
+- operator prereq — [`infrastructure/environments/<env>/postgres/manifests/prereq`](../../../infrastructure/environments/kind/postgres/manifests/prereq)
 
 Both charts are **vendored** (unpacked into git). Config differs only by
 environment values under
@@ -61,10 +67,11 @@ scripts/staging/validate-helm.sh kind dev prod
 Runs `helm lint` + `helm template` for **both** charts against every
 environment's values, and checks that all `*-values.yaml` are valid YAML.
 
-Preview the live delta against a running environment:
+Preview the live delta against a running environment (example: keycloak's
+app-owned database, which reuses the cluster chart):
 ```bash
-helm template postgres infrastructure/charts/cloudnative-pg-cluster \
-  -f infrastructure/environments/kind/postgres/cluster-values.yaml \
+helm template keycloak-db infrastructure/charts/cloudnative-pg-cluster \
+  -f infrastructure/environments/kind/keycloak/db-cluster-values.yaml \
   | kubectl diff -f - || true
 ```
 
@@ -162,13 +169,16 @@ the target environment's values/release are applied.
 
 ---
 
-## 6. Add a database or role
+## 6. Add a database or role (app-owned cluster)
+
+Databases live in the namespace of the application that owns them. Using
+keycloak as the worked example:
 
 1. Backing secret + `ExternalSecret` →
-   [`infrastructure/environments/kind/postgres/manifests/external-secrets.yaml`](../../../infrastructure/environments/kind/postgres/manifests/external-secrets.yaml).
-2. `cluster.roles` + `databases:` entry → each
-   `infrastructure/environments/<env>/postgres/cluster-values.yaml`.
-3. Schema/grants → application migrations (see [`MIGRATIONS.md`](../../../infrastructure/products/postgres/migrations/MIGRATIONS.md)).
+   [`infrastructure/environments/kind/keycloak/manifests/db-secrets.yaml`](../../../infrastructure/environments/kind/keycloak/manifests/db-secrets.yaml).
+2. `cluster.roles` + `databases:` entry → the app's
+   `infrastructure/environments/<env>/<app>/db-cluster-values.yaml`.
+3. Schema/grants → application migrations (see [`MIGRATIONS.md`](MIGRATIONS.md)).
 
 ---
 
@@ -177,14 +187,14 @@ the target environment's values/release are applied.
 ```bash
 kubectl -n cnpg-system get pods
 kubectl -n cnpg-system logs deploy/cloudnative-pg            # operator
-kubectl -n postgres get externalsecret,secret,cluster,database
-kubectl -n postgres describe cluster postgres
+kubectl -n <app-namespace> get externalsecret,secret,cluster,database
+kubectl -n <app-namespace> describe cluster <cluster-name>
 ```
 
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
-| `helm template` fails for cluster chart | Bad values overlay | Fix `<env>/postgres/cluster-values.yaml`; re-run `validate-helm.sh` |
+| `helm template` fails for cluster chart | Bad values overlay | Fix the app's `db-cluster-values.yaml`; re-run `validate-helm.sh` |
 | Pods `ImagePullBackOff` | Missing/incorrect pull secret | Set `GHCR_USER`+`GHCR_TOKEN`, redeploy |
-| Cluster stuck not `Ready` | ESO secrets not synced | `kubectl -n postgres get externalsecret,secret` |
+| Cluster stuck not `Ready` | ESO secrets not synced | `kubectl -n <app-namespace> get externalsecret,secret` |
 | ArgoCD app OutOfSync on CRDs | Operator app not healthy yet | Ensure `<env>-postgres-operator` (wave 0) is Synced/Healthy first |
 | `mirror-images.sh` errors | No `crane`/`skopeo` or not logged in to GHCR | Install crane; `crane auth login ghcr.io` |

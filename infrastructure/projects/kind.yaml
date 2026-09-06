@@ -27,9 +27,6 @@ spec:
     # cnpg-system: CloudNativePG operator.
     - server: https://kubernetes.default.svc
       namespace: cnpg-system
-    # postgres: cluster, databases, migrations ConfigMap, ESO wiring.
-    - server: https://kubernetes.default.svc
-      namespace: postgres
     # external-secrets: the External Secrets Operator (shared infra).
     - server: https://kubernetes.default.svc
       namespace: external-secrets

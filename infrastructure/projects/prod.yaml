@@ -19,8 +19,6 @@ spec:
     - server: https://kubernetes.default.svc
       namespace: cnpg-system
     - server: https://kubernetes.default.svc
-      namespace: postgres
-    - server: https://kubernetes.default.svc
       namespace: strimzi-system
     - server: https://kubernetes.default.svc
       namespace: kafka

@@ -8,8 +8,8 @@ platform.
 > **Shared, deploy-once.** ESO is intentionally independent of any single
 > consumer. Deploy it once per cluster; consumers then declare
 > `SecretStore`/`ExternalSecret` resources in their own namespaces (e.g. the
-> postgres ESO wiring in
-> [`infrastructure/environments/kind/postgres/manifests/external-secrets.yaml`](../../infrastructure/environments/kind/postgres/manifests/external-secrets.yaml)).
+> keycloak DB ESO wiring in
+> [`infrastructure/environments/kind/keycloak/manifests/db-secrets.yaml`](../../infrastructure/environments/kind/keycloak/manifests/db-secrets.yaml)).
 
 ## Repository layout (kind)
 

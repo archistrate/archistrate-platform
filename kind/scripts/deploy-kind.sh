@@ -37,12 +37,9 @@ export KUBECONFIG="$HOME/.kube/config_kind"
 LOCAL_MOUNT="$(cd "$SCRIPT_DIR/../../local_mount" && pwd)"
 mkdir -p "$LOCAL_MOUNT"
 # Persistent host dirs bind-mounted into the worker node (see kind-config.yaml
-# extraMounts). These survive `kind delete` + recreate, so Postgres and kagent
-# data persist across local cluster restarts.
+# extraMounts). These survive `kind delete` + recreate, so Kafka/kagent/
+# JetStream data persist across local cluster restarts.
 mkdir -p \
-    "$LOCAL_MOUNT/postgres-data/instance-1" \
-    "$LOCAL_MOUNT/postgres-data/instance-2" \
-    "$LOCAL_MOUNT/postgres-data/instance-3" \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-0" \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-1" \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-2" \
@@ -50,15 +47,11 @@ mkdir -p \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-1" \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-2" \
     "$LOCAL_MOUNT/kagent"
-# Let the non-root pod UIDs (Postgres runs as uid 26) create their data inside
-# these mounts. Done here — before any pod starts and while you still own these
-# freshly-created dirs (so NO sudo is needed). Non-recursive on purpose:
-# Postgres requires its PGDATA subdir to stay 0700, so we only open the PARENT
-# dirs. Local dev only — do NOT use loose permissions on real clusters.
+# Let the non-root pod UIDs create their data inside these mounts. Done here —
+# before any pod starts and while you still own these freshly-created dirs (so
+# NO sudo is needed). Local dev only — do NOT use loose permissions on real
+# clusters.
 chmod 777 \
-    "$LOCAL_MOUNT/postgres-data/instance-1" \
-    "$LOCAL_MOUNT/postgres-data/instance-2" \
-    "$LOCAL_MOUNT/postgres-data/instance-3" \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-0" \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-1" \
     "$LOCAL_MOUNT/strimzi-kafka-data/node-2" \
@@ -71,7 +64,7 @@ chmod 777 \
 # Argo create a FRESH Kafka CR (new cluster ID) that mismatches any persisted
 # KRaft metadata -> brokers CrashLoop ("Invalid cluster.id"). Kafka data can't
 # survive a from-scratch recreate anyway, so wipe the broker dirs for a clean
-# format. (postgres/kagent data is left intact — they have no cluster-ID coupling.)
+# format. (kagent data is left intact — it has no cluster-ID coupling.)
 rm -rf "$LOCAL_MOUNT/strimzi-kafka-data/node-0/"* \
        "$LOCAL_MOUNT/strimzi-kafka-data/node-1/"* \
        "$LOCAL_MOUNT/strimzi-kafka-data/node-2/"* 2>/dev/null || true
@@ -97,9 +90,6 @@ kind delete cluster --name "$CLUSTER"
 # Inject all mount hostPaths (keyed by containerPath) before creating the cluster.
 reset_mounts
 fill_mount /mnt/kubernetes_local_storage "$LOCAL_MOUNT"
-fill_mount /opt/postgres-data/instance-1 "$LOCAL_MOUNT/postgres-data/instance-1"
-fill_mount /opt/postgres-data/instance-2 "$LOCAL_MOUNT/postgres-data/instance-2"
-fill_mount /opt/postgres-data/instance-3 "$LOCAL_MOUNT/postgres-data/instance-3"
 fill_mount /opt/strimzi-kafka-data/node-0 "$LOCAL_MOUNT/strimzi-kafka-data/node-0"
 fill_mount /opt/strimzi-kafka-data/node-1 "$LOCAL_MOUNT/strimzi-kafka-data/node-1"
 fill_mount /opt/strimzi-kafka-data/node-2 "$LOCAL_MOUNT/strimzi-kafka-data/node-2"

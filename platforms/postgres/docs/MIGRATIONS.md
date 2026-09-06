@@ -49,13 +49,13 @@ spec:
         command: ["psql", "-f", "/app/migrations/"]
         env:
         - name: PGHOST
-          value: postgres-rw.postgres.svc.cluster.local
+          value: <cluster-name>-rw.<app-namespace>.svc.cluster.local
         - name: PGDATABASE
           value: appdb
         - name: PGUSER
           valueFrom:
             secretKeyRef:
-              name: postgres-app
+              name: <app-db-secret>
               key: username
         - name: PGPASSWORD
           valueFrom:
@@ -187,16 +187,17 @@ without a separate Kubernetes Job or CI step.
 
 | Concern | Where |
 |---|---|
-| Database exists, owned by role | `databases:` list in `<env>/postgres/cluster-values.yaml` |
-| Login role exists, password managed | `cluster.roles` in `<env>/postgres/cluster-values.yaml` + ESO |
+| Database exists, owned by role | `databases:` list in the app's `db-cluster-values.yaml` |
+| Login role exists, password managed | `cluster.roles` in the app's `db-cluster-values.yaml` + ESO |
 | Initial bootstrap grants | `cluster.initdb.postInitSQL` in the cluster values (one-time only) |
 | Table/column/index changes | Migration files (this directory) |
 | View / function changes | Migration files (use repeatable R__ in Flyway) |
 | Role GRANT changes over time | Migration files |
 
 Keep the cluster values focused on cluster topology, roles, and TLS policy.
-All schema evolution belongs in migration files. The environment cluster values
-live under `infrastructure/environments/<env>/postgres/cluster-values.yaml`.
+All schema evolution belongs in migration files. Each application's cluster
+values live in that app's directory, e.g.
+`infrastructure/environments/<env>/keycloak/db-cluster-values.yaml`.
 
 ---
 
@@ -211,20 +212,20 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:
   name: mydb
-  namespace: postgres
+  namespace: <app-namespace>
 spec:
   cluster:
-    name: postgres
+    name: <cluster-name>
   name: mydb
   owner: mydbuser       # PostgreSQL role that owns the database
   encoding: UTF8
   locale: C
 ```
 
-**Where it lives:** the `databases:` list in each
-`infrastructure/environments/<env>/postgres/cluster-values.yaml`. The cluster
-chart renders the `Database` CR. This keeps database lifecycle in the same
-values file as cluster topology while remaining chart-native.
+**Where it lives:** the `databases:` list in the owning application's
+`db-cluster-values.yaml`. The cluster chart renders the `Database` CR. This keeps
+database lifecycle in the same values file as cluster topology while remaining
+chart-native.
 
 **What it does:**
 - Creates the PostgreSQL database if it does not exist
@@ -238,24 +239,22 @@ values file as cluster topology while remaining chart-native.
 - Manage grants beyond database-level ownership
 
 See the `databases:` and `cluster.roles` entries in
-[`../../../infrastructure/environments/kind/postgres/cluster-values.yaml`](../../../infrastructure/environments/kind/postgres/cluster-values.yaml)
-for a complete working example for `mydb`, and
-[`../../../infrastructure/environments/kind/postgres/manifests/external-secrets.yaml`](../../../infrastructure/environments/kind/postgres/manifests/external-secrets.yaml)
+[`../../../infrastructure/environments/kind/keycloak/db-cluster-values.yaml`](../../../infrastructure/environments/kind/keycloak/db-cluster-values.yaml)
+for a complete working example, and
+[`../../../infrastructure/environments/kind/keycloak/manifests/db-secrets.yaml`](../../../infrastructure/environments/kind/keycloak/manifests/db-secrets.yaml)
 for the matching ESO secret.
 
 ---
 
-## Connecting to postgres for local migration runs
+## Connecting to a database for local migration runs
 
 ```bash
-# Postgres is exposed on localhost:5432 via the kgateway TCPRoute.
-# No port-forward needed — connect directly as long as the KIND cluster is running.
-# See infrastructure/environments/kind/postgres/manifests/networking.yaml (TCPRoute + ReferenceGrant)
-# and kind/scripts/deploy-kgateway.sh (port 5432 extraPortMapping).
+# Example: keycloak's app-owned database. Adjust the namespace, cluster/service
+# name, and secret to match the application whose database you are migrating.
 
 # Retrieve credentials from ESO-managed secrets
-export PGUSER=$(kubectl -n postgres get secret postgres-app -o jsonpath='{.data.username}' | base64 -d)
-export PGPASSWORD=$(kubectl -n postgres get secret postgres-app -o jsonpath='{.data.password}' | base64 -d)
+export PGUSER=$(kubectl -n keycloak get secret keycloak-db-app -o jsonpath='{.data.username}' | base64 -d)
+export PGPASSWORD=$(kubectl -n keycloak get secret keycloak-db-app -o jsonpath='{.data.password}' | base64 -d)
 export PGHOST=127.0.0.1
 export PGPORT=5432
 export PGDATABASE=appdb

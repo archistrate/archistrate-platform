@@ -28,11 +28,11 @@ environments=("$@"); [[ ${#environments[@]} -eq 0 ]] && environments=(kind dev p
 
 # chart dir : one or more values paths (space-separated, relative to
 # infrastructure/environments/<env>/). A chart may be rendered with several
-# per-product values files (e.g. cloudnative-pg-cluster backs both the app-tier
-# postgres and the dedicated keycloak database).
+# per-product values files (e.g. cloudnative-pg-cluster backs the app-owned
+# databases such as the dedicated keycloak database).
 declare -A CHART_VALUES=(
   ["cloudnative-pg-operator"]="postgres/operator-values.yaml"
-  ["cloudnative-pg-cluster"]="postgres/cluster-values.yaml keycloak/db-cluster-values.yaml"
+  ["cloudnative-pg-cluster"]="keycloak/db-cluster-values.yaml"
   ["external-secrets"]="external-secrets/operator-values.yaml"
   ["argo-cd"]="argo-cd/server-values.yaml"
   ["strimzi-kafka-operator"]="kafka/values.yaml"

@@ -62,14 +62,6 @@ nodes:
     hostPath:
     #readOnly: false
   # --- Persistent data (survives `kind delete` + recreate) -------------------
-  # Postgres local PVs. containerPath values MUST match the PV .local.path in
-  # infrastructure/environments/kind/postgres/manifests/storage.yaml.
-  - containerPath: /opt/postgres-data/instance-1
-    hostPath:
-  - containerPath: /opt/postgres-data/instance-2
-    hostPath:
-  - containerPath: /opt/postgres-data/instance-3
-    hostPath:
   # kagent data.
   - containerPath: /opt/kagent-data
     hostPath:

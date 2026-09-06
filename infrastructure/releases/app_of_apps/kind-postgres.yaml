@@ -1,18 +1,15 @@
 # ---------------------------------------------------------------------------
-# ArgoCD app-of-apps — postgres platform (kind).
+# ArgoCD app-of-apps — postgres platform (kind). LEGACY delivery path.
 #
-# This PARENT Application renders the child Application manifests in this
-# directory (kind-postgres-operator / -migrations / -cluster) as a single
-# directory source. Because the children are resources OF this Application,
-# ArgoCD honours their `sync-wave` annotations across apps:
+# kind is delivered via ApplicationSets
+# (environments/kind/applicationsets/kind-postgres.yaml); this app-of-apps
+# parent is retained for reference. It renders the child Application manifests
+# in this directory (currently just kind-postgres-operator) as a single
+# directory source. The CloudNativePG operator is cluster-wide; app-owned
+# Postgres clusters are deployed by the app that needs them, in the app's own
+# namespace (see keycloak / argo-workflows).
 #
-#   wave 0: operator + migrations ConfigMap   (synced + Healthy first)
-#   wave 1: cluster                            (synced only after wave 0 is Healthy)
-#
-# Apply ONLY this parent to deploy the whole stack in order:
-#   kubectl apply -f infrastructure/releases/kind-postgres.yaml
-#
-# The include glob matches the three children but NOT this file
+# The include glob matches the children but NOT this file
 # (kind-postgres.yaml has no hyphen after "postgres"), avoiding self-recursion.
 # ---------------------------------------------------------------------------
 apiVersion: argoproj.io/v1alpha1

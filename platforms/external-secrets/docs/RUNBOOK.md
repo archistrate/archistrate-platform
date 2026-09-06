@@ -86,8 +86,9 @@ image `tag` in `images.yaml`, re-run the mirror script, redeploy.
 ## 5. Consumers
 
 ESO only installs the operator + CRDs. Each consumer owns its
-`SecretStore`/`ExternalSecret` resources in its own namespace — e.g. postgres:
-[`infrastructure/environments/kind/postgres/manifests/external-secrets.yaml`](../../../infrastructure/environments/kind/postgres/manifests/external-secrets.yaml).
+`SecretStore`/`ExternalSecret` resources in its own namespace — e.g. keycloak's
+database credentials:
+[`infrastructure/environments/kind/keycloak/manifests/db-secrets.yaml`](../../../infrastructure/environments/kind/keycloak/manifests/db-secrets.yaml).
 
 ---
 

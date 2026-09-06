@@ -185,11 +185,8 @@ The `releases/` directory contains Argo CD `Application` manifests for each envi
 ```
 releases/
   dev-postgres-operator.yaml
-  dev-postgres-cluster.yaml
   kind-postgres-operator.yaml
-  kind-postgres-cluster.yaml
   prod-postgres-operator.yaml
-  prod-postgres-cluster.yaml
   registry.yaml
 ```
 

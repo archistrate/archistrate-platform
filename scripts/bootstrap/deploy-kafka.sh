@@ -46,8 +46,10 @@ done
 for host in kafka.local kafka-broker-0.local kafka-broker-1.local kafka-broker-2.local \
             kafka-oauth.local kafka-oauth-broker-0.local kafka-oauth-broker-1.local kafka-oauth-broker-2.local; do
   if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts; then
-    echo "==> Adding 127.0.0.1 $host to /etc/hosts..."
-    echo "127.0.0.1 $host" | sudo tee -a /etc/hosts >/dev/null
+    HOST_ENTRY="127.0.0.1   ${host}"
+    #echo "==> Adding 127.0.0.1 $host to /etc/hosts..."
+    echo "Adding '$HOST_ENTRY' to /etc/hosts..."
+    echo "$HOST_ENTRY" | sudo tee -a /etc/hosts >/dev/null
   fi
 done
 

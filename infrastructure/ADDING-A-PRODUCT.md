@@ -7,7 +7,7 @@ exact file, a template, and the gotchas.
 
 **Concrete examples already in the repo** (copy their shape):
 - `external-secrets` — simplest: one chart, one component.
-- `postgres` — two charts (operator + cluster), CRDs, raw manifests, migrations.
+- `postgres` — the shared CloudNativePG **operator only** (cluster-wide); app-owned clusters live in each app's own namespace.
 - `argo-cd` — single chart, self-managed, namespace-scoped RBAC, gateway route.
 - `keycloak` — **operator with NO Helm chart** (vendored raw manifest), a
   dedicated CNPG database, a **scoped tenant AppProject**, and Argo CD OIDC SSO.
@@ -45,8 +45,8 @@ alternative.
 2. **ApplicationSet file** — create a **static** ApplicationSet at
    `environments/<env>/applicationsets/<env>-<product>.yaml`. Copy the closest
    existing one ([`kind-kafka.yaml`](environments/kind/applicationsets/kind-kafka.yaml)
-   is the simplest; [`kind-postgres.yaml`](environments/kind/applicationsets/kind-postgres.yaml)
-   shows a commented-out toggle group). It is plain, reviewable YAML:
+   is the simplest; [`kind-keycloak.yaml`](environments/kind/applicationsets/kind-keycloak.yaml)
+   shows an operator + a dedicated app-owned database in the app's namespace). It is plain, reviewable YAML:
 
    - a `list` generator with **one explicit element per component** — each is one
      archetype: **helm** `{ chart, releaseName, valuesFile? }` (multi-source: chart
@@ -61,9 +61,9 @@ alternative.
   workload CRs in their workload namespace. Put the workload at wave `1` and
   its `ExternalSecret` at wave `0` so RollingSync gates the workload until ESO
   materialises the secret.
-   Follow the **centralised-operator / toggleable-cluster** pattern: ship the
-   operator element active and **comment out** the cluster-stack elements
-   (uncomment to deploy them), like `kind-postgres.yaml`.
+   For shared operators that manage per-app workloads (e.g. CloudNativePG), ship
+   the operator cluster-wide and let each consuming app own its cluster in its
+   own namespace (see `kind-keycloak.yaml` / `kind-argo-workflows.yaml`).
 
 3. **AppProject** — add the product's namespace(s) to
    `project.destinationNamespaces` in the per-env overlay

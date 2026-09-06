@@ -1,6 +1,7 @@
 # ArgoCD app-of-apps — postgres platform (dev). PLACEHOLDER for AKS/EKS.
-# Renders the dev-postgres-* child apps as one directory source so their
-# sync-waves are enforced: wave 0 (operator + migrations) before wave 1 (cluster).
+# Renders the dev-postgres-* child apps (currently just the CloudNativePG
+# operator) as one directory source. The operator is cluster-wide; app-owned
+# clusters are deployed by the app that needs them, in the app's own namespace.
 # Apply only this parent: kubectl apply -f infrastructure/releases/dev-postgres.yaml
 apiVersion: argoproj.io/v1alpha1
 kind: Application

@@ -4,8 +4,8 @@ One ArgoCD `Application` manifest per **environment × component**. Most apps ar
 multi-source Applications: they render a vendored chart from
 [`../charts`](../charts) with an environment-specific values file from
 [`../environments`](../environments) (pulled via the `$values` ref). The
-`postgres-migrations` app is a single **kustomize** source that builds the
-bootstrap-SQL ConfigMap from [`../products/postgres/migrations`](../products/postgres/migrations).
+`postgres` product ships the CloudNativePG **operator only**; app-owned Postgres
+clusters are delivered by each consuming app in its own namespace.
 
 ## Naming convention
 
@@ -17,8 +17,7 @@ bootstrap-SQL ConfigMap from [`../products/postgres/migrations`](../products/pos
 
 `env` ∈ `kind`, `dev`, `prod`. The root has no hyphen; a product parent has one
 hyphen; a component has two. Each component app pins its values to
-`infrastructure/environments/<env>/<product>/<component>-values.yaml` (or, for
-migrations, the kustomize dir `infrastructure/products/postgres/migrations`).
+`infrastructure/environments/<env>/<product>/<component>-values.yaml`.
 
 ## App-of-apps tree (enforced ordering)
 
@@ -27,9 +26,7 @@ Three tiers, each a directory source that renders the tier below:
 ```
 <env>.yaml                 root   ─ include: <env>-*.yaml, exclude: <env>-*-*.yaml  → product parents
   └ <env>-postgres.yaml    parent ─ include: <env>-postgres-*.yaml                  → component apps
-      ├ <env>-postgres-operator.yaml    (wave 0)
-      ├ <env>-postgres-migrations.yaml  (wave 0)
-      └ <env>-postgres-cluster.yaml     (wave 1)
+      └ <env>-postgres-operator.yaml    (wave 0)
 ```
 
 Because each tier's children are resources *of* the tier above, ArgoCD honours
@@ -53,7 +50,7 @@ kubectl apply -f infrastructure/releases/kind.yaml
 Every Application is scoped to a per-environment `AppProject` (not `default`):
 [`../projects/kind.yaml`](../projects/kind.yaml), `dev.yaml`, `prod.yaml`. A
 project restricts the source repo, the allowed destination namespaces
-(`argocd`, `cnpg-system`, `postgres`, `external-secrets`, `strimzi-system`, `kafka`, `kagent-system`, `kagent`, `argo-workflows-system`), and resource kinds.
+(`argocd`, `cnpg-system`, `external-secrets`, `strimzi-system`, `kafka`, `kagent-system`, `kagent`, `argo-workflows-system`), and resource kinds.
 The project must exist **before** its root app (which sets `project: <env>`):
 
 - `scripts/bootstrap/deploy-argo-cd.sh` applies the kind project + root at bootstrap.
@@ -68,56 +65,36 @@ The project must exist **before** its root app (which sets `project: <env>`):
 | `kind-kafka-operator.yaml` | strimzi-kafka-operator | kind/kafka/values.yaml | strimzi-system | 0 |
 | `kind-kafka-cluster.yaml` | kustomize | kind/kafka/manifests/cluster | kafka | 1 |
 | `kind-postgres-operator.yaml` | cloudnative-pg-operator | kind/postgres/operator-values.yaml | cnpg-system | 0 |
-| `kind-postgres-storage.yaml` | directory | kind/postgres/manifests (storage.yaml) | postgres | 0 |
-| `kind-postgres-secrets.yaml` | directory | kind/postgres/manifests (external-secrets.yaml) | postgres | 0 |
-| `kind-postgres-networking.yaml` | directory | kind/postgres/manifests (networking.yaml) | postgres | 1 |
-| `kind-postgres-migrations.yaml` | kustomize | products/postgres/migrations | postgres | 0 |
-| `kind-postgres-cluster.yaml` | cloudnative-pg-cluster | kind/postgres/cluster-values.yaml | postgres | 1 |
 | `dev-postgres-operator.yaml` | cloudnative-pg-operator | dev/postgres/operator-values.yaml | cnpg-system | 0 |
 | `dev-kafka-operator.yaml` | strimzi-kafka-operator | dev/kafka/values.yaml | strimzi-system | 0 |
-| `dev-postgres-migrations.yaml` | kustomize | products/postgres/migrations | postgres | 0 |
-| `dev-postgres-cluster.yaml` | cloudnative-pg-cluster | dev/postgres/cluster-values.yaml | postgres | 1 |
 | `prod-postgres-operator.yaml` | cloudnative-pg-operator | prod/postgres/operator-values.yaml | cnpg-system | 0 |
 | `prod-kafka-operator.yaml` | strimzi-kafka-operator | prod/kafka/values.yaml | strimzi-system | 0 |
-| `prod-postgres-migrations.yaml` | kustomize | products/postgres/migrations | postgres | 0 |
-| `prod-postgres-cluster.yaml` | cloudnative-pg-cluster | prod/postgres/cluster-values.yaml | postgres | 1 |
 
 Product parents: `kind-postgres.yaml`, `kind-external-secrets.yaml`, `kind-argo-cd.yaml`, `kind-kafka.yaml` (kind only).
+
+> **Postgres is operator-only.** The CloudNativePG operator is cluster-wide;
+> application-owned Postgres clusters are deployed by the application that needs
+> them, into that application's own namespace (see keycloak / argo-workflows),
+> reusing the vendored `cloudnative-pg-cluster` chart. There is no shared
+> `postgres` namespace or shared cluster.
 
 > **Hyphenated product names:** because `external-secrets` contains a hyphen, the
 > root `kind.yaml` lists product parents **explicitly**
 > (`include: "{kind-postgres.yaml,kind-external-secrets.yaml}"`) rather than using
 > a `kind-*-*.yaml` exclude glob (which would misread the parent as a component).
 
-> **Cross-app wave ordering is enforced by the app-of-apps parent**
-> (`<env>-postgres.yaml`). Applied standalone (without the parent), each child
-> Application syncs independently and waves are not coordinated — but ordering
-> is not strictly required for correctness either: if the migrations ConfigMap
-> is not yet present, CNPG's bootstrap job retries until it appears (automated
-> selfHeal converges).
-
-The `postgres-migrations` ConfigMap is only *consumed* when you uncomment
-`postInitApplicationSQLRefs` in the env's `postgres/cluster-values.yaml`; it is
-harmless if left unreferenced.
-
 ## Bootstrap vs GitOps prerequisites
 
-The postgres raw manifests are GitOps-managed: `kind-postgres-storage.yaml`
-(StorageClass/PVs, wave 0), `kind-postgres-secrets.yaml` (ESO
-`SecretStore`/`ExternalSecret`s, wave 0), and `kind-postgres-networking.yaml`
-(`NetworkPolicy`/`TCPRoute`, wave 1). Two things remain out-of-band because
-Argo CD cannot do them:
+The postgres product ships only the CloudNativePG operator (cnpg-system). One
+thing remains out-of-band because Argo CD cannot do it:
 - [`scripts/bootstrap/deploy-postgres.sh`](../../scripts/bootstrap/deploy-postgres.sh)
-  creates the `postgres` + `cnpg-system` namespaces and the Argo CD controller
-  RBAC (a namespace-scoped Argo CD can't grant itself access to a namespace
-  before it exists), and the PV host dirs are bind-mounted into the kind worker
-  by `kind/kind-config.yaml` (via `kind/scripts/deploy-kind.sh`).
-- The **vault backing Secret** (`postgres-local-vault`) that the ExternalSecrets
-  read is filled by hand (or by a real vault).
+  creates the `cnpg-system` namespace and the Argo CD controller RBAC (a
+  namespace-scoped Argo CD can't grant itself access to a namespace before it
+  exists).
 
 The imperative, Argo CD-independent alternative
 ([`scripts/manual/deploy-postgres.sh`](../../scripts/manual/deploy-postgres.sh))
-applies all of the above directly. See
+applies the prereq + operator directly. See
 [`../environments/kind/postgres/manifests`](../environments/kind/postgres/manifests).
 
 ## Future components

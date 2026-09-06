@@ -28,7 +28,6 @@ project:
     - argocd
     - external-secrets
     - cnpg-system
-    - postgres
     - kafka
     - strimzi-system
     - kagent

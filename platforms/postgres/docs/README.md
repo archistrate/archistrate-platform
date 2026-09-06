@@ -5,9 +5,11 @@ make up the CloudNativePG (CNPG) PostgreSQL platform, and how those changes
 flow through GitOps into a running environment.
 
 The platform ships as **two vendored Helm charts** (operator + cluster) plus
-**mirrored images**, reconciled by **ArgoCD** from this monorepo. An upgrade is
-always a *config change committed to git* — never a manual `helm upgrade`
-against a GitOps-managed cluster.
+**mirrored images**, reconciled by **ArgoCD** from this monorepo. The shared
+`postgres` product deploys the **operator only**; the **cluster** chart is reused
+by each application that needs a database, in the application's own namespace. An
+upgrade is always a *config change committed to git* — never a manual
+`helm upgrade` against a GitOps-managed cluster.
 
 - Platform overview: [../README.md](../README.md)
 - Operational procedures (deploy/rollback/promote): [RUNBOOK.md](RUNBOOK.md)
@@ -30,8 +32,9 @@ against a GitOps-managed cluster.
 3. **Validate** — the `helm-validate` workflow lints + templates both charts
    against every environment on the PR (same as `validate-helm.sh` locally).
 4. **Merge to `main`** — `main` is the single source of truth ArgoCD watches.
-5. **ArgoCD reconciles** — auto-sync rolls out the operator (sync-wave 0) then
-   the cluster (sync-wave 1); verify health.
+5. **ArgoCD reconciles** — auto-sync rolls out the operator (shared `postgres`
+   product); app-owned cluster upgrades roll out via each consuming app's own
+   Application. Verify health.
 
 ---
 
@@ -166,11 +169,12 @@ environment's values and checks all `*-values.yaml` are valid YAML. The
 `helm-validate` workflow runs the identical script on the PR. **Stop and fix
 the values overlay (never the vendored chart) if anything is unexpected.**
 
-Preview the live delta against a running environment:
+Preview the live delta against a running environment (example: keycloak's
+app-owned database, which reuses the cluster chart):
 
 ```bash
-helm template postgres infrastructure/charts/cloudnative-pg-cluster \
-  -f infrastructure/environments/kind/postgres/cluster-values.yaml \
+helm template keycloak-db infrastructure/charts/cloudnative-pg-cluster \
+  -f infrastructure/environments/kind/keycloak/db-cluster-values.yaml \
   | kubectl diff -f - || true
 ```
 
