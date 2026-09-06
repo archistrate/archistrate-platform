@@ -1,0 +1,339 @@
+# Keycloak platform
+
+Keycloak delivered as a **vendored operator manifest** (no Helm chart) + a
+**dedicated CloudNativePG database** + per-environment raw manifests, wired into
+**Argo CD** as an **isolated tier** (`kind-keycloak` ApplicationSet). Keycloak is
+the **identity root of trust** for the platform: if it fails, no user can log in
+to any app and no developer can SSO into the cluster — so it is deliberately
+isolated, locked down, and given its own blast shield.
+
+> TL;DR of the decisions on this page:
+> - Keycloak is its **own** ApplicationSet (not folded into shared-infra). It
+>   **consumes** the shared ESO (shared-infra) and CloudNativePG (postgres)
+>   operators and stands up its **own dedicated** database.
+> - **Two-plane / two-project** split: a privileged control plane
+>   (`keycloak-system`, operator + CRDs, project `kind`) and a strictly-scoped
+>   data plane (`keycloak`, project `keycloak-tenant`, **no** cluster kinds).
+> - Keycloak's DB is a **fully independent** CNPG cluster in `keycloak` using
+>   **local SCRAM-SHA-256** (native k8s Secret) — never Keycloak SSO to log into
+>   itself. mTLS and WAL archiving are documented **future** steps.
+> - Argo CD SSO runs through a Keycloak `argocd` OIDC client, with the local
+>   `admin` kept as a **break-glass** account and `selfHeal` as the automatic
+>   circuit breaker.
+
+---
+
+## Why the operator is handled differently
+
+Every other product here is a **vendored Helm chart** + mirrored image + values.
+The **Keycloak Operator ships no Helm chart** — the [official install
+guide](https://www.keycloak.org/operator/installation) uses **kustomize**. So
+instead of `charts/keycloak/…` we render the official kustomization into a
+vendored manifest and deliver it as a `type: path` ApplicationSet element:
+
+```
+infrastructure/products/keycloak/operator/keycloak-operator.yaml   # v26.7.3, generated
+scripts/staging/vendor-keycloak-operator.sh                        # regenerates it
+```
+
+This is the **"operator without a Helm chart"** archetype now documented in
+[ADDING-A-PRODUCT.md](../../infrastructure/ADDING-A-PRODUCT.md). It has no
+`registry.yaml` chart entry and `mirror-charts.sh` ignores it; its **images**
+are still tracked/mirrored like any other product
+([images/keycloak-operator](../../infrastructure/images/keycloak-operator/images.yaml),
+[images/keycloak](../../infrastructure/images/keycloak/images.yaml)). The
+vendoring script renders the **cluster-wide** kustomize base (so the operator in
+`keycloak-system` can watch the *separate* `keycloak` namespace) and applies the
+repo conventions (namespace, `WATCH_NAMESPACE`, GHCR image mirror,
+`imagePullPolicy`) as **kustomize transforms** — never hand edits — so upgrades
+stay reproducible. See [UPGRADING.md](../../infrastructure/UPGRADING.md).
+
+---
+
+## Architecture: two planes, four layers
+
+Keycloak is split across **two namespaces** mapped to **two Argo CD Applications
+under two AppProjects** — the control plane and the data plane.
+
+```
+                         Argo CD (app-of-applicationsets)
+                                     │
+                          kind-keycloak ApplicationSet
+                 ┌───────────────────┴────────────────────┐
+     CONTROL PLANE (project: kind, privileged)   DATA PLANE (project: keycloak-tenant, scoped)
+     namespace: keycloak-system                  namespace: keycloak
+     ┌───────────────────────────────┐           ┌───────────────────────────────────────────┐
+     │ Keycloak Operator             │  watches  │ Keycloak CR ─▶ StatefulSet (2 replicas)     │
+     │  • CRDs (keycloaks, …)        │ ────────▶ │ Service (keycloak-service:8080)             │
+     │  • ServiceAccount             │           │ HTTPRoute (iam.local)               │
+     │  • Cluster{Role,RoleBinding}  │           │                                             │
+     │  • Deployment (controller)    │           │ CloudNativePG Cluster `keycloak-db` (2)     │
+     └───────────────────────────────┘           │  • PVCs → dedicated Retain PVs              │
+                                                  │  • Services keycloak-db-rw / -ro            │
+                                                  │ NetworkPolicy (default-deny :5432)          │
+                                                  │ Secrets: keycloak-db-app, -superuser,       │
+                                                  │          keycloak-initial-admin (ESO)       │
+                                                  │ KeycloakRealmImport (argocd OIDC client)    │
+                                                  └─────────────────────────────────────────────┘
+```
+
+### 1. Control plane — `keycloak-system`
+
+The **automation infrastructure**. It requires cluster-wide permissions because
+the operator watches for Keycloak instructions.
+
+- **CRDs** — globally-registered schemas (`keycloaks`, `keycloakrealmimports`,
+  `keycloakoidcclients`, `keycloaksamlclients` in `k8s.keycloak.org`).
+- **Deployment** — the operator controller pod.
+- **ServiceAccount** — the operator's API identity.
+- **ClusterRoles / ClusterRoleBindings** — privileged, cross-namespace reach.
+- The operator is pinned to `WATCH_NAMESPACE=keycloak`, so it only manages the
+  data-plane namespace even though its RBAC is cluster-wide.
+
+### 2. Data plane (application) — `keycloak`
+
+The **highly isolated perimeter**: the functional identity provider. **No**
+cluster-wide/global resources live here.
+
+- **Keycloak CR** — declares the identity engine; the operator reconciles it.
+- **StatefulSet** — 2 running Keycloak pods (Web UI + token endpoints).
+- **Service** — `keycloak-service:8080`.
+- **HTTPRoute** — external gate via kgateway (`iam.local`).
+
+### 3. Storage layer — CloudNativePG
+
+- **Cluster CR** `keycloak-db` — tells the shared CNPG operator to deploy the DB.
+- **Pod replicas** — primary + read replica (2 instances).
+- **PVCs** — bound to dedicated local PVs on the kind worker (Retain).
+- **Services** — `keycloak-db-rw` (writes) / `keycloak-db-ro` (reads).
+
+### 4. Security & secret layer
+
+- **NetworkPolicies** — default-deny; only Keycloak app pods (and CNPG
+  operator + replication) may reach `:5432`.
+- **Kubernetes Secrets** (materialised by ESO from a local mock vault):
+  - `keycloak-db-app` — SCRAM-SHA-256 DB credential (owner role **and** Keycloak
+    JDBC user — one source of truth).
+  - `keycloak-db-superuser` — CNPG superuser (local break-glass DBA).
+  - `keycloak-initial-admin` — first Keycloak master-console admin.
+
+---
+
+## Isolation: why Keycloak gets its own everything
+
+Keycloak is the **absolute root of trust** for the organisation's identity
+system, so it is treated differently from a standard database app:
+
+| Property | Decision |
+| --- | --- |
+| **Auth** | Strictly **local** (SCRAM-SHA-256, native Secret). The DB that stores Keycloak's data must **not** use Keycloak SSO to authenticate itself — that would be a cyclic dependency. |
+| **Namespace** | Dedicated `keycloak` data plane, separate `keycloak-system` control plane. |
+| **Network** | Highly locked-down, **default-deny** NetworkPolicy (below). |
+| **Blast radius** | Critical. If it fails, nobody logs into any app and no dev SSOs into the cluster. The `keycloak` namespace is the **blast shield**. |
+| **Backups** | High-frequency continuous WAL archiving to a **separate, locked-down** object store — **placeholder** for now (see below). |
+| **Database** | **Fully independent** CNPG cluster inside `keycloak`, local password in a Secret, decoupled from application-tier DB maintenance/scaling/outages. |
+
+### The identity-vs-data cyclic dependency (and how it's broken)
+
+Postgres can use an identity provider for SSO, but the identity provider relies
+on Postgres to store its data. We break this by giving Postgres **two distinct
+operational roles**:
+
+1. **Identity root store (internal auth) — this cluster.** `keycloak-db` holds
+   Keycloak's data and authenticates with **SCRAM-SHA-256 / native Secret** (mTLS
+   later). It looks **inward**; it never calls out to Keycloak.
+2. **Business data store (external SSO) — the app-tier postgres.** Other clusters
+   holding application data / user profiles / analytics are the ones that use
+   Postgres SSO/OIDC and look **outward** to Keycloak to validate humans and
+   services.
+
+### Storage auth (SCRAM now, mTLS later)
+
+`pg_hba` currently allows `host all all all scram-sha-256` (password from the
+ESO-materialised `keycloak-db-app` Secret). TLS is **not** yet enforced on the
+Keycloak↔Postgres hop to keep the JDBC connection simple on kind. **Future
+hardening:** switch to `hostssl … scram-sha-256` with client certs (mTLS). This
+is intentionally deferred and flagged in
+[db-cluster-values.yaml](../../infrastructure/environments/kind/keycloak/db-cluster-values.yaml).
+
+### WAL archiving (placeholder)
+
+The root of trust should be recoverable independently of the running cluster via
+high-frequency continuous archiving (WAL) to a **separate, locked-down** storage
+account. A commented `barmanObjectStore` block is left as a placeholder in the
+DB values — do **not** enable it until the locked-down bucket + credentials
+exist.
+
+### Network policy
+
+[db-network-policy.yaml](../../infrastructure/environments/kind/keycloak/manifests/db-network-policy.yaml)
+applies a **default-deny** ingress model to the CNPG pods
+(`cnpg.io/cluster: keycloak-db`). The **core rule** is the user-authored "only
+pods carrying the Keycloak label (`app.kubernetes.io/name: keycloak`) may reach
+`:5432`". Two more rules are **required** for the HA cluster to function at all:
+intra-cluster replication (pod↔pod `:5432`) and the CNPG operator status API
+(`cnpg-system` → `:5432` + `:8000`). Everything else — app-tier postgres, other
+namespaces, the gateway — is denied.
+
+> The Keycloak CR injects `app.kubernetes.io/name: keycloak` onto the app pods
+> (via `spec.unsupported.podTemplate`) precisely so this selector matches.
+
+---
+
+## Argo CD delivery: isolated tier, two projects
+
+Keycloak is kept in its **own** ApplicationSet
+([kind-keycloak.yaml](../../infrastructure/environments/kind/applicationsets/kind-keycloak.yaml))
+so the root of trust has an independent, reviewable pipeline. The three tiers the
+environment brings up are exactly:
+
+1. **shared-infra** — External Secrets Operator.
+2. **postgres** — the shared CloudNativePG operator (the shared PostgreSQL
+   infrastructure Keycloak depends on).
+3. **keycloak** — the Keycloak operator + app + its **own dedicated** CNPG
+   cluster. It does **not** ship a second ESO or CNPG operator; it consumes the
+   shared ones.
+
+### Two-Application / Two-Project pattern
+
+Argo CD manages **both** namespaces, but through two distinct pipelines mapped to
+two AppProjects (via each ApplicationSet element's `project`):
+
+| Layer | Deploys | AppProject | Why |
+| --- | --- | --- | --- |
+| **Control plane** | operator CRDs + ClusterRoles + Deployment; prereq namespaces/RBAC; DB StorageClass/PVs | `kind` (privileged) | Introduces **global CRDs** and needs **cluster-wide** permissions. |
+| **Data plane** | Keycloak CR, CNPG Cluster, NetworkPolicy, Secrets, HTTPRoute, realm import | `keycloak-tenant` (scoped) | **Banned** from cluster-scoped resources (`clusterResourceWhitelist: []`); may only create namespaced resources inside `keycloak`. |
+
+The scoped `keycloak-tenant` AppProject is rendered by the bootstrap chart's
+generic `additionalProjects` mechanism
+([templates/additional-projects.yaml](../../infrastructure/bootstrap/templates/additional-projects.yaml)),
+configured per-env in
+[environments/kind/bootstrap/values.yaml](../../infrastructure/environments/kind/bootstrap/values.yaml).
+
+### Sync-wave ordering (RollingSync)
+
+```
+-2  prereq (namespaces + Argo CD RBAC)                     [project kind]
+ 0  operator (CRDs/ClusterRoles/Deployment)                [project kind]
+ 0  DB storage (StorageClass + PVs)                        [project kind]
+ 0  DB secrets (ESO SecretStore/ExternalSecrets)           [project keycloak-tenant]
+ 0  DB NetworkPolicy                                        [project keycloak-tenant]
+ 1  DB cluster (CNPG Cluster keycloak-db)                  [project keycloak-tenant]
+ 2  Keycloak CR (2 replicas) + HTTPRoute + realm import    [project keycloak-tenant]
+```
+
+Cross-tier readiness (CNPG/ESO CRDs from the other tiers) is handled by Argo CD
+sync **retry/backoff**, the same as the app-tier postgres cluster depends on its
+operator.
+
+---
+
+## Argo CD SSO (Keycloak OIDC) + break-glass
+
+Argo CD authenticates humans through a Keycloak `argocd` OIDC client **and** it
+manages Keycloak — a cyclic dependency. Three circuit breakers keep you from
+being locked out:
+
+1. **Local "break-glass" admin.** The default `admin` account stays **enabled**
+   (we do **not** disable it). During an identity outage, admins skip the SSO
+   screen and log in via the Argo CD **CLI/UI** using the password in the native
+   `argocd-initial-admin-secret`, then Sync the fix. This is the primary
+   recovery path.
+2. **`selfHeal` as the automatic circuit breaker.** Every Application here runs
+   `syncPolicy.automated.{prune,selfHeal}: true`. If a Keycloak setting is
+   mutated or a pod crashes on bad drift, Argo CD's controller overrides the
+   cluster back to Git **with no human login**.
+3. **Git is the source of truth.** Even if both Keycloak and Argo CD are down,
+   you can force-sync the data plane directly:
+   `kubectl apply -f infrastructure/environments/kind/keycloak/manifests/…`.
+   Once the DB and Keycloak pods are restored, the OIDC handshake recovers and
+   the Argo CD UI re-authenticates automatically.
+
+**How it's wired.** The Keycloak
+[realm import](../../infrastructure/environments/kind/keycloak/manifests/realm-import.yaml)
+creates a `platform` realm with a confidential `argocd` client and an
+`argocd-admins` group. Argo CD's OIDC config, RBAC (`g, argocd-admins,
+role:admin`; default `role:readonly`) and the client secret live in
+[environments/kind/bootstrap/values.yaml](../../infrastructure/environments/kind/bootstrap/values.yaml).
+
+> **The one exception.** Because we use Keycloak to protect Argo CD, keeping that
+> break-glass local account is **mandatory**, not optional.
+
+### Known limitation — split-horizon DNS (validate later)
+
+The OIDC `issuer` is Keycloak's **public** URL `https://iam.local/realms/platform`.
+`argocd-server` must resolve that name **in-cluster** for OIDC discovery. On kind,
+`/etc/hosts` only exists on the host, so full end-to-end SSO login needs a
+`hostAlias` on `argocd-server` (or a CoreDNS rewrite) mapping `iam.local`
+to the kgateway service. Until that is wired, **SSO is configured but not e2e
+verified — the local admin is unaffected.**
+
+---
+
+## Local access
+
+Add hosts entries (the keycloak secret-seeder / bootstrap does this):
+
+```
+127.0.0.1   iam.local
+127.0.0.1   cd.argo.local
+```
+
+- Keycloak console: `https://iam.local` (admin from `keycloak-initial-admin`).
+- Argo CD: `https://cd.argo.local` — "LOG IN VIA KEYCLOAK" **or** the local admin.
+
+---
+
+## Layout
+
+```
+infrastructure/
+├── products/keycloak/operator/keycloak-operator.yaml     # vendored operator (no chart), v26.7.3
+├── images/keycloak-operator/images.yaml                  # operator image mirror
+├── images/keycloak/images.yaml                           # server image mirror
+├── environments/kind/keycloak/
+│   ├── db-cluster-values.yaml                            # dedicated CNPG cluster (2 replicas)
+│   └── manifests/
+│       ├── prereq/namespaces.yaml                        # wave -3: keycloak-system + keycloak
+│       ├── prereq/argocd-rbac.yaml                       # wave -2: controller RBAC per ns
+│       ├── storage.yaml                                  # dedicated StorageClass + PVs (Retain)
+│       ├── db-secrets.yaml                               # ESO SecretStore + credentials
+│       ├── db-network-policy.yaml                        # default-deny :5432
+│       ├── keycloak-instance.yaml                        # Keycloak CR (2 replicas)
+│       ├── networking.yaml                               # HTTPRoute iam.local
+│       └── realm-import.yaml                             # argocd OIDC client + argocd-admins
+├── environments/kind/applicationsets/kind-keycloak.yaml  # the isolated tier
+└── bootstrap/
+    ├── templates/additional-projects.yaml                # generic scoped AppProjects
+    └── ../environments/kind/bootstrap/values.yaml        # keycloak-tenant project + Argo CD OIDC
+```
+
+## Deploy
+
+Keycloak ships with the environment's normal bootstrap (it is in the kind
+`applicationSets.include` set):
+
+```bash
+scripts/bootstrap/deploy-argo-cd.sh kind    # one-time; then GitOps takes over
+```
+
+Then push + sync (or wait for auto-sync). Verify:
+
+```bash
+kubectl -n argocd get applications | grep keycloak
+kubectl -n keycloak-system get deploy keycloak-operator
+kubectl -n keycloak get keycloak,cluster,statefulset,networkpolicy
+```
+
+## Operations / gotchas
+
+- **Upgrades:** re-run [scripts/staging/vendor-keycloak-operator.sh](../../scripts/staging/vendor-keycloak-operator.sh)
+  at the new version and bump the image tags together — see
+  [UPGRADING.md](../../infrastructure/UPGRADING.md) "Special case — operator with
+  NO Helm chart (Keycloak)". Review the CRD diff; keep the operator at sync-wave
+  `0`.
+- **Secrets are placeholders** (`change-me-…`). Rotate them and, in dev/prod,
+  swap the ESO SecretStore provider to a real vault and provision the OIDC client
+  secret via `KeycloakOIDCClient`/vault rather than inline in Git.
+- **Realm import** only works against the **real DB** (not `dev-file`); it
+  re-imports on generation change and does not revert manual Admin Console edits.

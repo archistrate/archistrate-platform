@@ -36,6 +36,14 @@ project:
   destinationNamespaces: []
   extraDestinationNamespaces: []
 
+# --- Additional (scoped) AppProjects (templates/additional-projects.yaml) -----
+# Extra AppProjects beyond the primary per-env project, for tenancy / blast-
+# radius isolation. Each entry is DEFAULT-DENY on cluster-scoped resources
+# (empty clusterResourceWhitelist) unless it lists kinds explicitly. Define the
+# real entries per env in environments/<env>/bootstrap/values.yaml (e.g. the
+# strictly-scoped `keycloak-tenant` project). Empty here = none.
+additionalProjects: []
+
 # --- Argo CD controller cluster RBAC (templates/cluster-rbac.yaml) -----------
 # The single out-of-band cluster grant. Per-namespace grants are GitOps prereqs.
 clusterRbac:

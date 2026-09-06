@@ -9,6 +9,9 @@ exact file, a template, and the gotchas.
 - `external-secrets` — simplest: one chart, one component.
 - `postgres` — two charts (operator + cluster), CRDs, raw manifests, migrations.
 - `argo-cd` — single chart, self-managed, namespace-scoped RBAC, gateway route.
+- `keycloak` — **operator with NO Helm chart** (vendored raw manifest), a
+  dedicated CNPG database, a **scoped tenant AppProject**, and Argo CD OIDC SSO.
+  See [platforms/keycloak/README.md](../platforms/keycloak/README.md).
 
 Related docs: [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
 bootstrap chart — PRIMARY path), [UPGRADING.md](UPGRADING.md)
@@ -211,6 +214,58 @@ Example: Strimzi's operator chart installs the controller + Kafka CRDs in
 `strimzi-system` at wave `0`; it does **not** create Kafka brokers. A later
 `Kafka` custom resource in `kafka` is a separate wave-`1` component. No second
 Helm chart is required.
+
+## Operator WITHOUT a Helm chart (vendored raw manifest)
+
+Some operators (e.g. **Keycloak**) ship **no Helm chart** — just a single raw
+Kubernetes install manifest (CRDs + ServiceAccount + Cluster RBAC + Deployment).
+Handle these differently from chart-based products:
+
+- **Do NOT** add a `charts:` entry in `registry.yaml` and **do NOT** run
+  `mirror-charts.sh` for it. Instead **vendor the manifest** into
+  `infrastructure/products/<product>/operator/<product>-operator.yaml` (it is a
+  shared, environment-agnostic artifact — the `products/` location). If upstream
+  publishes a **kustomize** install (as Keycloak does), vendor it by **rendering
+  that kustomization** with a small script (see
+  [scripts/staging/vendor-keycloak-operator.sh](../scripts/staging/vendor-keycloak-operator.sh)),
+  encoding repo conventions (namespace, watch target, image mirror) as kustomize
+  transforms rather than hand-editing the generated file.
+- Deliver it via a `type: path` ApplicationSet element pointing at that dir
+  (sync-wave `0`, in the operator's `-system` namespace). Argo CD applies CRDs
+  before other kinds within a wave, so the CRDs register before any custom
+  resource at a later wave.
+- If the operator must WATCH a namespace other than its own (control-plane /
+  data-plane split), use the upstream **cluster-wide** kustomize base — the
+  single-namespace base only grants RBAC in the operator's own namespace.
+- **Images:** still track/mirror them in `images/<component>/images.yaml` as
+  usual. Because there is no values file, the image reference is set via the
+  kustomize `images:` transformer in the vendoring script (not a hand edit).
+- **Upgrades:** re-run the vendoring script at the new version and review the
+  CRD diff (see UPGRADING.md "operator with no Helm chart").
+- The product may still use a **chart for its workload's dependencies** — e.g.
+  Keycloak's database reuses the `cloudnative-pg-cluster` chart with a dedicated
+  values file, while the operator itself is the vendored manifest.
+
+## Scoped tenant AppProject (blast-radius isolation)
+
+By default every generated Application uses the single per-env AppProject
+(`kind`), which is permissive (`clusterResourceWhitelist: "*"`). For a product
+that must be **prevented** from creating cluster-scoped resources (a security /
+blast-radius boundary — e.g. an identity data plane), give its **tenant**
+elements a **separate, scoped AppProject**:
+
+- Add the scoped project under `additionalProjects` in
+  `environments/<env>/bootstrap/values.yaml` — set `clusterResourceWhitelist: []`
+  (default-deny cluster kinds) and list only the workload namespace in
+  `destinationNamespaces`. The bootstrap chart renders it
+  ([templates/additional-projects.yaml](bootstrap/templates/additional-projects.yaml)).
+- In the ApplicationSet, carry a per-element `project` field and render
+  `spec.project: {{ .project }}` in the `templatePatch`. Put **control-plane**
+  elements (operator/CRDs/ClusterRoles, prereq namespaces+RBAC, cluster-scoped
+  storage) in the privileged `kind` project, and **data-plane** elements
+  (workload CRs, NetworkPolicies, Secrets, namespaced RBAC) in the scoped
+  project. This is the **two-Application / two-Project** pattern — see
+  [platforms/keycloak/README.md](../platforms/keycloak/README.md).
 
 ---
 

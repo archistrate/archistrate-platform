@@ -1,0 +1,39 @@
+# ---------------------------------------------------------------------------
+# Keycloak — GitOps prerequisite bundle: namespaces (Argo CD sync-wave "-3").
+#
+# Applied by the `kind-keycloak` ApplicationSet's `keycloak-prereq` element
+# BEFORE the operator (wave 0). Creates BOTH namespaces of the control-plane /
+# data-plane split:
+#
+#   keycloak-system  — CONTROL PLANE. Houses the Keycloak Operator (Deployment,
+#                      ServiceAccount, cluster RBAC) and the globally-registered
+#                      CRDs. Cluster-wide reach; managed by the privileged `kind`
+#                      AppProject.
+#   keycloak         — DATA PLANE. The blast shield: the running Keycloak app,
+#                      its dedicated CloudNativePG database, native credential
+#                      Secrets, and locked-down NetworkPolicies. Managed by the
+#                      strictly-scoped `keycloak-tenant` AppProject (no cluster
+#                      resources). Labelled `pod-security` restricted-friendly
+#                      and so NetworkPolicies / operator can select it by name.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: keycloak-system
+  labels:
+    kubernetes.io/metadata.name: keycloak-system
+    app.kubernetes.io/part-of: keycloak-platform
+    app.kubernetes.io/component: control-plane
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: keycloak
+  labels:
+    kubernetes.io/metadata.name: keycloak
+    app.kubernetes.io/part-of: keycloak-platform
+    app.kubernetes.io/component: data-plane
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

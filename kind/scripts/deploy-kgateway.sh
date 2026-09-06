@@ -37,7 +37,7 @@ if [[ ! -f "$TLS_KEY" ]] || [[ ! -f "$TLS_CERT" ]]; then
         -nodes \
         -sha256 \
         -subj "/CN=distributed.local" \
-        -addext "subjectAltName=DNS:distributed.local,DNS:kagent.local,DNS:id.localhost,DNS:*.argo.local,DNS:cd.argo.local,DNS:workflows.argo.local,DNS:events.argo.local"    echo "TLS cert: $TLS_CERT"
+        -addext "subjectAltName=DNS:distributed.local,DNS:kagent.local,DNS:iam.local,DNS:*.argo.local,DNS:cd.argo.local,DNS:workflows.argo.local,DNS:events.argo.local"    echo "TLS cert: $TLS_CERT"
     echo "TLS key:  $TLS_KEY"
 else
     echo "TLS certificate already exists at $TLS_CERT"

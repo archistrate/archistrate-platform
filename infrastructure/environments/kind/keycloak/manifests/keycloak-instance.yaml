@@ -1,0 +1,70 @@
+# ---------------------------------------------------------------------------
+# Keycloak instance — the identity engine (data plane).
+#
+# Declares the running Keycloak application; the operator (in keycloak-system)
+# reconciles it into a StatefulSet + Service. Backed by the DEDICATED,
+# independent CloudNativePG cluster `keycloak-db` in this same namespace.
+#
+#   * 2 instances (HA).
+#   * DB credentials + JDBC user come from the ESO-materialised keycloak-db-app
+#     secret (SCRAM-SHA-256; the SAME secret CNPG uses for the owner role).
+#   * First master-console admin from keycloak-initial-admin (break-glass identity
+#     admin — stays valid even if external SSO federation breaks).
+#   * A pod label app.kubernetes.io/name=keycloak is injected so the
+#     default-deny db NetworkPolicy can select the app pods as the ONLY client.
+# ---------------------------------------------------------------------------
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/part-of: keycloak-platform
+spec:
+  instances: 2
+
+  # Mirrored Keycloak server image (images/keycloak/images.yaml).
+  image: ghcr.io/senglehardt/images/keycloak:26.7.3
+
+  # PostgreSQL backing store — the dedicated CNPG primary (keycloak-db-rw).
+  db:
+    vendor: postgres
+    host: keycloak-db-rw
+    port: 5432
+    database: keycloak
+    usernameSecret:
+      name: keycloak-db-app
+      key: username
+    passwordSecret:
+      name: keycloak-db-app
+      key: password
+
+  # Pin the first master-realm admin (else the operator generates a random
+  # temp-admin). Break-glass identity administrator.
+  bootstrapAdmin:
+    user:
+      secret: keycloak-initial-admin
+
+  # Skip the optimized/augmented image build path (dynamic entrypoint config).
+  startOptimized: false
+
+  # TLS terminates at kgateway; trust its X-Forwarded-* headers.
+  proxy:
+    headers: xforwarded
+
+  http:
+    httpEnabled: true
+
+  hostname:
+    hostname: iam.local
+    strict: false
+    strictBackchannel: false
+
+  # Inject the pod label the db NetworkPolicy selects on (the operator does not
+  # set app.kubernetes.io/name by default).
+  unsupported:
+    podTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: keycloak

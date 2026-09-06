@@ -1,0 +1,17 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — Keycloak Operator (control plane).
+#
+# The operator controller image. Its tag MUST match the vendored operator
+# manifest version (infrastructure/products/keycloak/operator/keycloak-operator.yaml,
+# v26.7.3) — the operator has no Helm chart, so the image is referenced directly
+# in that Deployment (not via a values file). Bump both together (UPGRADING.md).
+#
+# `digest` is populated by scripts/staging/mirror-images.sh after mirroring.
+# ---------------------------------------------------------------------------
+images:
+  - name: keycloak-operator
+    role: operator
+    source: "quay.io/keycloak/keycloak-operator"
+    tag: "26.7.3"
+    # Mirrored to: <registry.target>/images/keycloak-operator:<tag>
+    digest: ""

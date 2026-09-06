@@ -1,0 +1,57 @@
+{{- /*
+Additional AppProjects beyond the primary per-env project.
+
+Renders one AppProject per entry in .Values.additionalProjects. Used to model
+tenancy / blast-radius isolation — e.g. a strictly-scoped `keycloak-tenant`
+project that is BANNED from creating cluster-scoped resources (empty
+clusterResourceWhitelist) and may only deploy into the identity data-plane
+namespace. Generic: any product needing a separate, tighter project adds an
+entry in environments/<env>/bootstrap/values.yaml.
+
+Each entry:
+  name                        (required) AppProject metadata.name
+  description                 (optional)
+  sourceRepos                 (optional) list; defaults to [global.repoURL]
+  destinationNamespaces       (required) list of allowed namespaces
+  clusterResourceWhitelist    (optional) list of {group,kind}; DEFAULT [] (none)
+  namespaceResourceWhitelist  (optional) list; DEFAULT [{group: "*", kind: "*"}]
+*/ -}}
+{{- range $proj := .Values.additionalProjects }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ $proj.name }}
+  namespace: argocd
+  labels:
+    {{- include "bootstrap.labels" $ | nindent 4 }}
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: {{ $proj.description | default (printf "%s scoped project." $proj.name) | quote }}
+  sourceRepos:
+    {{- with $proj.sourceRepos }}
+    {{- toYaml . | nindent 4 }}
+    {{- else }}
+    - {{ $.Values.global.repoURL | quote }}
+    {{- end }}
+  destinations:
+    {{- range $ns := $proj.destinationNamespaces }}
+    - server: {{ $.Values.global.destinationServer | quote }}
+      namespace: {{ $ns | quote }}
+    {{- end }}
+  # Cluster-scoped resources: DEFAULT-DENY (empty list) unless explicitly listed.
+  clusterResourceWhitelist:
+    {{- with $proj.clusterResourceWhitelist }}
+    {{- toYaml . | nindent 4 }}
+    {{- else }}
+    []
+    {{- end }}
+  namespaceResourceWhitelist:
+    {{- with $proj.namespaceResourceWhitelist }}
+    {{- toYaml . | nindent 4 }}
+    {{- else }}
+    - group: "*"
+      kind: "*"
+    {{- end }}
+{{- end }}

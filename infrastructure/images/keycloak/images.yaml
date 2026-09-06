@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — Keycloak server (identity provider workload).
+#
+# Runs the Keycloak application pods spun up by the operator from the Keycloak
+# custom resource. The tag is injected into the Keycloak CR (spec.image) in
+# infrastructure/environments/<env>/keycloak/manifests/keycloak-instance.yaml,
+# and is also the operator Deployment's RELATED_IMAGE_KEYCLOAK default. Keep the
+# tag aligned with the operator version (26.7.3) — Keycloak recommends matching
+# operator and server minor versions.
+#
+# `digest` is populated by scripts/staging/mirror-images.sh after mirroring.
+# ---------------------------------------------------------------------------
+images:
+  - name: keycloak
+    role: server
+    source: "quay.io/keycloak/keycloak"
+    tag: "26.7.3"
+    # Mirrored to: <registry.target>/images/keycloak:<tag>
+    digest: ""

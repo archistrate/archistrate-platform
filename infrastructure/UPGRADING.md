@@ -144,3 +144,49 @@ Two charts + two images: `<chart>` = `cloudnative-pg-operator` /
 `operator-values.yaml` / `cluster-values.yaml` under
 `environments/kind/postgres/`. The operator chart ships the CRDs (review the CRD
 diff in step 2). Bump only the track(s) you're changing.
+
+## Special case — operator with NO Helm chart (Keycloak)
+
+The **Keycloak operator has no Helm chart**, so the chart track (A) does **not**
+apply — there is no `registry.yaml` entry and `mirror-charts.sh` ignores it. Per
+the [official install guide](https://www.keycloak.org/operator/installation) the
+operator is installed with **kustomize**, so it is **vendored via kustomize**
+(not a hand-edited file download) into
+`infrastructure/products/keycloak/operator/keycloak-operator.yaml`. Upgrade it
+with the reproducible vendoring script (read steps 1 and 2 completely):
+
+1. **Re-vendor** at the new version (single command):
+   ```bash
+   scripts/staging/vendor-keycloak-operator.sh <x.y.z>
+   # (no arg = the tag in images/keycloak-operator/images.yaml)
+   ```
+   It renders the official **`cluster-wide`** kustomization base
+   (`github.com/keycloak/keycloak-k8s-resources//kubernetes/cluster-wide?ref=<x.y.z>`)
+   and applies this repo's conventions as **kustomize transforms** (so re-runs
+   never drift): namespace `keycloak-system`; `WATCH_NAMESPACE=keycloak`;
+   operator image + `RELATED_IMAGE_KEYCLOAK` → GHCR mirror;
+   `imagePullPolicy: IfNotPresent`; and a fix for the OpenShift-only binding's SA
+   subject namespace. The **cluster-wide** base is required so the operator in
+   `keycloak-system` can watch the *separate* `keycloak` namespace — the
+   single-namespace base only grants RBAC in its own namespace.
+2. **Image track (B):** bump the tag in
+   `infrastructure/images/keycloak-operator/images.yaml` **and**
+   `infrastructure/images/keycloak/images.yaml` **first** (the script reads the
+   operator tag as its default version and mirrors both images), then re-run the
+   script. Also align the Keycloak CR `spec.image` in
+   `environments/kind/keycloak/manifests/keycloak-instance.yaml`. Keep operator
+   and server tags on the same version.
+3. **Review the CRD diff** (`keycloaks`, `keycloakrealmimports`, …) in the
+   regenerated file. CRDs sync at wave `0`; follow Keycloak's upstream
+   CRD-upgrade guidance and never let a Keycloak CR sync before its CRD.
+4. **Validate (C):** the script runs `yq` on its output; also
+   `validate-helm.sh` templates the reused `cloudnative-pg-cluster` chart with
+   the keycloak DB values. Review the git diff before committing.
+
+> The local toy installer `kind/scripts/update_keycloak.sh` uses the same
+> kustomize mechanism but targets the non-GitOps `kind/` manifests and upstream
+> images; the GitOps vendoring script above is the source of truth for
+> `infrastructure/`.
+
+The **database** for Keycloak reuses the `cloudnative-pg-cluster` chart — bump it
+via the normal tracks (A/B) against `environments/kind/keycloak/db-cluster-values.yaml`.

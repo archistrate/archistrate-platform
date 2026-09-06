@@ -69,3 +69,17 @@ charts:
     upstreamRepo: "oci://quay.io/strimzi-helm"
     upstreamName: "strimzi-kafka-operator"
     version: "1.1.0"
+
+# ---------------------------------------------------------------------------
+# NOTE — Keycloak has NO Helm chart. The Keycloak Operator ships as a single
+# raw install manifest, VENDORED at
+#   infrastructure/products/keycloak/operator/keycloak-operator.yaml
+# and delivered by the kind-keycloak ApplicationSet as a `type: path` source (no
+# `charts:` entry here, and mirror-charts.sh does not touch it). Its images ARE
+# tracked/mirrored normally (images/keycloak-operator, images/keycloak). Bump
+# the operator by re-running scripts/staging/vendor-keycloak-operator.sh (renders
+# the official cluster-wide kustomize base) — see UPGRADING.md "Special case —
+# operator with NO Helm chart (Keycloak)". Keycloak's database reuses the
+# cloudnative-pg-cluster chart pinned above (a dedicated Cluster in the keycloak
+# namespace).
+# ---------------------------------------------------------------------------

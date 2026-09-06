@@ -1,0 +1,98 @@
+# ---------------------------------------------------------------------------
+# Keycloak database — CloudNativePG CLUSTER chart values (kind).
+#
+# Chart: infrastructure/charts/cloudnative-pg-cluster (cnpg/cluster 0.8.1) — the
+# SAME shared chart the app-tier postgres uses, but a FULLY INDEPENDENT cluster
+# in the `keycloak` namespace. This is the root-of-trust store: decoupled from
+# application-database scaling/maintenance/outages.
+#
+# Surrounding raw manifests (StorageClass/PVs, ESO, NetworkPolicy) live in
+# infrastructure/environments/kind/keycloak/manifests/. Credentials referenced
+# below (keycloak-db-app, keycloak-db-superuser) are materialised by ESO — see
+# manifests/db-secrets.yaml.
+# ---------------------------------------------------------------------------
+
+# Service becomes keycloak-db-rw (primary) / keycloak-db-ro (replicas). Keep in
+# sync with the Keycloak CR db.host and the NetworkPolicy cnpg.io/cluster label.
+fullnameOverride: keycloak-db
+
+type: postgresql
+
+version:
+  postgresql: "18"
+
+mode: standalone
+
+cluster:
+  # HA: 1 primary + 1 replica (reader). True HA would spread across nodes; kind
+  # uses a single worker, so both land on distributed-cluster-worker.
+  instances: 2
+
+  imageName: "ghcr.io/senglehardt/images/postgresql:18.4"
+  imagePullPolicy: IfNotPresent
+
+  storage:
+    size: 5Gi
+    # Dedicated Retain StorageClass — see manifests/storage.yaml.
+    storageClass: keycloak-db-local-path
+
+  # Break-glass local DBA: superuser ENABLED with a native-secret password
+  # (keycloak-db-superuser). This is the root store's independent local auth —
+  # it never depends on Keycloak SSO to log into itself.
+  enableSuperuserAccess: true
+  superuserSecret: keycloak-db-superuser
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "1"
+      memory: "512Mi"
+
+  # Single-node kind: co-locate rather than fail scheduling on anti-affinity.
+  affinity:
+    topologyKey: kubernetes.io/hostname
+
+  enablePDB: true
+
+  monitoring:
+    enabled: false
+
+  postgresql:
+    # LOCAL AUTH via SCRAM-SHA-256 (password in a native k8s Secret).
+    # NOTE: TLS is NOT yet enforced here to keep the Keycloak JDBC connection
+    # simple on kind. mTLS between Keycloak and Postgres is a FUTURE hardening
+    # step (flip to `hostssl ... scram-sha-256` + client certs) — see
+    # platforms/keycloak/README.md "Storage auth (SCRAM now, mTLS later)".
+    pg_hba:
+      - host  all all all scram-sha-256
+      - local all all     peer
+
+  # Bootstrap the `keycloak` database owned by the `keycloak` role. The owner
+  # password is materialised by ESO (keycloak-db-app) and the SAME secret is
+  # consumed by the Keycloak CR for its JDBC connection.
+  initdb:
+    database: keycloak
+    owner: keycloak
+    secret:
+      name: keycloak-db-app
+
+  # ---------------------------------------------------------------------------
+  # FUTURE — high-frequency continuous WAL archiving to a SEPARATE, locked-down
+  # object store (the root-of-trust must be recoverable independently of the
+  # cluster). Placeholder only; wire a Barman/plugin object store + its secret
+  # per environment. Do NOT enable until the locked-down bucket exists.
+  # ---------------------------------------------------------------------------
+  # backup:
+  #   barmanObjectStore:
+  #     destinationPath: "s3://REPLACE-keycloak-wal-archive/"
+  #     endpointURL: "https://REPLACE-locked-down-endpoint"
+  #     s3Credentials:
+  #       accessKeyId:   { name: keycloak-wal-archive, key: ACCESS_KEY_ID }
+  #       secretAccessKey: { name: keycloak-wal-archive, key: SECRET_ACCESS_KEY }
+  #   retentionPolicy: "30d"
+
+# No declarative extra roles/databases — Keycloak owns its single database.
+backups:
+  enabled: false

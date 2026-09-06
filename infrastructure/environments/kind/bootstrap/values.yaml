@@ -12,7 +12,7 @@
 # ===========================================================================
 
 global:
-  targetRevision: "se3/feat_devops_process_update"
+  targetRevision: "main"
   environment: kind
   project: kind
   # Argo CD UI hostname (kgateway HTTPRoute + generated links).
@@ -34,17 +34,37 @@ project:
     - kagent
     - kagent-system
     - argo-workflows-system
-    #- keycloak-system
+    # Keycloak control-plane namespace (operator). The data-plane namespace
+    # `keycloak` is owned by the scoped keycloak-tenant project below, not this
+    # (privileged `kind`) one — but Argo CD still needs it whitelisted as a
+    # destination for the privileged prereq/storage elements, so list both.
+    - keycloak-system
+    - keycloak
 
-# Subset bootstrap — deploy only SOME products without deleting files. Uncomment
-# `include` to have the self-managed kind-applicationsets root reconcile just
-# these tiers. Empty/absent = all files under applicationsets/ are deployed.
-# The example below brings up Argo CD (always) + external-secrets (shared-infra)
-# + postgres + kagent, and leaves out kafka and argo-workflows.
-# applicationSets:
-#   include: "{kind-shared-infra.yaml,kind-postgres.yaml,kind-kagent.yaml}"
+# --- Scoped tenant AppProject(s) (bootstrap templates/additional-projects.yaml)
+# keycloak-tenant: the identity DATA-PLANE project. DEFAULT-DENY on cluster-
+# scoped resources (empty clusterResourceWhitelist) so the tenant tier can NEVER
+# create CRDs/ClusterRoles — it may only lay down namespaced resources inside
+# `keycloak` (the CNPG Cluster, Keycloak CR, NetworkPolicy, Secrets, realm
+# import). The privileged control-plane elements (operator, prereq, storage) run
+# under the main `kind` project instead.
+additionalProjects:
+  - name: keycloak-tenant
+    description: "Keycloak identity data-plane — namespaced resources only (no cluster kinds)."
+    destinationNamespaces:
+      - keycloak
+    clusterResourceWhitelist: []
+    namespaceResourceWhitelist:
+      - group: "*"
+        kind: "*"
+
+# Subset bootstrap — deploy only SOME products without deleting files. This env
+# realises the isolated three-tier identity stack: shared-infra (ESO) +
+# postgres (shared CNPG operator) + keycloak (operator + app + dedicated DB).
+# Empty/absent `include` = all files under applicationsets/ are deployed; add the
+# other product files back to the brace-list to bring them up too.
 applicationSets:
-  include: "main" #"{kind-shared-infra.yaml}"
+  include: "{kind-shared-infra.yaml,kind-postgres.yaml,kind-keycloak.yaml}"
   exclude: ""
 
 # --- Argo CD HA sizing for kind (single-node: relax hard pod anti-affinity) ---
@@ -64,3 +84,48 @@ argo-cd:
     replicas: 2
   applicationSet:
     replicas: 2
+
+  # -------------------------------------------------------------------------
+  # Argo CD SSO via Keycloak (OIDC) + BREAK-GLASS local admin.
+  #
+  # Cyclic-dependency safety: Argo CD authenticates humans through Keycloak, but
+  # Argo CD also MANAGES Keycloak. So the local `admin` account is deliberately
+  # KEPT ENABLED (we do NOT set configs.cm.'admin.enabled': "false"). If Keycloak
+  # or its DB is down, admins bypass SSO and log in via the CLI/UI with the
+  # password in the native `argocd-initial-admin-secret`, then Sync the fix.
+  # Combined with selfHeal (already on for every Application), the controller
+  # also auto-repairs drift with no human login at all.
+  #
+  # DNS caveat (kind): the issuer below is Keycloak's PUBLIC frontend URL
+  # (iam.local). argocd-server must be able to resolve it in-cluster for
+  # OIDC discovery — add a hostAlias / CoreDNS rewrite mapping iam.local
+  # to the kgateway service, or front Keycloak with an in-cluster DNS name. Until
+  # that is wired, SSO login is configured but not end-to-end verified (the local
+  # admin is unaffected). See platforms/keycloak/README.md "Argo CD SSO".
+  # -------------------------------------------------------------------------
+  configs:
+    cm:
+      url: "https://cd.argo.local"
+      oidc.config: |
+        name: Keycloak
+        issuer: https://iam.local/realms/platform
+        clientID: argocd
+        clientSecret: $oidc.keycloak.clientSecret
+        requestedScopes: ["openid", "profile", "email", "groups"]
+        requestedIDTokenClaims:
+          groups:
+            essential: true
+    rbac:
+      # Members of the Keycloak `argocd-admins` group get admin; everyone else
+      # authenticated is read-only. The local `admin` account is unaffected.
+      policy.default: "role:readonly"
+      policy.csv: |
+        g, argocd-admins, role:admin
+      scopes: "[groups]"
+    secret:
+      # LOCAL DEV: seed the OIDC client secret into argocd-secret so the config
+      # above resolves $oidc.keycloak.clientSecret. Must match the `argocd`
+      # client secret in the Keycloak realm import (realm-import.yaml). In
+      # dev/prod, source this from a vault / ExternalSecret instead of Git.
+      extra:
+        oidc.keycloak.clientSecret: "change-me-argocd-oidc-client-secret"

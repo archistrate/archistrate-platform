@@ -26,10 +26,13 @@ command -v yq   >/dev/null 2>&1 || { echo "Error: yq is required.";   exit 1; }
 
 environments=("$@"); [[ ${#environments[@]} -eq 0 ]] && environments=(kind dev prod)
 
-# chart dir : values path (relative to infrastructure/environments/<env>/)
+# chart dir : one or more values paths (space-separated, relative to
+# infrastructure/environments/<env>/). A chart may be rendered with several
+# per-product values files (e.g. cloudnative-pg-cluster backs both the app-tier
+# postgres and the dedicated keycloak database).
 declare -A CHART_VALUES=(
   ["cloudnative-pg-operator"]="postgres/operator-values.yaml"
-  ["cloudnative-pg-cluster"]="postgres/cluster-values.yaml"
+  ["cloudnative-pg-cluster"]="postgres/cluster-values.yaml keycloak/db-cluster-values.yaml"
   ["external-secrets"]="external-secrets/operator-values.yaml"
   ["argo-cd"]="argo-cd/server-values.yaml"
   ["strimzi-kafka-operator"]="kafka/values.yaml"
@@ -55,10 +58,11 @@ for chart in "${!CHART_VALUES[@]}"; do
   cdir="$CHARTS/$chart"
   [[ -f "$cdir/Chart.yaml" ]] || { echo "  skip $chart (not vendored)"; continue; }
   for env in "${environments[@]}"; do
-    vfile="$ENVS/$env/${CHART_VALUES[$chart]}"
-    [[ -f "$vfile" ]] || { echo "  skip $chart/$env (no values)"; continue; }
+    for vrel in ${CHART_VALUES[$chart]}; do
+    vfile="$ENVS/$env/${vrel}"
+    [[ -f "$vfile" ]] || { echo "  skip $chart/$env (no values: $vrel)"; continue; }
 
-    echo "--- $chart [$env] ---"
+    echo "--- $chart [$env] ($vrel) ---"
     if helm lint "$cdir" -f "$vfile" >/tmp/lint.$$ 2>&1; then
       echo "  lint     ok"
     else
@@ -70,6 +74,7 @@ for chart in "${!CHART_VALUES[@]}"; do
       echo "  template FAIL"; sed 's/^/    /' /tmp/tmpl.$$; rc=1
     fi
     rm -f /tmp/lint.$$ /tmp/tmpl.$$
+    done
   done
 done
 

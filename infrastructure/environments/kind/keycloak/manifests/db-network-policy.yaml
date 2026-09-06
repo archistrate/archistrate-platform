@@ -1,0 +1,60 @@
+# ---------------------------------------------------------------------------
+# Keycloak database — default-deny NetworkPolicy (data-plane firewall).
+#
+# Save/apply target: the secure `keycloak` data-plane namespace.
+#
+# This operates on a DEFAULT-DENY model: it blocks ALL ingress to the
+# CloudNativePG database pods (cnpg.io/cluster: keycloak-db) EXCEPT the traffic
+# explicitly allowed below. The user-authored core rule is "only pods carrying
+# the official Keycloak label may reach :5432". Two additional rules are
+# REQUIRED for the HA cluster to actually function (without them CNPG cannot
+# health-check or replicate and the cluster never becomes Ready):
+#
+#   1. Keycloak application pods  -> :5432   (the identity engine; the ONLY
+#                                             external consumer — user's rule)
+#   2. Intra-cluster replication  -> :5432   (primary <-> replica streaming)
+#   3. CNPG operator (cnpg-system) -> :5432 + :8000 (instance-manager status API
+#                                             used for failover/health)
+#
+# Everything else — app-tier postgres, other namespaces, the gateway — is denied.
+# This is the "blast shield" around the root of trust.
+# ---------------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-only-keycloak-to-postgres
+  namespace: keycloak
+spec:
+  # Apply specifically to the Keycloak CloudNativePG database pods.
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: keycloak-db
+  policyTypes:
+    - Ingress
+  ingress:
+    # 1. Keycloak application pods only (the user-authored core rule).
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: keycloak
+      ports:
+        - protocol: TCP
+          port: 5432
+    # 2. Intra-cluster streaming replication between CNPG pods.
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: keycloak-db
+      ports:
+        - protocol: TCP
+          port: 5432
+    # 3. CNPG operator: postgres port + instance-manager status API (8000).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000

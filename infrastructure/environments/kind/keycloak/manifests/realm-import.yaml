@@ -1,0 +1,82 @@
+# ---------------------------------------------------------------------------
+# Keycloak realm import — Argo CD SSO client.
+#
+# Creates the `platform` realm with a confidential `argocd` OIDC client and an
+# `argocd-admins` group used by Argo CD RBAC (group -> role:admin). The operator
+# applies this via a one-shot import Job against the RUNNING instance — this
+# works because we use a real Postgres DB (it does NOT work with db.vendor
+# dev-file, where the import runs against a throwaway H2 file).
+#
+# Re-applying only re-imports on generation change; edits made in the Admin
+# Console to an already-imported realm are NOT reverted unless metadata bumps.
+#
+# SECURITY NOTE: the client `secret` is inlined here for LOCAL dev convenience.
+# In dev/prod, provision the client with the `KeycloakOIDCClient` CRD using
+# `auth.secretRef` (or a vault-injected value) so the secret never lands in Git.
+# The matching value must also be present in Argo CD's `argocd-secret` under the
+# key `oidc.keycloak.clientSecret` (see environments/kind/bootstrap/values.yaml
+# and platforms/keycloak/README.md "Argo CD SSO").
+# ---------------------------------------------------------------------------
+apiVersion: k8s.keycloak.org/v2beta1
+kind: KeycloakRealmImport
+metadata:
+  name: platform-realm
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm:
+    realm: platform
+    enabled: true
+    displayName: Platform
+    clients:
+      - clientId: argocd
+        name: Argo CD
+        enabled: true
+        protocol: openid-connect
+        publicClient: false
+        standardFlowEnabled: true
+        directAccessGrantsEnabled: false
+        # LOCAL DEV secret — replace via KeycloakOIDCClient/secretRef in dev/prod.
+        secret: change-me-argocd-oidc-client-secret
+        redirectUris:
+          - "https://cd.argo.local/auth/callback"
+          - "http://cd.argo.local/auth/callback"
+        webOrigins:
+          - "https://cd.argo.local"
+        defaultClientScopes:
+          - openid
+          - profile
+          - email
+          - groups
+        protocolMappers:
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-group-membership-mapper
+            config:
+              "claim.name": "groups"
+              "full.path": "false"
+              "id.token.claim": "true"
+              "access.token.claim": "true"
+              "userinfo.token.claim": "true"
+    clientScopes:
+      - name: groups
+        protocol: openid-connect
+        attributes:
+          "include.in.token.scope": "true"
+          "display.on.consent.screen": "false"
+    groups:
+      - name: argocd-admins
+    # Seed a break-glass-adjacent SSO admin for testing the Argo CD login flow.
+    users:
+      - username: argocd-admin
+        enabled: true
+        email: argocd-admin@example.com
+        emailVerified: true
+        firstName: Argo
+        lastName: Admin
+        groups:
+          - /argocd-admins
+        credentials:
+          - type: password
+            value: change-me-argocd-admin
+            temporary: false

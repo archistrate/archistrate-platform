@@ -1,0 +1,82 @@
+# ---------------------------------------------------------------------------
+# Keycloak database — dedicated storage (kind).
+#
+# The Keycloak root-of-trust database is FULLY INDEPENDENT of the application-
+# tier postgres. It gets its OWN StorageClass (keycloak-db-local-path, Retain)
+# and its OWN static local PersistentVolumes pinned to the single kind worker
+# node — so keycloak data survives PVC deletion and is never entangled with
+# app-database scaling/maintenance.
+#
+# 2 PVs back the 2-instance HA cluster (1 primary + 1 replica). PVCs are NOT
+# pre-created here — CloudNativePG creates them with its own annotations and they
+# bind to these PVs by StorageClass + capacity + accessMode match.
+#
+# KIND note: the host paths (/opt/keycloak-db-data/instance-*) must exist inside
+# the kind worker container. In production replace this file with your cloud
+# StorageClass and let CNPG provision PVCs dynamically.
+# ---------------------------------------------------------------------------
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: keycloak-db-local-path
+  annotations:
+    storageclass.kubernetes.io/description: >
+      Dedicated StorageClass for the Keycloak CloudNativePG database.
+      Retain policy — PV data survives PVC deletion (root-of-trust protection).
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: keycloak-db-pv-1
+  labels:
+    app: keycloak-db
+    instance: "1"
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: keycloak-db-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/keycloak-db-data/instance-1
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - distributed-cluster-worker
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: keycloak-db-pv-2
+  labels:
+    app: keycloak-db
+    instance: "2"
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: keycloak-db-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/keycloak-db-data/instance-2
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - distributed-cluster-worker

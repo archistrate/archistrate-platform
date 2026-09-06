@@ -1,0 +1,200 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — keycloak tier (kind). EXPLICIT / static. ISOLATED tier.
+#
+# Keycloak is kept in its OWN ApplicationSet (not folded into shared-infra) so
+# the identity root-of-trust has an independent, reviewable delivery pipeline.
+# It CONSUMES the shared operators from the other tiers rather than shipping its
+# own copies:
+#   * External Secrets Operator  <- kind-shared-infra.yaml
+#   * CloudNativePG operator     <- kind-postgres.yaml  (the shared PostgreSQL
+#                                    infrastructure) — Keycloak deploys its OWN
+#                                    dedicated CNPG *Cluster* here.
+#
+# TWO-APPLICATION / TWO-PROJECT security split (per-element `project`):
+#   * project `kind`            (privileged) — prereq (namespaces + RBAC),
+#     operator (CRDs + ClusterRoles), db storage (StorageClass + PVs). These are
+#     the cluster-scoped, control-plane resources.
+#   * project `keycloak-tenant` (scoped, NO cluster resources) — db secrets,
+#     NetworkPolicy, the CNPG Cluster, the Keycloak CR, HTTPRoute, realm import.
+#     Intentionally banned from creating CRDs/ClusterRoles.
+#
+# RollingSync waves: -2 prereq -> 0 operator/CRDs/storage/secrets/netpol ->
+# 1 database -> 2 keycloak app + route + realm import.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-keycloak
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: keycloak
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+  generators:
+    - list:
+        elements:
+          # ---- CONTROL PLANE (privileged `kind` project) ------------------
+          - name: kind-keycloak-prereq
+            namespace: keycloak-system
+            project: kind
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/keycloak/manifests/prereq
+          - name: kind-keycloak-operator
+            namespace: keycloak-system
+            project: kind
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/products/keycloak/operator
+          - name: kind-keycloak-db-storage
+            namespace: keycloak
+            project: kind
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/keycloak/manifests
+            directoryInclude: storage.yaml
+          # ---- DATA PLANE (scoped `keycloak-tenant` project) --------------
+          - name: kind-keycloak-db-secrets
+            namespace: keycloak
+            project: keycloak-tenant
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/keycloak/manifests
+            directoryInclude: db-secrets.yaml
+          - name: kind-keycloak-db-netpol
+            namespace: keycloak
+            project: keycloak-tenant
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/keycloak/manifests
+            directoryInclude: db-network-policy.yaml
+          - name: kind-keycloak-db
+            namespace: keycloak
+            project: keycloak-tenant
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/cloudnative-pg-cluster
+            releaseName: keycloak-db
+            valuesFile: infrastructure/environments/kind/keycloak/db-cluster-values.yaml
+          - name: kind-keycloak-app
+            namespace: keycloak
+            project: keycloak-tenant
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/keycloak/manifests
+            directoryInclude: keycloak-instance.yaml
+          - name: kind-keycloak-networking
+            namespace: keycloak
+            project: keycloak-tenant
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/keycloak/manifests
+            directoryInclude: networking.yaml
+          - name: kind-keycloak-realm
+            namespace: keycloak
+            project: keycloak-tenant
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/keycloak/manifests
+            directoryInclude: realm-import.yaml
+  template:
+    metadata:
+      name: kind-keycloak-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: keycloak
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      project: {{ .project }}
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}
