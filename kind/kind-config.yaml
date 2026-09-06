@@ -83,6 +83,13 @@ nodes:
     hostPath:
   - containerPath: /opt/argo-events-jetstream-data/node-2
     hostPath:
+  # Keycloak DB (CloudNativePG) local PVs — one per instance (Retain). containerPaths
+  # MUST match the PV .local.path values in
+  # infrastructure/environments/kind/keycloak/manifests/storage.yaml.
+  - containerPath: /opt/keycloak-db-data/instance-1
+    hostPath:
+  - containerPath: /opt/keycloak-db-data/instance-2
+    hostPath:
   # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json; see control-plane note).
   - containerPath: /var/lib/kubelet/config.json
     hostPath:

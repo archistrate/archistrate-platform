@@ -72,7 +72,7 @@ under two AppProjects** — the control plane and the data plane.
                                                   │  • Services keycloak-db-rw / -ro            │
                                                   │ NetworkPolicy (default-deny :5432)          │
                                                   │ Secrets: keycloak-db-app, -superuser,       │
-                                                  │          keycloak-initial-admin (ESO)       │
+                                                  │          keycloak-bootstrap-admin (ESO)       │
                                                   │ KeycloakRealmImport (argocd OIDC client)    │
                                                   └─────────────────────────────────────────────┘
 ```
@@ -115,8 +115,9 @@ cluster-wide/global resources live here.
   - `keycloak-db-app` — SCRAM-SHA-256 DB credential (owner role **and** Keycloak
     JDBC user — one source of truth).
   - `keycloak-db-superuser` — CNPG superuser (local break-glass DBA).
-  - `keycloak-initial-admin` — first Keycloak master-console admin.
-
+  - `keycloak-bootstrap-admin` — first Keycloak master-console admin. Must NOT
+    be named `keycloak-initial-admin` (`<CR-name>-initial-admin`), which the
+    operator reserves for its own auto-generated secret.
 ---
 
 ## Isolation: why Keycloak gets its own everything
@@ -259,14 +260,29 @@ role:admin`; default `role:readonly`) and the client secret live in
 > **The one exception.** Because we use Keycloak to protect Argo CD, keeping that
 > break-glass local account is **mandatory**, not optional.
 
-### Known limitation — split-horizon DNS (validate later)
+### Split-horizon DNS (resolved)
 
-The OIDC `issuer` is Keycloak's **public** URL `https://iam.local/realms/platform`.
-`argocd-server` must resolve that name **in-cluster** for OIDC discovery. On kind,
-`/etc/hosts` only exists on the host, so full end-to-end SSO login needs a
-`hostAlias` on `argocd-server` (or a CoreDNS rewrite) mapping `iam.local`
-to the kgateway service. Until that is wired, **SSO is configured but not e2e
-verified — the local admin is unaffected.**
+The OIDC `issuer` is Keycloak's **public** URL `https://iam.local/realms/platform`,
+and it must be identical for the browser redirect and the in-cluster discovery /
+token exchange — so `argocd-server` cannot substitute an internal
+`keycloak-service.keycloak.svc` name. On kind, `/etc/hosts` maps `iam.local` only
+on the host, so in-cluster resolution is provided by a **CoreDNS `rewrite`**
+(wired in [deploy-kgateway.sh](../../kind/scripts/deploy-kgateway.sh)) that points
+`iam.local` at the kgateway Service
+(`distributed-gateway.kgateway-system.svc.cluster.local`). Two related kind-only
+settings complete the loop:
+
+- **TLS trust:** the gateway serves a self-signed dev cert (generated per-machine,
+  not in git), so `oidc.tls.insecure.skip.verify: "true"` is set in
+  [bootstrap/values.yaml](../../infrastructure/environments/kind/bootstrap/values.yaml)
+  (use a CA-signed cert / `oidc.config` `rootCA` in dev/prod).
+- **Scopes:** Argo CD requests `openid profile email`; the `groups` claim is
+  emitted by the `argocd` client's dedicated group mapper. The realm import must
+  **not** override the realm's built-in default client scopes (doing so drops
+  `profile`/`email` and Keycloak then rejects the login with `invalid_scope`).
+
+SSO login is now **end-to-end verified**; the local `admin` remains the
+break-glass path.
 
 ---
 
@@ -279,7 +295,7 @@ Add hosts entries (the keycloak secret-seeder / bootstrap does this):
 127.0.0.1   cd.argo.local
 ```
 
-- Keycloak console: `https://iam.local` (admin from `keycloak-initial-admin`).
+- Keycloak console: `https://iam.local` (admin from `keycloak-bootstrap-admin`).
 - Argo CD: `https://cd.argo.local` — "LOG IN VIA KEYCLOAK" **or** the local admin.
 
 ---

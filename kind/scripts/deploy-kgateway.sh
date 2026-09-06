@@ -236,6 +236,30 @@ kubectl rollout status deployment/distributed-gateway -n "$KGATEWAY_NAMESPACE" -
 echo "Applying shared mock-oauth JWKS endpoint (DirectResponse + HTTPRoute)..."
 kubectl apply -k "$DEVENV_DIR/infrastructure/environments/kind/mock-oauth/manifests"
 
+# --- In-cluster DNS for iam.local (split-horizon fix for Argo CD OIDC) --------
+# On the HOST, /etc/hosts maps iam.local -> 127.0.0.1 (kgateway). But IN-CLUSTER
+# pods (argocd-server doing Keycloak OIDC discovery at
+# https://iam.local/realms/platform) have no such mapping, so CoreDNS returns
+# NXDOMAIN ("no such host"). Add a CoreDNS `rewrite` so iam.local resolves to the
+# kgateway proxy Service, letting the OIDC handshake complete in-cluster. See
+# platforms/keycloak/README.md "Known limitation — split-horizon DNS".
+GATEWAY_FQDN="distributed-gateway.${KGATEWAY_NAMESPACE}.svc.cluster.local"
+echo "Ensuring CoreDNS rewrite: iam.local -> ${GATEWAY_FQDN}..."
+COREFILE="$(kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')"
+if ! grep -q "rewrite name iam.local " <<<"$COREFILE"; then
+    NEW_COREFILE="$(awk -v tgt="$GATEWAY_FQDN" '
+        /^\.:53 \{/ { print; print "    rewrite name iam.local " tgt; next }
+        { print }
+    ' <<<"$COREFILE")"
+    kubectl -n kube-system create configmap coredns \
+        --from-literal=Corefile="$NEW_COREFILE" \
+        --dry-run=client -o yaml | kubectl apply -f -
+    kubectl -n kube-system rollout restart deployment coredns
+    echo "  CoreDNS rewrite added; CoreDNS restarting."
+else
+    echo "  CoreDNS rewrite already present; skipping."
+fi
+
 
 echo ""
 echo "=== kgateway deployed successfully ==="

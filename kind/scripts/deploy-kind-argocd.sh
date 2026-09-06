@@ -46,6 +46,8 @@ mkdir -p \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-0" \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-1" \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-2" \
+    "$LOCAL_MOUNT/keycloak-db-data/instance-1" \
+    "$LOCAL_MOUNT/keycloak-db-data/instance-2" \
     "$LOCAL_MOUNT/kagent"
 # Let the non-root pod UIDs create their data inside these mounts. Done here —
 # before any pod starts and while you still own these freshly-created dirs (so
@@ -58,6 +60,8 @@ chmod 777 \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-0" \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-1" \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-2" \
+    "$LOCAL_MOUNT/keycloak-db-data/instance-1" \
+    "$LOCAL_MOUNT/keycloak-db-data/instance-2" \
     "$LOCAL_MOUNT/kagent"
 
 # Strimzi KRaft records a cluster ID in its data dir. A full kind recreate makes
@@ -96,6 +100,8 @@ fill_mount /opt/strimzi-kafka-data/node-2 "$LOCAL_MOUNT/strimzi-kafka-data/node-
 fill_mount /opt/argo-events-jetstream-data/node-0 "$LOCAL_MOUNT/argo-events-jetstream-data/node-0"
 fill_mount /opt/argo-events-jetstream-data/node-1 "$LOCAL_MOUNT/argo-events-jetstream-data/node-1"
 fill_mount /opt/argo-events-jetstream-data/node-2 "$LOCAL_MOUNT/argo-events-jetstream-data/node-2"
+fill_mount /opt/keycloak-db-data/instance-1 "$LOCAL_MOUNT/keycloak-db-data/instance-1"
+fill_mount /opt/keycloak-db-data/instance-2 "$LOCAL_MOUNT/keycloak-db-data/instance-2"
 fill_mount /opt/kagent-data "$LOCAL_MOUNT/kagent"
 
 # --- Node-level GHCR auth (kubelet config.json) -----------------------------

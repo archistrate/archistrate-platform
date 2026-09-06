@@ -18,7 +18,7 @@ metadata:
   labels:
     {{- include "bootstrap.labels" . | nindent 4 }}
   finalizers:
-    - resources-finalizer.argocd.argoproj.io
+    - resources-finalizer.argocd.argoproj.io/foreground
 spec:
   description: {{ printf "%s environment — ApplicationSet-driven products." .Values.global.environment | quote }}
   sourceRepos:

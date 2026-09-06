@@ -43,11 +43,11 @@ spec:
           - "http://cd.argo.local/auth/callback"
         webOrigins:
           - "https://cd.argo.local"
-        defaultClientScopes:
-          - openid
-          - profile
-          - email
-          - groups
+        # No defaultClientScopes override — the client inherits the realm's
+        # built-in default scopes (profile, email, roles, web-origins, basic…),
+        # so `openid profile email` requested by Argo CD all validate. The groups
+        # claim is emitted by the dedicated mapper below (always applied), so no
+        # separate `groups` client scope is needed.
         protocolMappers:
           - name: groups
             protocol: openid-connect
@@ -58,12 +58,6 @@ spec:
               "id.token.claim": "true"
               "access.token.claim": "true"
               "userinfo.token.claim": "true"
-    clientScopes:
-      - name: groups
-        protocol: openid-connect
-        attributes:
-          "include.in.token.scope": "true"
-          "display.on.consent.screen": "false"
     groups:
       - name: argocd-admins
     # Seed a break-glass-adjacent SSO admin for testing the Argo CD login flow.

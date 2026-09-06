@@ -23,7 +23,7 @@ metadata:
   labels:
     {{- include "bootstrap.labels" . | nindent 4 }}
   finalizers:
-    - resources-finalizer.argocd.argoproj.io
+    - resources-finalizer.argocd.argoproj.io/foreground
 spec:
   project: {{ .Values.global.project | quote }}
   source:

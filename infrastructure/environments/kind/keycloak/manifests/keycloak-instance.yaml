@@ -8,8 +8,8 @@
 #   * 2 instances (HA).
 #   * DB credentials + JDBC user come from the ESO-materialised keycloak-db-app
 #     secret (SCRAM-SHA-256; the SAME secret CNPG uses for the owner role).
-#   * First master-console admin from keycloak-initial-admin (break-glass identity
-#     admin — stays valid even if external SSO federation breaks).
+#   * First master-console admin from keycloak-bootstrap-admin (break-glass
+#     identity admin — stays valid even if external SSO federation breaks).
 #   * A pod label app.kubernetes.io/name=keycloak is injected so the
 #     default-deny db NetworkPolicy can select the app pods as the ONLY client.
 # ---------------------------------------------------------------------------
@@ -41,10 +41,12 @@ spec:
       key: password
 
   # Pin the first master-realm admin (else the operator generates a random
-  # temp-admin). Break-glass identity administrator.
+  # temp-admin). Break-glass identity administrator. The secret must NOT be named
+  # `keycloak-initial-admin` — that `<CR-name>-initial-admin` name is reserved
+  # for the operator's own auto-generated secret.
   bootstrapAdmin:
     user:
-      secret: keycloak-initial-admin
+      secret: keycloak-bootstrap-admin
 
   # Skip the optimized/augmented image build path (dynamic entrypoint config).
   startOptimized: false
