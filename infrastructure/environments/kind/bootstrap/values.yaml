@@ -104,8 +104,12 @@ argo-cd:
   # -------------------------------------------------------------------------
   configs:
     cm:
-      # Admin is currently disabled here, which contradicts the comments above about the local `admin` account being kept enabled for breaking glass.
-      admin.enabled: false
+      # -- Timeout to discover if a new manifests version got published to the repository
+      timeout.reconciliation: 60s
+      # -- Maximum jitter added to the reconciliation timeout to spread out refreshes and reduce repo-server load
+      timeout.reconciliation.jitter: 30s
+      # break glass: keep the local `admin` account enabled for emergency access
+      admin.enabled: true
       url: "https://cd.argo.local"
       # KIND ONLY: the OIDC issuer (iam.local) is fronted by kgateway with a
       # self-signed dev cert (generated per-machine by deploy-kgateway.sh, not in
