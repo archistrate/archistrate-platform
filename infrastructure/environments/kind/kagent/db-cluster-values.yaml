@@ -1,0 +1,87 @@
+# ---------------------------------------------------------------------------
+# kagent database — CloudNativePG CLUSTER chart values (kind).
+#
+# Chart: infrastructure/charts/cloudnative-pg-cluster (cnpg/cluster) — the SAME
+# shared chart keycloak/postgres use, deployed as a dedicated cluster in the
+# `kagent-system` namespace (control-plane: it backs the controller, which also
+# lives there). It replaces the chart's dev-only BUNDLED PostgreSQL (disabled in
+# values.yaml) with a proper HA CloudNativePG cluster. The `kagent` namespace is
+# reserved for workloads (agents + MCP servers).
+#
+# Delivered by the kind-kagent ApplicationSet as `kind-kagent-db` at sync-wave 1,
+# BEFORE the controller (wave 2). The CNPG operator (shared, from kind-postgres)
+# generates the `kagent-db-app` Secret (username/password/uri/...); the kagent
+# controller reads its connection URI from that Secret's `uri` key (mounted via
+# controller.volumes in values.yaml, POSTGRES_DATABASE_URL_FILE). Colocating the
+# cluster with the controller keeps that Secret mount in-namespace.
+#
+# Argo CD RBAC: the Cluster CR and its generated resources are namespaced in
+# `kagent-system`, already covered by the wave -2 argocd-appcontroller-ns Role
+# (manifests/prereq/argocd-rbac.yaml). The shared CNPG operator watches all
+# namespaces, so no extra grant is needed here.
+# ---------------------------------------------------------------------------
+
+# Services become kagent-db-rw (primary) / kagent-db-ro (replicas). The CNPG-
+# generated kagent-db-app Secret `uri` targets kagent-db-rw.
+fullnameOverride: kagent-db
+
+type: postgresql
+
+version:
+  postgresql: "18"
+
+mode: standalone
+
+cluster:
+  # HA: 1 primary + 1 replica (reader) = 2 instances, as requested. True HA
+  # spreads across nodes; kind is single-worker, so both co-locate (affinity
+  # below).
+  instances: 2
+
+  imageName: "ghcr.io/senglehardt/images/postgresql:18.4"
+  imagePullPolicy: IfNotPresent
+
+  storage:
+    size: 2Gi
+    # Empty -> kind's default StorageClass (rancher local-path) provisions the
+    # PVCs dynamically. A dedicated static Retain StorageClass (see keycloak's
+    # manifests/storage.yaml) is a future hardening step if the kagent DB must
+    # survive `kind delete`.
+    storageClass: ""
+
+  # No external superuserSecret — the operator manages the postgres superuser
+  # password in an auto-generated secret (enableSuperuserAccess default true).
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "1"
+      memory: "512Mi"
+
+  # Single-node kind: co-locate the two instances rather than fail scheduling on
+  # the default hard pod anti-affinity.
+  affinity:
+    topologyKey: kubernetes.io/hostname
+
+  enablePDB: true
+
+  monitoring:
+    enabled: false
+
+  postgresql:
+    # Local SCRAM-SHA-256 auth (password in the CNPG-generated native Secret).
+    pg_hba:
+      - host  all all all scram-sha-256
+      - local all all     peer
+
+  # Bootstrap the `kagent` database owned by the `kagent` role. With no
+  # `secret:` override, CNPG auto-generates the kagent-db-app Secret (including
+  # the `uri` connection string the controller consumes).
+  initdb:
+    database: kagent
+    owner: kagent
+
+backups:
+  enabled: false

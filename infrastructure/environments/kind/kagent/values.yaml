@@ -25,6 +25,23 @@ tag: "0.9.10"
 controller:
   watchNamespaces:
     - kagent
+  # trusted-proxy: the controller trusts the JWT that oauth2-proxy sets on the
+  # Authorization header (Keycloak SSO). See the oauth2-proxy block below.
+  auth:
+    mode: trusted-proxy
+  # Mount the CNPG-generated app Secret so the controller can read the DB
+  # connection URI from a file (database.postgres.urlFile below).
+  volumes:
+    - name: kagent-db-uri
+      secret:
+        secretName: kagent-db-app
+        items:
+          - key: uri
+            path: uri
+  volumeMounts:
+    - name: kagent-db-uri
+      mountPath: /etc/kagent/db
+      readOnly: true
   agentImage:
     registry: "ghcr.io/senglehardt/images"
     repository: "kagent-app"
@@ -84,8 +101,16 @@ kmcp:
 # Dev-only bundled PostgreSQL — mirrored postgres image.
 database:
   postgres:
+    # Point the controller at the dedicated CloudNativePG cluster (kind-kagent-db,
+    # wave 1) instead of the bundled DB. The connection URI is read from the
+    # CNPG-generated kagent-db-app Secret, mounted read-only at /etc/kagent/db
+    # via controller.volumes above.
+    urlFile: /etc/kagent/db/uri
     bundled:
-      enabled: true
+      # Disabled — replaced by the external CNPG cluster. Section retained (not
+      # removed) for reference / quick local fallback: set enabled: true and
+      # clear database.postgres.urlFile to switch back to the bundled instance.
+      enabled: false
       image:
         registry: "ghcr.io/senglehardt"
         repository: "images"
@@ -168,3 +193,54 @@ helm-agent:
   enabled: true
   namespaceOverride: "kagent"
   runtime: "go"
+
+# ---------------------------------------------------------------------------
+# SSO via Keycloak (OIDC) — bundled oauth2-proxy fronting the kagent UI.
+#
+# oauth2-proxy authenticates users against the shared Keycloak `platform` realm
+# (same issuer Argo CD uses) and forwards the JWT to the controller, which runs
+# in trusted-proxy mode (controller.auth.mode above). Reach the UI through the
+# oauth2-proxy HTTPRoute at https://kagent.local (manifests/networking.yaml);
+# add `127.0.0.1  kagent.local` to /etc/hosts on the host.
+#
+# The matching confidential client `kagent` (redirectUris + clientSecret) lives
+# in the Keycloak realm import (environments/kind/keycloak/manifests/
+# realm-import.yaml). Members of the `argocd-admins` group (or any authenticated
+# user — email-domain "*") pass the proxy.
+#
+# LOCAL DEV ONLY: clientSecret/cookieSecret are inlined here (same convention as
+# the Argo CD OIDC client secret and the realm import). In dev/prod source them
+# from a vault / ExternalSecret via oauth2-proxy.config.existingSecret instead.
+# ---------------------------------------------------------------------------
+oauth2-proxy:
+  enabled: true
+  # Control-plane resource: pin to kagent-system alongside the UI it fronts and
+  # the parent-chart kagent-oauth2-proxy-templates ConfigMap it mounts (both
+  # rendered there via the top-level namespaceOverride). Without this the
+  # subchart would deploy to the release namespace and fail to find the UI
+  # Service / templates ConfigMap.
+  namespaceOverride: "kagent-system"
+  redis:
+    enabled: false
+  sessionStorage:
+    type: cookie
+  config:
+    # Must match the `kagent` client in the Keycloak realm import.
+    clientID: "kagent"
+    clientSecret: "change-me-kagent-oidc-client-secret"
+    # oauth2-proxy requires a 16, 24, or 32 byte cookie secret (32 chars here).
+    cookieSecret: "changemekagentoauth2cookiesecret"
+  extraEnv:
+    # Keycloak issuer — resolved in-cluster via the CoreDNS iam.local rewrite
+    # wired by kind/scripts/deploy-kgateway.sh (same as Argo CD SSO).
+    - name: OIDC_ISSUER_URL
+      value: "https://iam.local/realms/platform"
+    - name: OIDC_REDIRECT_URL
+      value: "https://kagent.local/oauth2/callback"
+    # UI service is <release>-ui == kagent-ui.
+    - name: UPSTREAM_URL
+      value: "http://kagent-ui:8080"
+  extraArgs:
+    # KIND ONLY: iam.local is fronted by a self-signed dev cert, so skip OIDC
+    # provider cert verification. Use a CA-signed cert and remove in dev/prod.
+    ssl-insecure-skip-verify: true

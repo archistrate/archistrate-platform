@@ -1,16 +1,62 @@
 # kagent — status
 
-kagent is now onboarded as a GitOps product for **kind**. Argo CD reconciles it
-via the app-of-apps tree:
+kagent is onboarded as a GitOps product for **kind**. Argo CD reconciles it via
+the **app-of-applicationsets** tree: the self-managed `kind-applicationsets`
+root renders the static `applicationsets/kind-kagent.yaml` ApplicationSet, whose
+`list` generator + `templatePatch` render the component Applications below (it is
+NOT delivered by the legacy app-of-apps).
 
-- `releases/kind-kagent.yaml` — product parent (rendered by the `kind` root).
-- `releases/kind-kagent-crds.yaml` — kagent.dev + kmcp/substrate CRDs (wave 0).
-- `releases/kind-kagent-storage.yaml` — `kagent-local-path` StorageClass + PV
-  (wave 0); host dir `<LOCAL_MOUNT>/kagent` → node `/opt/kagent-data` via
-  `kind/kind-config.yaml` extraMounts (created by `kind/scripts/deploy-kind.sh`).
-- `releases/kind-kagent-controller.yaml` — controller, UI, kmcp, kagent-tools,
-  bundled PostgreSQL (wave 1). Images come from the GHCR mirror tracked in
-  `infrastructure/images/kagent/images.yaml`.
+Components (from `applicationsets/kind-kagent.yaml`):
+
+- `kind-kagent-prereq` (wave -2) — `kagent-system` + `kagent` namespaces and the
+  Argo CD controller RBAC (`manifests/prereq/`). The RBAC grants the app
+  controller full namespaced access in both, which also covers the
+  CloudNativePG `Cluster` CR and its generated resources below.
+
+**Namespace split** (control plane vs. workloads): `kagent-system` holds the
+control-plane resources — controller, UI, kagent-tools, kmcp, the **database**,
+and the **oauth2-proxy**; `kagent` is reserved for **workloads** — agents, MCP
+servers, and the ModelConfig/prompt CRs they consume. Keeping the DB and
+oauth2-proxy in `kagent-system` colocates them with the controller/UI that mount
+their Secret/ConfigMap (cross-namespace mounts are not possible).
+- `kind-kagent-crds` (wave 0) — kagent.dev + kmcp/substrate CRDs.
+- `kind-kagent-storage` (wave 0) — `kagent-local-path` StorageClass + PV
+  (host dir `<LOCAL_MOUNT>/kagent` → node `/opt/kagent-data` via
+  `kind/kind-config.yaml` extraMounts).
+- `kind-kagent-secrets` / `-modelconfig` / `-builtin-prompts` / pull secrets
+  (wave 0) — ESO wiring for `kagent-openai`, ModelConfig, prompts, GHCR pull
+  secrets.
+- `kind-kagent-db` (wave 1) — dedicated **CloudNativePG** cluster `kagent-db`
+  (`db-cluster-values.yaml`), **2 HA replicas** (1 primary + 1 reader) in the
+  `kagent-system` namespace, using the shared CNPG operator (from `kind-postgres`).
+  CNPG generates the `kagent-db-app` Secret (username/password/**uri**).
+- `kind-kagent-controller` (wave 2) — controller, UI, kmcp, kagent-tools,
+  oauth2-proxy (wave 2 so it starts only after the DB is Healthy). Images come
+  from the GHCR mirror tracked in `infrastructure/images/kagent/images.yaml`.
+- `kind-kagent-networking` (wave 2) — `kagent-route` HTTPRoute (in `kagent-system`)
+  exposing the bundled oauth2-proxy (SSO) at `https://kagent.local` via kgateway.
+
+## Database (external CloudNativePG, not bundled)
+
+The chart's dev-only **bundled** PostgreSQL is **disabled** in `values.yaml`
+(`database.postgres.bundled.enabled: false`, section retained for reference).
+The controller instead points at the `kagent-db` CNPG cluster: it reads the
+connection URI from the CNPG-generated `kagent-db-app` Secret, mounted read-only
+at `/etc/kagent/db/uri` via `controller.volumes`/`volumeMounts`, and consumed
+through `database.postgres.urlFile` (`POSTGRES_DATABASE_URL_FILE`).
+
+## SSO (Keycloak OIDC via bundled oauth2-proxy)
+
+The bundled `oauth2-proxy` subchart is enabled in `values.yaml` and fronts the
+UI, authenticating against the shared Keycloak `platform` realm (issuer
+`https://iam.local/realms/platform`, same as Argo CD). The controller runs in
+`trusted-proxy` mode and trusts the JWT oauth2-proxy sets on the Authorization
+header. The confidential `kagent` client (redirectUris + secret) is in the
+Keycloak realm import (`environments/kind/keycloak/manifests/realm-import.yaml`).
+
+Reach the UI at `https://kagent.local` — add `127.0.0.1  kagent.local` to
+`/etc/hosts`. LOCAL DEV: the OIDC client/cookie secrets are inlined (same
+convention as Argo CD SSO); move to a vault / `existingSecret` for dev/prod.
 
 Bootstrap prerequisites (namespace, Argo CD RBAC, pull secret) are applied by
 `scripts/bootstrap/deploy-kagent.sh` (invoked from `kind/scripts/deploy-kind.sh`).
@@ -21,10 +67,15 @@ the local backing Secret, and the wave-0 ExternalSecret materializes
 ## Follow-ups (optional)
 
 - [ ] Onboard dev/prod: populate `environments/{dev,prod}/kagent/values.yaml`
-      (currently placeholders) and add `{dev,prod}-kagent-*.yaml` releases +
-      AppProject destinations, then mirror images for those environments.
+      (currently placeholders) and add `{dev,prod}-kagent-*.yaml` ApplicationSets
+      + AppProject destinations, then mirror images for those environments.
 - [ ] Enable the optional demo tools (grafana-mcp, querydoc, argo-rollouts-agent)
       and mirror their images if/when needed — disabled in kind values today.
+- [ ] Harden the kagent DB with a dedicated static Retain StorageClass + PVs
+      (mirror keycloak's `manifests/storage.yaml`) if it must survive
+      `kind delete`; currently it uses kind's default dynamic StorageClass.
+- [ ] Move the oauth2-proxy client/cookie secrets and the Keycloak `kagent`
+      client secret out of Git to a vault / ExternalSecret for dev/prod.
 
 ### Permissions note
 If kagent pods hit permission errors on `/opt/kagent-data`, uncomment the

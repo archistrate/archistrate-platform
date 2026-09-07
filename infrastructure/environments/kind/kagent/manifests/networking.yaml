@@ -1,0 +1,61 @@
+# ---------------------------------------------------------------------------
+# kagent network exposure (raw manifest).
+#
+# HTTPRoute forwarding the shared kgateway HTTPS listener to the bundled
+# oauth2-proxy (Keycloak SSO), which in turn proxies the kagent UI. Both the
+# oauth2-proxy and the UI are control-plane resources, so they live in
+# kagent-system; this route lives there too (same namespace as the backend
+# Service) so no ReferenceGrant is needed. Hostname kagent.local matches the
+# oauth2-proxy OIDC_REDIRECT_URL in values.yaml. The oauth2-proxy Service is
+# <release>-oauth2-proxy on port 4180.
+#
+# Add `127.0.0.1  kagent.local` to /etc/hosts to reach it from the host.
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kagent-route
+  namespace: kagent-system
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - "kagent.local"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: kagent-oauth2-proxy
+          port: 4180
+          weight: 1
+---
+# HTTP -> HTTPS redirect for kagent.local (attaches to the gateway :80 http
+# listener). 301 permanent to the same host on https.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kagent-http-to-https
+  namespace: kagent-system
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - "kagent.local"
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

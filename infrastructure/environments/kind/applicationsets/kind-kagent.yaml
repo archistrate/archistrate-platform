@@ -1,10 +1,18 @@
 # ---------------------------------------------------------------------------
-# ApplicationSet — kagent tier (kind). EXPLICIT / static.
+# ApplicationSet — kagent tier (kind). EXPLICIT / static. Reconciled by the
+# kind app-of-applicationsets root (kind-applicationsets).
 #
-# RollingSync gates the controller (wave 1) behind wave 0, which includes
-# kagent-secrets (the ExternalSecret). The ExternalSecret is Healthy only when
+# RollingSync ordering:
+#   -2 prereq (namespaces + Argo CD RBAC)
+#    0 CRDs, storage, secrets, modelconfig, prompts, pull secrets, oauth2 SSO
+#    1 dedicated CloudNativePG database (kagent-db, 2 HA replicas)
+#    2 controller/UI/oauth2-proxy + UI HTTPRoute (depend on the DB being Healthy)
+#
+# Wave 0 includes kagent-secrets (the ExternalSecret); it is Healthy only when
 # ESO has materialised kagent-openai, so the controller won't start until ESO
 # is up + the OPENAI key is seeded (kagent-local-vault; see deploy-argo-cd.sh).
+# The controller reads its DB connection URI from the CNPG-generated
+# kagent-db-app Secret, so it is gated behind the wave-1 database.
 # ---------------------------------------------------------------------------
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -25,6 +33,7 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
   generators:
     - list:
         elements:
@@ -115,9 +124,21 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: querydoc-pull-secret.yaml
-          - name: kind-kagent-controller
+          - name: kind-kagent-db
             namespace: kagent
             wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/cloudnative-pg-cluster
+            releaseName: kagent-db
+            valuesFile: infrastructure/environments/kind/kagent/db-cluster-values.yaml
+          - name: kind-kagent-controller
+            namespace: kagent
+            wave: "2"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
@@ -127,6 +148,17 @@ spec:
             chart: infrastructure/charts/kagent
             releaseName: kagent
             valuesFile: infrastructure/environments/kind/kagent/values.yaml
+          - name: kind-kagent-networking
+            namespace: kagent
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: networking.yaml
   template:
     metadata:
       name: kind-kagent-placeholder
@@ -141,7 +173,9 @@ spec:
         server: https://kubernetes.default.svc
         namespace: argocd
       syncPolicy:
-        automated: { prune: true, selfHeal: true }
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
         syncOptions: [CreateNamespace=true, ServerSideApply=true]
         retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
   templatePatch: |

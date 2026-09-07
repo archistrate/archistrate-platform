@@ -58,6 +58,32 @@ spec:
               "id.token.claim": "true"
               "access.token.claim": "true"
               "userinfo.token.claim": "true"
+      # kagent SSO client — consumed by the bundled oauth2-proxy fronting the
+      # kagent UI (environments/kind/kagent/values.yaml `oauth2-proxy`). Same
+      # LOCAL DEV secret convention as argocd above.
+      - clientId: kagent
+        name: kagent
+        enabled: true
+        protocol: openid-connect
+        publicClient: false
+        standardFlowEnabled: true
+        directAccessGrantsEnabled: false
+        secret: change-me-kagent-oidc-client-secret
+        redirectUris:
+          - "https://kagent.local/oauth2/callback"
+          - "http://kagent.local/oauth2/callback"
+        webOrigins:
+          - "https://kagent.local"
+        protocolMappers:
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-group-membership-mapper
+            config:
+              "claim.name": "groups"
+              "full.path": "false"
+              "id.token.claim": "true"
+              "access.token.claim": "true"
+              "userinfo.token.claim": "true"
     groups:
       - name: argocd-admins
     # Seed a break-glass-adjacent SSO admin for testing the Argo CD login flow.

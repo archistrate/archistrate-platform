@@ -61,7 +61,9 @@ spec:
         server: https://kubernetes.default.svc
         namespace: argocd
       syncPolicy:
-        automated: { prune: true, selfHeal: true }
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
         syncOptions: [CreateNamespace=true, ServerSideApply=true]
         retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
   templatePatch: |

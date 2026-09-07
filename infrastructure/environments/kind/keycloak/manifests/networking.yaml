@@ -34,3 +34,26 @@ spec:
           name: keycloak-service
           port: 8080
           weight: 1
+---
+# HTTP -> HTTPS redirect for iam.local (attaches to the gateway :80 http
+# listener). 301 permanent to the same host on https.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: keycloak-http-to-https
+  namespace: keycloak
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - "iam.local"
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

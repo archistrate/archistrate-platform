@@ -3,10 +3,11 @@
 #
 # The kagent chart (0.9.10) runs a controller + UI, bundles the kmcp controller
 # and kagent-tools MCP server, and (dev-only) a bundled PostgreSQL. These are
-# the images that actually run for the kind onboarding; the built-in Agent CRs
-# reuse the controller image. Optional demo tools that pull extra images
-# (grafana-mcp, querydoc/doc2vec, argo-rollouts demo) are disabled in the
-# environment values, so their images are intentionally not mirrored here.
+# the images that actually run for the kind onboarding. Built-in Agent CRs run
+# on either the app image (`runtime: python`) or the golang-adk image
+# (`runtime: go`); both are mirrored below. Optional demo tools that pull extra
+# images (grafana-mcp, querydoc/doc2vec, argo-rollouts demo) are enabled in the
+# kind values and mirrored here too.
 #
 # Each entry mirrors to <registry.target>/images/<name>:<tag> and the values
 # files reference that mirror.
@@ -24,6 +25,15 @@ images:
     tag: "0.9.10"
     # Mirrored to: <registry.target>/images/kagent-app:<tag>
     digest: "sha256:d4be31832676c6d1a58bc1dcae09b3562a11e931e47668d88ed0d1fd2496fde0"
+  - name: golang-adk
+    role: agent-runtime-go
+    # Runtime image for agents with `runtime: go` (k8s/promql/kgateway/helm/
+    # observability/argo-rollouts). The controller injects it prefixed with the
+    # global `registry`, and agent pods pin it by digest — so it MUST be mirrored.
+    source: "ghcr.io/kagent-dev/kagent/golang-adk"
+    tag: "0.9.10"
+    # Mirrored to: <registry.target>/images/golang-adk:<tag>
+    digest: "sha256:4683a34eb50de2b87e5d823437a5c81138195e29a3e0acc95fd664a7d508498f"
   - name: kagent-skills-init
     role: skills-init
     source: "cr.kagent.dev/kagent-dev/kagent/skills-init"
