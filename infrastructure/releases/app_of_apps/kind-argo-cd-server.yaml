@@ -30,7 +30,7 @@ spec:
       helm:
         releaseName: argocd
         valueFiles:
-          - $values/infrastructure/environments/kind/argo-cd/server-values.yaml
+          - $values/infrastructure/environments/kind/deprecated/argo-cd/server-values.yaml
     - repoURL: https://github.com/senglehardt/devenv.git
       targetRevision: main
       ref: values

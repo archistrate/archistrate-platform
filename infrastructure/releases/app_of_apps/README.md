@@ -60,7 +60,7 @@ The project must exist **before** its root app (which sets `project: <env>`):
 
 | File | Chart | Values | Namespace | Wave |
 | --- | --- | --- | --- | --- |
-| `kind-argo-cd-server.yaml` | argo-cd | kind/argo-cd/server-values.yaml | argocd | 0 |
+| `kind-argo-cd-server.yaml` | argo-cd | kind/deprecated/argo-cd/server-values.yaml | argocd | 0 |
 | `kind-external-secrets-operator.yaml` | external-secrets | kind/external-secrets/operator-values.yaml | external-secrets | 0 |
 | `kind-kafka-operator.yaml` | strimzi-kafka-operator | kind/kafka/values.yaml | strimzi-system | 0 |
 | `kind-kafka-cluster.yaml` | kustomize | kind/kafka/manifests/cluster | kafka | 1 |

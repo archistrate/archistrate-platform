@@ -18,7 +18,7 @@ Deployment topology (kind):
 infrastructure/
 ├── charts/argo-cd/                              # vendored chart (argo-cd 10.3.3, appVersion v3.5.1)
 ├── images/argo-cd/images.yaml                   # image source quay.io/argoproj/argocd
-├── environments/kind/argo-cd/
+├── environments/kind/deprecated/argo-cd/
 │   ├── server-values.yaml                       # chart overrides (HA, namespaced, image)
 │   └── manifests/
 │       ├── httproute.yaml                        # kgateway exposure (argocd.local)
@@ -52,7 +52,7 @@ another Application in the app-of-apps tree:
    [`kind-argo-cd.yaml`](../../infrastructure/releases/kind-argo-cd.yaml) (parent)
    → [`kind-argo-cd-server.yaml`](../../infrastructure/releases/kind-argo-cd-server.yaml),
    which renders the **same** vendored chart with the **same**
-   [`server-values.yaml`](../../infrastructure/environments/kind/argo-cd/server-values.yaml).
+   [`server-values.yaml`](../../infrastructure/environments/kind/deprecated/argo-cd/server-values.yaml).
    The running Argo CD adopts its own install and keeps it in sync.
 
 The handshake that makes adoption clean (not a duplicate install) is a matching
@@ -63,7 +63,7 @@ app that manages Argo CD) is the well-known "Argo CD manages Argo CD" pattern.
 
 **Caveats:**
 
-- **Its RBAC is NOT self-managed.** [`manifests/rbac.yaml`](../../infrastructure/environments/kind/argo-cd/manifests/rbac.yaml)
+- **Its RBAC is NOT self-managed.** [`manifests/rbac.yaml`](../../infrastructure/environments/kind/deprecated/argo-cd/manifests/rbac.yaml)
   is bootstrap-only (chicken-and-egg — Argo CD can't grant itself the cluster
   access it needs before it has it), so RBAC changes require re-running the
   installer, not a git commit.
@@ -79,7 +79,7 @@ app that manages Argo CD) is the well-known "Argo CD manages Argo CD" pattern.
 We keep Argo CD **namespace-scoped** (`createClusterRoles: false`) instead of the
 chart's default cluster-wide install, and grant the controller exactly the access
 it needs via raw manifests
-([`manifests/rbac.yaml`](../../infrastructure/environments/kind/argo-cd/manifests/rbac.yaml)).
+([`manifests/rbac.yaml`](../../infrastructure/environments/kind/deprecated/argo-cd/manifests/rbac.yaml)).
 This is **"Option B": a namespaced install plus a narrow, explicit cluster grant.**
 
 ### Why it can't be *purely* namespaced
@@ -195,7 +195,7 @@ cross-namespace resources, so it cannot create its own cluster grant.
 ## Access
 
 Exposed at `argocd.local` through kgateway
-([`manifests/httproute.yaml`](../../infrastructure/environments/kind/argo-cd/manifests/httproute.yaml));
+([`manifests/httproute.yaml`](../../infrastructure/environments/kind/deprecated/argo-cd/manifests/httproute.yaml));
 add `127.0.0.1 argocd.local` to `/etc/hosts`.
 
 ```bash

@@ -22,6 +22,15 @@ global:
     repository: "ghcr.io/senglehardt/images/argo-cd"
     tag: "v3.5.1"
 
+# Subset bootstrap — deploy only SOME products without deleting files. This env
+# realises the isolated three-tier identity stack: shared-infra (ESO) +
+# postgres (shared CNPG operator) + keycloak (operator + app + dedicated DB).
+# Empty/absent `include` = all files under applicationsets/ are deployed; add the
+# other product files back to the brace-list to bring them up too.
+applicationSets:
+  include: "{kind-shared-infra.yaml,kind-postgres.yaml,kind-keycloak.yaml}"
+  exclude: ""
+
 # AppProject destination namespaces for kind (must include argocd).
 project:
   destinationNamespaces:
@@ -56,15 +65,6 @@ additionalProjects:
     namespaceResourceWhitelist:
       - group: "*"
         kind: "*"
-
-# Subset bootstrap — deploy only SOME products without deleting files. This env
-# realises the isolated three-tier identity stack: shared-infra (ESO) +
-# postgres (shared CNPG operator) + keycloak (operator + app + dedicated DB).
-# Empty/absent `include` = all files under applicationsets/ are deployed; add the
-# other product files back to the brace-list to bring them up too.
-applicationSets:
-  include: "{kind-shared-infra.yaml,kind-postgres.yaml,kind-keycloak.yaml}"
-  exclude: ""
 
 # --- Argo CD HA sizing for kind (single-node: relax hard pod anti-affinity) ---
 argo-cd:
@@ -104,6 +104,8 @@ argo-cd:
   # -------------------------------------------------------------------------
   configs:
     cm:
+      # Admin is currently disabled here, which contradicts the comments above about the local `admin` account being kept enabled for breaking glass.
+      admin.enabled: false
       url: "https://cd.argo.local"
       # KIND ONLY: the OIDC issuer (iam.local) is fronted by kgateway with a
       # self-signed dev cert (generated per-machine by deploy-kgateway.sh, not in

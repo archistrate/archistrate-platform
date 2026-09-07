@@ -506,7 +506,7 @@ controller SA needs explicit grants — see
   change unless the chart needs a cluster kind not listed there — then add that
   kind to the `ClusterRole` rules and re-run `scripts/bootstrap/deploy-argo-cd.sh kind`.
   (The legacy app-of-apps path uses the equivalent
-  [argo-cd/manifests/rbac.yaml](environments/kind/argo-cd/manifests/rbac.yaml).)
+  [argo-cd/manifests/rbac.yaml](environments/kind/deprecated/argo-cd/manifests/rbac.yaml).)
 
 For every environment you enable, create the product's `manifests/prereq/`
 bundle (namespaces + `argocd-rbac.yaml`). On the ApplicationSet path it is

@@ -9,7 +9,7 @@
 # binds its PVC.
 #
 # Requires the argo-cd controller ClusterRole to allow persistentvolumes
-# (environments/kind/argo-cd/manifests/rbac.yaml). kind-only: dev/prod use a
+# (environments/kind/deprecated/argo-cd/manifests/rbac.yaml). kind-only: dev/prod use a
 # dynamic cloud StorageClass, so there is no dev/prod equivalent of this app.
 # ---------------------------------------------------------------------------
 apiVersion: argoproj.io/v1alpha1

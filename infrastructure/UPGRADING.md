@@ -190,3 +190,114 @@ with the reproducible vendoring script (read steps 1 and 2 completely):
 
 The **database** for Keycloak reuses the `cloudnative-pg-cluster` chart — bump it
 via the normal tracks (A/B) against `environments/kind/keycloak/db-cluster-values.yaml`.
+
+## Special case — Argo CD itself (the GitOps engine)
+
+Argo CD is **not** a normal product: it is the engine that reconciles everything
+else, and on kind it is **installed imperatively** by the bootstrap umbrella
+chart (`infrastructure/bootstrap`, which vendors the `argo-cd` chart as a
+subchart) — **not** by an ApplicationSet element. Self-management is **not wired
+up by default** (see `platforms/argo-cd/README.md` and
+`infrastructure/bootstrap/README.md` "Self-management & dev/prod (TODO)"). That
+changes both *how you bump it* and *how branch-testing works*.
+
+### The two values files (which is which)
+
+Both files carry Argo CD chart overrides, but only one is live at a time
+depending on which delivery path you use:
+
+| File | Consumed by | When it's live |
+| --- | --- | --- |
+| [`environments/kind/bootstrap/values.yaml`](environments/kind/bootstrap/values.yaml) (the `argo-cd:` key) | the bootstrap umbrella chart via `helm upgrade --install argocd infrastructure/bootstrap` (run by `scripts/bootstrap/deploy-argo-cd.sh`) | **current / default path** — this is what the running Argo CD actually renders from |
+| [`environments/kind/deprecated/argo-cd/server-values.yaml`](environments/kind/deprecated/argo-cd/server-values.yaml) | the **legacy** self-management Application [`releases/app_of_apps/kind-argo-cd-server.yaml`](releases/app_of_apps/kind-argo-cd-server.yaml) (multi-source, `$values` ref) **and** `scripts/staging/validate-helm.sh` (helm lint/template of the `argo-cd` chart) | only when you run the **legacy app-of-apps** flow (`scripts/argocd/argocd-sync.sh`); otherwise it's just what CI lints |
+
+So `server-values.yaml` is the **standalone chart-overrides file** (HA sizing,
+namespace-scoped RBAC, image, `server.insecure`) for the *legacy* "Argo CD
+manages Argo CD" Application and for validation. In the current bootstrap flow
+the **same overrides live under the `argo-cd:` key** of `bootstrap/values.yaml`.
+Keep the two in sync if you care about the legacy path or want `validate-helm.sh`
+to reflect what deploys; otherwise `bootstrap/values.yaml` is the source of
+truth. (The `config.cm.admin.enabled: false` in `server-values.yaml` is
+deliberately **not** carried into `bootstrap/values.yaml` — the bootstrap overlay
+keeps the local `admin` as an SSO break-glass.)
+
+### The chart version is pinned in TWO places
+
+Unlike a normal product (one `registry.yaml` entry), the Argo CD chart version
+must match in **both**:
+
+1. [`registry.yaml`](registry.yaml) `argo-cd.version` — what `mirror-charts.sh`
+   vendors into `infrastructure/charts/argo-cd/`.
+2. [`bootstrap/Chart.yaml`](bootstrap/Chart.yaml) `dependencies[argo-cd].version`
+   — the subchart pin the umbrella resolves (recorded in `bootstrap/Chart.lock`).
+
+If these drift, `helm dependency build` fails or vendors the wrong chart.
+
+### Upgrade procedure (chart + image)
+
+1. **Chart track (A), but bump the version in both places** — edit
+   `registry.yaml` **and** `bootstrap/Chart.yaml` to the new chart version, then
+   `scripts/staging/mirror-charts.sh argo-cd` to re-vendor
+   `infrastructure/charts/argo-cd/`. **Review the diff** (Argo CD ships its own
+   CRDs — `crds.keep: true` protects them; follow upstream CRD-upgrade notes).
+   The next `helm dependency build` (run by the bootstrap script) refreshes
+   `Chart.lock`.
+2. **Image track (B)** — bump the tag (and `digest` via `mirror-images.sh
+   argo-cd`) in [`images/argo-cd/images.yaml`](images/argo-cd/images.yaml), then
+   bump `global.image.tag` in **`bootstrap/values.yaml`** (the live path) **and**
+   `argo-cd/server-values.yaml` (legacy/validation) so they don't diverge. The
+   image tag is normally the chart `appVersion` (the Argo CD version).
+3. **Validate (C)** — `scripts/staging/validate-helm.sh kind` lints/templates the
+   `argo-cd` chart with `server-values.yaml`.
+4. **Ship (D)** — push the branch; `mirror-images.yml` mirrors the new tag.
+5. **Apply.** Because Argo CD is bootstrap-installed (not an ApplicationSet
+   element, not self-managed by default), you upgrade it by **re-running the
+   bootstrap script** — it's a `helm upgrade --install`, so it converges the live
+   controller onto the new chart/image:
+
+   ```bash
+   scripts/bootstrap/deploy-argo-cd.sh kind
+   ```
+
+   > **Self-upgrade = brief self-disruption.** The controller rolls its own
+   > Deployments (server / repo-server / applicationset / redis-ha); a short blip
+   > during switchover is normal. Its **RBAC is bootstrap-only** — RBAC changes
+   > require re-running the installer, not a git commit.
+
+### Can I point Argo CD *itself* at a branch before merging to main?
+
+**Short answer: the section E `ARGOCD_TARGET_REVISION` / per-element
+`targetRevision` mechanism does NOT move Argo CD's own install** — that mechanism
+only repoints the **self-managed applicationsets root** and the **generated child
+Applications** (the products). Argo CD itself is rendered by **helm from your
+local working tree** at bootstrap time, so its "branch" is simply **whatever you
+have checked out locally**:
+
+- **To test a new Argo CD chart/image on a branch:** commit it to the branch,
+  `git checkout <branch>` **locally**, and re-run
+  `scripts/bootstrap/deploy-argo-cd.sh kind`. Helm reads the local
+  `infrastructure/bootstrap` + `charts/argo-cd` + `bootstrap/values.yaml` — there
+  is no remote-branch tracking to set, and `ARGOCD_TARGET_REVISION` here only
+  changes which branch the **applicationsets root** (and thus the *products*)
+  reconcile from, not Argo CD.
+- **The remote-branch, GitOps-tracked style is only available via the legacy
+  self-management path.** [`releases/app_of_apps/kind-argo-cd-server.yaml`](releases/app_of_apps/kind-argo-cd-server.yaml)
+  is a multi-source Application whose two sources have a `targetRevision` (both
+  currently `main`) — pointing those at `<branch>` (then syncing via
+  `scripts/argocd/argocd-sync.sh kind`) makes Argo CD reconcile **its own** chart
+  + `server-values.yaml` from the remote branch, exactly like any other app in
+  section E. This only applies if you have opted into that legacy self-managed
+  Application; the default bootstrap flow does not use it.
+
+| You want… | Do this |
+| --- | --- |
+| Branch-test a normal product (charts/values/images) | Section E (element `targetRevision` or `ARGOCD_TARGET_REVISION`) |
+| Branch-test **Argo CD itself**, default (bootstrap) path | `git checkout <branch>` locally → re-run `deploy-argo-cd.sh kind` (helm renders local files) |
+| Branch-test **Argo CD itself**, GitOps-tracked | Legacy only: set `targetRevision: <branch>` on both sources of `kind-argo-cd-server.yaml`, sync via `argocd-sync.sh` |
+
+### Promote
+
+Same as section F: verify on kind, then **open a PR → merge to `main`**. For the
+default path there is nothing to "reset to main" (the install tracks your local
+checkout, so `git checkout main` restores it); for the legacy path, restore the
+two `targetRevision:` fields to `main` before merging.
