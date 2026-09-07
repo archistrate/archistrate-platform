@@ -97,7 +97,7 @@ kubectl -n argocd rollout status deploy/argocd-server --timeout=300s
 
 # --- /etc/hosts entries so the kgateway HTTPRoutes resolve locally -----------
 # Argo CD (cd.argo.local) plus the Argo Workflows/Events subdomains, all served
-# by the shared gateway on 127.0.0.1.
+# by the shared gateway on 127.0.0.1. Also iam.local.
 for host in cd.argo.local workflows.argo.local events.argo.local iam.local; do
   if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
     HOST_ENTRY="127.0.0.1   ${host}"

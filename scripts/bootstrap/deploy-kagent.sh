@@ -39,6 +39,15 @@ fi
 
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
+# --- /etc/hosts entries so the kgateway HTTPRoutes resolve locally -----------
+# kagent.local served by the shared gateway on 127.0.0.1. Also iam.local.
+HOST="kagent.local"
+if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
+  HOST_ENTRY="127.0.0.1   ${HOST}"
+  echo "Adding '$HOST_ENTRY' to /etc/hosts..."
+  echo "$HOST_ENTRY" | sudo tee -a /etc/hosts > /dev/null
+fi
+
 echo "==> Ensuring namespace '$NAMESPACE'..."
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 

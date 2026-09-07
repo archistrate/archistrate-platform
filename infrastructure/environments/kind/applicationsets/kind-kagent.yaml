@@ -125,7 +125,7 @@ spec:
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: querydoc-pull-secret.yaml
           - name: kind-kagent-db
-            namespace: kagent
+            namespace: kagent-system
             wave: "1"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
@@ -149,7 +149,7 @@ spec:
             releaseName: kagent
             valuesFile: infrastructure/environments/kind/kagent/values.yaml
           - name: kind-kagent-networking
-            namespace: kagent
+            namespace: kagent-system
             wave: "2"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
