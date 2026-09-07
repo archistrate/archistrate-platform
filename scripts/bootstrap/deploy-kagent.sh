@@ -85,8 +85,10 @@ fi
 
 echo "==> Ensuring kagent OIDC client/cookie secrets (generated once)..."
 seed_if_absent kagent-oidc-client-secret "$(openssl rand -hex 32)"
-# oauth2-proxy needs a 16/24/32-byte cookie secret; 32 raw bytes, base64-encoded.
-seed_if_absent kagent-oidc-cookie-secret "$(openssl rand -base64 32)"
+# oauth2-proxy reads the cookie secret as raw bytes and requires exactly 16, 24,
+# or 32 bytes. hex(16) = 32 ASCII chars = 32 bytes (a base64(32) value is 44
+# chars/bytes and is rejected).
+seed_if_absent kagent-oidc-cookie-secret "$(openssl rand -hex 16)"
 
 echo "Done. OPENAI vault seeded; Argo CD manages kagent (namespace/RBAC are GitOps prereqs; image pull auth is node-level)."
 echo "Install/observe: scripts/bootstrap/deploy-argo-cd.sh $ENVIRONMENT"

@@ -183,6 +183,15 @@ spec:
       destination:
         server: https://kubernetes.default.svc
         namespace: argocd
+      # ESO defaults conversionStrategy/decodingStrategy/metadataPolicy onto each
+      # ExternalSecret data.remoteRef server-side; ignoring the external-secrets
+      # field manager keeps Argo from flagging those as perpetual drift (which
+      # would stall RollingSync). Only affects apps that carry ExternalSecrets.
+      ignoreDifferences:
+        - group: external-secrets.io
+          kind: ExternalSecret
+          managedFieldsManagers:
+            - external-secrets
       syncPolicy:
         # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
         # false when omitted, which silently disables auto-sync/prune/self-heal.

@@ -222,6 +222,10 @@ oauth2-proxy:
   # subchart would deploy to the release namespace and fail to find the UI
   # Service / templates ConfigMap.
   namespaceOverride: "kagent-system"
+  # Mirrored oauth2-proxy image (no direct quay pulls; see images/kagent/images.yaml).
+  image:
+    repository: "ghcr.io/senglehardt/images/oauth2-proxy"
+    tag: "v7.6.0"
   redis:
     enabled: false
   sessionStorage:
