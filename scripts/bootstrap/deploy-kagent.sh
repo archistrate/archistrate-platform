@@ -5,9 +5,9 @@
 # Namespace + Argo CD controller RBAC are now GitOps sync-wave "-2"
 # prerequisites (environments/<env>/kagent/manifests/prereq), rendered by the
 # kagent ApplicationSet. deploy-argo-cd.sh already auto-seeds this secret, so run
-# this only to (re)seed it standalone: it ensures the namespace exists and seeds
-# the TRUE secret Argo CD can't put in git — the OPENAI_API_KEY backing Secret
-# (kagent-local-vault, read by an ExternalSecret).
+# this only to (re)seed it standalone: it WAITS for the Argo CD prereq wave to
+# create the namespace, then seeds the TRUE secret Argo CD can't put in git — the
+# OPENAI_API_KEY + OIDC secrets (kagent-local-vault, read by ExternalSecrets).
 #
 # Usage:
 #   scripts/bootstrap/deploy-kagent.sh [environment]  # kind default
@@ -49,8 +49,18 @@ if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
   echo "$HOST_ENTRY" | sudo tee -a /etc/hosts > /dev/null
 fi
 
-echo "==> Ensuring namespace '$NAMESPACE'..."
-kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+# The namespace is a GitOps prereq (kagent ApplicationSet, sync-wave "-3"), NOT
+# created here. Wait for Argo CD to create it before seeding the vault Secret.
+echo "==> Waiting for namespace '$NAMESPACE' (created by the Argo CD prereq wave)..."
+deadline=$((SECONDS + 180))
+until kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; do
+  if (( SECONDS >= deadline )); then
+    echo "Error: namespace '$NAMESPACE' did not appear within 180s."
+    echo "Bootstrap Argo CD + the kagent ApplicationSet first: scripts/bootstrap/deploy-argo-cd.sh $ENVIRONMENT"
+    exit 1
+  fi
+  sleep 3
+done
 
 # kagent-local-vault is the local mock "vault" ESO reads; it holds the true
 # out-of-band secrets Argo CD can't put in Git. Ensure it exists, then seed keys

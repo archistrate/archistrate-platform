@@ -5,9 +5,9 @@
 # Namespaces + Argo CD controller RBAC are now GitOps sync-wave "-2"
 # prerequisites (environments/<env>/kafka/manifests/prereq), rendered by the
 # kafka ApplicationSet. deploy-argo-cd.sh already adds these /etc/hosts entries,
-# so run this only standalone: it ensures the namespaces exist and adds the
-# broker /etc/hosts entries (host config for host->broker access, not a cluster
-# object).
+# so run this only standalone: it adds the broker /etc/hosts entries (host config
+# for host->broker access, not a cluster object). Namespaces are created by the
+# Argo CD prereq wave, NOT here.
 #
 # Usage:
 #   scripts/bootstrap/deploy-kafka.sh [environment]  # kind default
@@ -17,8 +17,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ENVIRONMENT="${1:-kind}"
-OPERATOR_NAMESPACE="kafka-operator"
-NAMESPACE="kafka"
 REGISTRY_FILE="$REPO_ROOT/infrastructure/registry.yaml"
 
 command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required."; exit 1; }
@@ -39,10 +37,6 @@ else
 fi
 
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
-for ns in "$OPERATOR_NAMESPACE" "$NAMESPACE"; do
-  echo "==> Ensuring namespace '$ns'..."
-  kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f -
-done
 for host in kafka.local kafka-broker-0.local kafka-broker-1.local kafka-broker-2.local \
             kafka-oauth.local kafka-oauth-broker-0.local kafka-oauth-broker-1.local kafka-oauth-broker-2.local; do
   if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts; then

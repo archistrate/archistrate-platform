@@ -23,8 +23,8 @@
 #       -> rewrite every element's targetRevision to a pushed branch at apply.
 #
 # Env (optional, for local secret seeding):
-#   OPENAI_API_KEY   seeds kagent-local-vault (ESO reads it) when the kagent
-#                    ApplicationSet is present.
+#   OPENAI_API_KEY   inherited by the kagent seeder (scripts/bootstrap/deploy-kagent.sh)
+#                    to seed kagent-local-vault when the kagent ApplicationSet is active.
 #   SEED_ONLY=1      skip applying the ApplicationSets (only seed local secrets).
 #                    Used when the app-of-applicationsets self-manages them from
 #                    git (bootstrap values applicationSets.selfManaged=true), so
@@ -122,35 +122,24 @@ else
   echo "==> No ApplicationSets dir ($APPLICATIONSETS_DIR); nothing to apply."
 fi
 
-# --- Auto-seed per-product "true secrets" from your LOCAL env ----------------
-# ESO reads these (emulating a cloud vault) and materialises the workload Secret.
-# Seeded for products whose ApplicationSet is present AND in the active subset
-# (applicationSets.include/exclude), so there is NO manual step and excluded
-# products are not seeded. Values come from local env vars — never committed.
-if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kagent.yaml" ]] && is_active "${ENVIRONMENT}-kagent.yaml"; then
-  if [[ -n "${OPENAI_API_KEY:-}" ]]; then
-    echo "==> Seeding kagent-local-vault (OPENAI_API_KEY) for ESO..."
-    kubectl create namespace kagent --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-    kubectl -n kagent create secret generic kagent-local-vault \
-      --from-literal=OPENAI_API_KEY="$OPENAI_API_KEY" \
-      --dry-run=client -o yaml | kubectl apply -f -
-  else
-    echo "==> WARNING: kagent ApplicationSet present but OPENAI_API_KEY not set."
-    echo "    kagent-openai will NOT materialise. Export OPENAI_API_KEY and re-run."
+# --- Auto-seed per-product "true secrets" via each product's dedicated seeder -
+# Delegate to scripts/bootstrap/deploy-<product>.sh so the seeding logic (vault
+# keys, /etc/hosts, namespace-wait) lives in ONE place and can't drift. Run only
+# for products whose ApplicationSet is present AND in the active subset
+# (applicationSets.include/exclude): excluded products are never seeded, and
+# since their prereq namespace is never created, the seeders' namespace-wait
+# can't block. Local env (OPENAI_API_KEY, KUBECONFIG) is inherited by the child.
+# A seeder hiccup (e.g. namespace not yet reconciled) warns but never aborts the
+# handover — re-run that product's seeder once its namespace exists.
+for product in kagent kafka; do
+  asfile="${ENVIRONMENT}-${product}.yaml"
+  seeder="$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh"
+  if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile" && [[ -f "$seeder" ]]; then
+    echo "==> Seeding '$product' via scripts/bootstrap/deploy-${product}.sh..."
+    bash "$seeder" "$ENVIRONMENT" \
+      || echo "==> WARNING: seeding '$product' failed; re-run scripts/bootstrap/deploy-${product}.sh once its namespace exists."
   fi
-fi
-
-# kafka: broker /etc/hosts entries for host->broker connectivity (host config,
-# not a cluster object). Added when the kafka ApplicationSet is present AND active.
-if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-kafka.yaml" ]] && is_active "${ENVIRONMENT}-kafka.yaml"; then
-  for host in kafka.local kafka-broker-0.local kafka-broker-1.local kafka-broker-2.local \
-              kafka-oauth.local kafka-oauth-broker-0.local kafka-oauth-broker-1.local kafka-oauth-broker-2.local; do
-    if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
-      echo "==> Adding 127.0.0.1 $host to /etc/hosts (kafka)..."
-      echo "127.0.0.1 $host" | sudo tee -a /etc/hosts >/dev/null
-    fi
-  done
-fi
+done
 
 echo "Done. ApplicationSets applied for '$ENVIRONMENT'."
 echo "Watch:   kubectl -n argocd get applicationsets,applications"
