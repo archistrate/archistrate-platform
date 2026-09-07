@@ -125,6 +125,36 @@ argo-cd:
         end
         return hs
 
+      # -------------------------------------------------------------------
+      # KeycloakOIDCClient has no built-in Argo health check, so its app is
+      # reported Healthy immediately — letting RollingSync advance the kagent
+      # controller/oauth2-proxy (wave 2) before the client (and thus the
+      # Keycloak `platform` realm) exists, causing oauth2-proxy OIDC discovery
+      # to fail with "Realm does not exist". Gate on the operator's HasErrors
+      # condition so the wave-0 client app is Healthy only once the client is
+      # actually reconciled against the running realm.
+      # -------------------------------------------------------------------
+      resource.customizations.health.k8s.keycloak.org_KeycloakOIDCClient: |
+        hs = {}
+        hs.status = "Progressing"
+        hs.message = "Waiting for KeycloakOIDCClient to reconcile"
+        if obj.status ~= nil and obj.status.conditions ~= nil then
+          for i, c in ipairs(obj.status.conditions) do
+            if c.type == "HasErrors" then
+              if c.status == "True" then
+                hs.status = "Degraded"
+                hs.message = c.message
+                return hs
+              elseif c.status == "False" then
+                hs.status = "Healthy"
+                hs.message = "Client reconciled"
+                return hs
+              end
+            end
+          end
+        end
+        return hs
+
   # No SSO/OIDC for local. Multi-tenant still provides UI + RBAC + projects and
   # the local `admin` user (secret argocd-initial-admin-secret).
   dex:
