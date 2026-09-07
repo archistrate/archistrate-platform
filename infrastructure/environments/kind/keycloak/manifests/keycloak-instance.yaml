@@ -47,9 +47,23 @@ spec:
   bootstrapAdmin:
     user:
       secret: keycloak-bootstrap-admin
+    # master-realm service account the operator uses (client_credentials) to
+    # manage KeycloakOIDCClient CRs via client-admin-api:v2. Same secret the
+    # operator reads as `<CR-name>-admin` (keycloak-admin). Only provisioned on
+    # a FRESH master realm; a persisted DB needs the account created once.
+    service:
+      secret: keycloak-admin
 
   # Skip the optimized/augmented image build path (dynamic entrypoint config).
   startOptimized: false
+
+  # Required for the KeycloakOIDCClient CR (kagent owns its own client): the
+  # operator reconciles clients through the server's client admin API, gated
+  # behind this feature. Without it the client is never created ("Client not
+  # found" at SSO).
+  features:
+    enabled:
+      - client-admin-api:v2
 
   # TLS terminates at kgateway; trust its X-Forwarded-* headers.
   proxy:

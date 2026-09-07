@@ -81,6 +81,15 @@ rm -rf "$LOCAL_MOUNT/argo-events-jetstream-data/node-0/"* \
        "$LOCAL_MOUNT/argo-events-jetstream-data/node-1/"* \
        "$LOCAL_MOUNT/argo-events-jetstream-data/node-2/"* 2>/dev/null || true
 
+# Keycloak's operator only provisions the master-realm admin service account
+# (spec.bootstrapAdmin.service, used by client-admin-api:v2 to manage the
+# KeycloakOIDCClient CRs) on a FRESH master realm. A persisted DB skips that
+# bootstrap, so the operator can't create clients -> kagent SSO "Client not
+# found". A full kind recreate is a from-scratch bootstrap anyway, so wipe the
+# keycloak DB dirs for a clean re-init.
+rm -rf "$LOCAL_MOUNT/keycloak-db-data/instance-1/"* \
+       "$LOCAL_MOUNT/keycloak-db-data/instance-2/"* 2>/dev/null || true
+
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
 echo "$LOCAL_MOUNT"
 export LOCAL_MOUNT="$LOCAL_MOUNT"
