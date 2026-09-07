@@ -22,6 +22,7 @@ REGISTRY_FILE="$REPO_ROOT/infrastructure/registry.yaml"
 
 command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required."; exit 1; }
 command -v yq >/dev/null 2>&1 || { echo "Error: yq is required."; exit 1; }
+command -v openssl >/dev/null 2>&1 || { echo "Error: openssl is required."; exit 1; }
 [[ -f "$REGISTRY_FILE" ]] || { echo "Error: required file missing: $REGISTRY_FILE"; exit 1; }
 
 case "$ENVIRONMENT" in
@@ -51,14 +52,31 @@ fi
 echo "==> Ensuring namespace '$NAMESPACE'..."
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 
+# kagent-local-vault is the local mock "vault" ESO reads; it holds the true
+# out-of-band secrets Argo CD can't put in Git. Ensure it exists, then seed keys
+# idempotently (merge, never clobber).
+kubectl -n "$NAMESPACE" get secret kagent-local-vault >/dev/null 2>&1 \
+  || kubectl -n "$NAMESPACE" create secret generic kagent-local-vault >/dev/null
+
+# Generate the OIDC client/cookie secrets ONCE and keep them on re-run, so the
+# kagent KeycloakOIDCClient and oauth2-proxy always resolve to matching values.
+seed_if_absent() {
+  kubectl -n "$NAMESPACE" get secret kagent-local-vault -o "jsonpath={.data.$1}" 2>/dev/null | grep -q . \
+    || kubectl -n "$NAMESPACE" patch secret kagent-local-vault --type merge -p "{\"stringData\":{\"$1\":\"$2\"}}" >/dev/null
+}
+
 if [[ -n "${OPENAI_API_KEY:-}" ]]; then
-  echo "==> Seeding local OpenAI backing secret in '$NAMESPACE'..."
-  kubectl -n "$NAMESPACE" create secret generic kagent-local-vault \
-    --from-literal=OPENAI_API_KEY="$OPENAI_API_KEY" \
-    --dry-run=client -o yaml | kubectl apply -f -
+  echo "==> Seeding OPENAI_API_KEY in kagent-local-vault..."
+  kubectl -n "$NAMESPACE" patch secret kagent-local-vault --type merge \
+    -p "{\"stringData\":{\"OPENAI_API_KEY\":\"$OPENAI_API_KEY\"}}" >/dev/null
 else
   echo "==> OPENAI_API_KEY is not set; kagent-openai will remain unavailable until kagent-local-vault is seeded."
 fi
+
+echo "==> Ensuring kagent OIDC client/cookie secrets (generated once)..."
+seed_if_absent kagent-oidc-client-secret "$(openssl rand -hex 32)"
+# oauth2-proxy needs a 16/24/32-byte cookie secret; 32 raw bytes, base64-encoded.
+seed_if_absent kagent-oidc-cookie-secret "$(openssl rand -base64 32)"
 
 echo "Done. OPENAI vault seeded; Argo CD manages kagent (namespace/RBAC are GitOps prereqs; image pull auth is node-level)."
 echo "Install/observe: scripts/bootstrap/deploy-argo-cd.sh $ENVIRONMENT"

@@ -203,14 +203,16 @@ helm-agent:
 # oauth2-proxy HTTPRoute at https://kagent.local (manifests/networking.yaml);
 # add `127.0.0.1  kagent.local` to /etc/hosts on the host.
 #
-# The matching confidential client `kagent` (redirectUris + clientSecret) lives
-# in the Keycloak realm import (environments/kind/keycloak/manifests/
-# realm-import.yaml). Members of the `argocd-admins` group (or any authenticated
-# user — email-domain "*") pass the proxy.
+# The matching confidential client `kagent` (redirectUris + clientSecret) is
+# OWNED BY KAGENT: it is a KeycloakOIDCClient CR delivered by the kagent tier
+# (manifests/keycloak-client.yaml), not embedded in the keycloak realm import.
+# Any authenticated user passes the proxy (email-domain "*").
 #
-# LOCAL DEV ONLY: clientSecret/cookieSecret are inlined here (same convention as
-# the Argo CD OIDC client secret and the realm import). In dev/prod source them
-# from a vault / ExternalSecret via oauth2-proxy.config.existingSecret instead.
+# Secrets come from ESO: oauth2-proxy reads config.existingSecret
+# (kagent-oauth2-proxy) and the KeycloakOIDCClient reads its own secret, both
+# materialised from the SAME kagent vault entry (seeded by deploy-kagent.sh) so
+# the client secret always matches. Swap the ESO SecretStore to a real vault in
+# dev/prod. cookieSecret is generated per-cluster into the vault too.
 # ---------------------------------------------------------------------------
 oauth2-proxy:
   enabled: true
@@ -225,11 +227,9 @@ oauth2-proxy:
   sessionStorage:
     type: cookie
   config:
-    # Must match the `kagent` client in the Keycloak realm import.
-    clientID: "kagent"
-    clientSecret: "change-me-kagent-oidc-client-secret"
-    # oauth2-proxy requires a 16, 24, or 32 byte cookie secret (32 chars here).
-    cookieSecret: "changemekagentoauth2cookiesecret"
+    # ESO-materialised (manifests/external-secrets.yaml): client-id, client-secret,
+    # cookie-secret. client-secret matches the kagent KeycloakOIDCClient.
+    existingSecret: kagent-oauth2-proxy
   extraEnv:
     # Keycloak issuer — resolved in-cluster via the CoreDNS iam.local rewrite
     # wired by kind/scripts/deploy-kgateway.sh (same as Argo CD SSO).
@@ -244,3 +244,6 @@ oauth2-proxy:
     # KIND ONLY: iam.local is fronted by a self-signed dev cert, so skip OIDC
     # provider cert verification. Use a CA-signed cert and remove in dev/prod.
     ssl-insecure-skip-verify: true
+    # No `groups` scope: the KeycloakOIDCClient CRD can't declare the group
+    # membership mapper, and kagent does no group-based authz (email-domain "*").
+    scope: "openid profile email"

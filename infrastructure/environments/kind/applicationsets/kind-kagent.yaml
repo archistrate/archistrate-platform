@@ -124,6 +124,17 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: querydoc-pull-secret.yaml
+          - name: kind-kagent-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: keycloak-client.yaml
           - name: kind-kagent-db
             namespace: kagent-system
             wave: "1"

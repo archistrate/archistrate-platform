@@ -1,0 +1,92 @@
+# ---------------------------------------------------------------------------
+# kagent-owned Keycloak OIDC client + its ESO-sourced secret.
+#
+# kagent owns its OWN SSO client rather than embedding it in Keycloak's realm
+# import — so adding/removing kagent never touches the keycloak tier's realm
+# file. Delivered by the kagent ApplicationSet (kind-kagent-keycloak-client).
+#
+# Everything here lives in the `keycloak` namespace: KeycloakOIDCClient
+# .keycloakCRName references the Keycloak CR in the SAME namespace, and
+# auth.secretRef is namespace-local. The kagent app (project `kind`) is allowed
+# here because `keycloak` is in the AppProject destinationNamespaces and the
+# keycloak prereq grants the Argo CD controller namespaced access.
+#
+# The client secret is materialised by ESO from the SAME kagent vault entry that
+# feeds oauth2-proxy (kagent-oidc-client-secret in kagent-local-vault, kagent
+# namespace) — one source of truth, so the two sides always match. The keycloak-
+# namespace ESO SA reads it cross-namespace via the reader Role bound in
+# ../manifests/external-secrets.yaml. The client is reconciled against the
+# RUNNING Keycloak (cross-tier; Argo CD sync retry/backoff handles readiness).
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets-kagent-keycloak
+  namespace: keycloak
+---
+# Reads the kagent vault (remoteNamespace: kagent) for the client secret.
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: kagent-keycloak-local
+  namespace: keycloak
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: kagent
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: external-secrets-kagent-keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: kagent-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: kagent-keycloak-local
+    kind: SecretStore
+  target:
+    name: kagent-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        key: kagent-local-vault
+        property: kagent-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: kagent
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: kagent
+    enabled: true
+    # Confidential client: secret from the ESO-materialised namespace-local Secret.
+    auth:
+      method: client-secret
+      secretRef:
+        name: kagent-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      - "https://kagent.local/oauth2/callback"
+      - "http://kagent.local/oauth2/callback"
+    webOrigins:
+      - "https://kagent.local"

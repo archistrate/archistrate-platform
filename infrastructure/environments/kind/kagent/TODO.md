@@ -51,18 +51,25 @@ The bundled `oauth2-proxy` subchart is enabled in `values.yaml` and fronts the
 UI, authenticating against the shared Keycloak `platform` realm (issuer
 `https://iam.local/realms/platform`, same as Argo CD). The controller runs in
 `trusted-proxy` mode and trusts the JWT oauth2-proxy sets on the Authorization
-header. The confidential `kagent` client (redirectUris + secret) is in the
-Keycloak realm import (`environments/kind/keycloak/manifests/realm-import.yaml`).
+header. kagent **owns its own** confidential `kagent` client: a
+`KeycloakOIDCClient` CR delivered by the kagent tier
+(`manifests/keycloak-client.yaml`, wave 0, into the `keycloak` namespace) — not
+embedded in the keycloak realm import. Its secret must match
+`oauth2-proxy.config.clientSecret`.
 
 Reach the UI at `https://kagent.local` — add `127.0.0.1  kagent.local` to
-`/etc/hosts`. LOCAL DEV: the OIDC client/cookie secrets are inlined (same
-convention as Argo CD SSO); move to a vault / `existingSecret` for dev/prod.
+`/etc/hosts`. The OIDC client secret and oauth2-proxy cookie secret are
+generated once into the kagent vault (`kagent-local-vault`) and materialised by
+ESO into both `kagent-oauth2-proxy` (kagent-system) and `kagent-oidc-client`
+(keycloak) — one source of truth, no secrets in Git. Point the SecretStore at a
+real vault for dev/prod.
 
 Bootstrap prerequisites (namespace, Argo CD RBAC, pull secret) are applied by
 `scripts/bootstrap/deploy-kagent.sh` (invoked from `kind/scripts/deploy-kind.sh`).
 For kind, export `OPENAI_API_KEY` before running the bootstrap script; it seeds
-the local backing Secret, and the wave-0 ExternalSecret materializes
-`kagent-openai` for the controller and Agent workloads.
+the local backing Secret (and generates the OIDC client/cookie secrets), and the
+wave-0 ExternalSecrets materialize `kagent-openai`, `kagent-oauth2-proxy`, and
+`kagent-oidc-client`.
 
 ## Follow-ups (optional)
 
@@ -74,8 +81,8 @@ the local backing Secret, and the wave-0 ExternalSecret materializes
 - [ ] Harden the kagent DB with a dedicated static Retain StorageClass + PVs
       (mirror keycloak's `manifests/storage.yaml`) if it must survive
       `kind delete`; currently it uses kind's default dynamic StorageClass.
-- [ ] Move the oauth2-proxy client/cookie secrets and the Keycloak `kagent`
-      client secret out of Git to a vault / ExternalSecret for dev/prod.
+- [ ] Point the ESO SecretStore at a real vault (Azure Key Vault / AWS SM) for
+      dev/prod; the mock `kagent-local-vault` is local-only.
 
 ### Permissions note
 If kagent pods hit permission errors on `/opt/kagent-data`, uncomment the

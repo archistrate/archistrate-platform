@@ -156,9 +156,20 @@ issuer Argo CD uses), using the chart's bundled **oauth2-proxy** subchart.
 - **oauth2-proxy** (`kagent-system`) validates the Keycloak login and forwards
   the JWT on the `Authorization` header; the **controller** trusts it via
   `controller.auth.mode: trusted-proxy`.
-- **Client** — a confidential `kagent` OIDC client (redirectUris + secret) in the
-  [Keycloak realm import](../../infrastructure/environments/kind/keycloak/manifests/realm-import.yaml),
-  alongside the existing `argocd` client.
+- **Client** — kagent **owns its own** confidential `kagent` client as a
+  [`KeycloakOIDCClient` CR](../../infrastructure/environments/kind/kagent/manifests/keycloak-client.yaml)
+  delivered by the kagent tier (into the `keycloak` namespace, where the
+  Keycloak CR + its secretRef must live), **not** embedded in the keycloak realm
+  import. `metadata.name` is the clientId. The requested scope is
+  `openid profile email` (no `groups` — the CRD can't declare a group mapper and
+  kagent does no group-based authz).
+- **Secrets (ESO, one source of truth)** — the client secret and oauth2-proxy
+  cookie secret are generated once into the kagent vault (`kagent-local-vault`,
+  seeded by [deploy-kagent.sh](../../scripts/bootstrap/deploy-kagent.sh)) and
+  fanned out by two ExternalSecrets: `kagent-oauth2-proxy` in `kagent-system`
+  (oauth2-proxy `config.existingSecret`) and `kagent-oidc-client` in `keycloak`
+  (the CRD's `auth.secretRef`). Both read the **same** vault entry, so client
+  secrets always match. Swap the SecretStore to a real vault in dev/prod.
 - **Issuer / DNS** — `https://iam.local/realms/platform`, resolved in-cluster by
   the CoreDNS `iam.local` rewrite (wired by
   [deploy-kgateway.sh](../../kind/scripts/deploy-kgateway.sh)); `ssl-insecure-skip-verify`
@@ -168,9 +179,47 @@ issuer Argo CD uses), using the chart's bundled **oauth2-proxy** subchart.
   to HTTPS; the route lives in `kagent-system` (same namespace as the oauth2-proxy
   Service, so no ReferenceGrant is needed).
 
-> **LOCAL DEV ONLY:** the OIDC client and cookie secrets are inlined (same
-> convention as the Argo CD OIDC secret). In dev/prod source them from a vault /
-> `ExternalSecret` via `oauth2-proxy.config.existingSecret`.
+> **LOCAL DEV ONLY:** the vault (`kagent-local-vault`) is a mock in-cluster
+> Secret and the generated client/cookie secrets never leave the cluster. In
+> dev/prod, point the ESO SecretStore at a real vault (Azure Key Vault / AWS SM)
+> — the ExternalSecrets and consumers stay unchanged.
+
+### Secret management: how prod-like is this?
+
+The ESO wiring here is the **production pattern**, not a local-only shortcut —
+moving to AKS (or EKS) is a **provider swap**, not a redesign.
+
+**Portable as-is (the prod-like parts):**
+
+- `ExternalSecret` → k8s `Secret` → consumer (`oauth2-proxy.config.existingSecret`,
+  `KeycloakOIDCClient.auth.secretRef`).
+- **One source of truth** fanned out to two namespaces so the values can't drift.
+- **Pull + refresh** (`refreshInterval: 15m`); rotation is just updating the
+  backing entry.
+
+To run on AKS you change **only the `SecretStore.provider`** from `kubernetes` to
+`azurekv`, and the `remoteRef.key`/`property` from mock-Secret keys to Key Vault
+secret names. The `ExternalSecret`s, materialized Secrets, oauth2-proxy, and the
+CRD are untouched — so it is equivalent to **Azure Key Vault surfaced into AKS
+via ESO**.
+
+**Still local-only (the honest gaps vs. prod):**
+
+1. **Backing store is a mock.** Today it's the ESO Kubernetes provider reading
+   the in-cluster `kagent-local-vault` Secret; in prod that becomes real Azure
+   Key Vault. That Secret is the only non-prod object.
+2. **Vault auth differs.** The mock authenticates with a k8s ServiceAccount +
+   RBAC; AKV would use **Azure Workload Identity / managed identity** (federated)
+   — a real trust boundary the mock doesn't have.
+3. **Secret origin differs.** In kind, `deploy-kagent.sh` *generates* the secret
+   and seeds the mock vault. In prod the value is provisioned **into AKV** by
+   IaC/pipeline and ESO only reads it — the generate-and-seed step is the local
+   convenience.
+
+> Note on terminology: this is **ESO** (pull-based, materializes k8s Secrets).
+> If "mirrored to AKS" means the **Azure Key Vault Provider for Secrets Store CSI
+> Driver**, that's a different mechanism with the same AKV→Secret outcome; this
+> repo standardizes on ESO, so the AKS path is "ESO + `azurekv` provider".
 
 ---
 
@@ -275,10 +324,11 @@ infrastructure/
 │       ├── builtin-prompts.yaml                          # prompts ConfigMap
 │       ├── grafana-mcp-pull-secret.yaml                  # MCP pull secret
 │       ├── querydoc-pull-secret.yaml                     # MCP pull secret
+│       ├── keycloak-client.yaml                          # kagent-owned KeycloakOIDCClient (→ keycloak ns)
 │       ├── storage.yaml                                  # legacy StorageClass + PV (bundled DB)
 │       └── networking.yaml                               # HTTPRoute kagent.local + HTTP→HTTPS
 ├── environments/kind/applicationsets/kind-kagent.yaml    # the kagent tier
-└── environments/kind/keycloak/manifests/realm-import.yaml # kagent OIDC client
+└── environments/kind/keycloak/manifests/realm-import.yaml # argocd OIDC client (kagent owns its own, see kagent manifests)
 scripts/bootstrap/deploy-kagent.sh                        # standalone OPENAI vault seeder
 ```
 
