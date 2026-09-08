@@ -49,7 +49,12 @@ spec:
             # client governs its ACLs. jwks.endpoint.uri uses the in-cluster
             # Keycloak Service (HTTP, no TLS trust needed); valid.issuer.uri
             # matches the `iss` string Keycloak mints via the iam.local gateway.
-            oauthbearer.sasl.jaas.config: |
+            #
+            # `>-` folds to ONE line: a JAAS entry must be a single properties
+            # value ending in `;` — a literal `|` block embeds newlines the Kafka
+            # properties parser can't continue, so only the first line is read
+            # and startup fails with "JAAS config entry not terminated by semi-colon".
+            oauthbearer.sasl.jaas.config: >-
               org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required
               oauth.valid.issuer.uri="https://iam.local/realms/platform"
               oauth.jwks.endpoint.uri="http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs"
