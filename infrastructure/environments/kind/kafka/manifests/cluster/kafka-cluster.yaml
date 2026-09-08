@@ -54,12 +54,21 @@ spec:
             # value ending in `;` — a literal `|` block embeds newlines the Kafka
             # properties parser can't continue, so only the first line is read
             # and startup fails with "JAAS config entry not terminated by semi-colon".
+            #
+            # `unsecuredLoginStringClaim_sub` is required even though this is a
+            # server-only listener: when the broker builds the OAUTH server SASL
+            # channel, Kafka still runs OAuthBearerLoginModule.login(), which
+            # falls back to the built-in unsecured LOGIN handler and demands a
+            # `sub` claim. This throwaway sub only satisfies that init — the token
+            # is never sent (inter-broker uses the REPLICATION listener); real
+            # client tokens are validated by the strimzi server callback handler.
             oauthbearer.sasl.jaas.config: >-
               org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required
               oauth.valid.issuer.uri="https://iam.local/realms/platform"
               oauth.jwks.endpoint.uri="http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs"
               oauth.username.claim="azp"
-              oauth.check.audience="false" ;
+              oauth.check.audience="false"
+              unsecuredLoginStringClaim_sub="kafka-broker" ;
         configuration:
           bootstrap:
             alternativeNames:
