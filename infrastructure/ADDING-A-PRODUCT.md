@@ -269,6 +269,48 @@ elements a **separate, scoped AppProject**:
 
 ---
 
+## Application-owned identity clients (Keycloak)
+
+A product that needs an OIDC/SAML client in Keycloak **owns its own client
+registration** — it does **not** add the client to Keycloak's shared realm
+import ([environments/kind/keycloak/manifests/realm-import.yaml](environments/kind/keycloak/manifests/realm-import.yaml)).
+The realm import stays minimal (realm + the `argocd` SSO client only); embedding
+every product's client there recreates the coupling this repo avoids — toggling
+or removing a product would force an edit to the keycloak tier, and one team's
+change to the realm file risks another's client.
+
+Instead, ship a `KeycloakOIDCClient` (or `KeycloakSAMLClient`) CR **from the
+product's own manifests**, delivered by the product's ApplicationSet into the
+`keycloak` namespace:
+
+- Put the CR in `environments/<env>/<product>/manifests/keycloak-client.yaml`
+  and add a `type: path` element (`directoryInclude: keycloak-client.yaml`,
+  `namespace: keycloak`, wave `0`). `metadata.name` is the Keycloak `clientId`;
+  set `keycloakCRName: keycloak` and `realm: platform`. Pick `loginFlows` for the
+  grant the app uses (`STANDARD` for browser SSO, `SERVICE_ACCOUNT` for
+  client-credentials, `DIRECT_GRANT` for password/CLI).
+- This works because `keycloak` is already an AppProject `destinationNamespace`
+  and the keycloak prereq grants the Argo CD controller namespaced access — no
+  new RBAC is needed. The CR reconciles against the RUNNING Keycloak (cross-tier;
+  Argo CD sync retry/backoff absorbs readiness).
+- **Client secret sourcing (match the need, don't over-build):**
+  - If the secret must be **shared with an in-cluster consumer** (e.g. an
+    `oauth2-proxy` that completes the OIDC flow), source it via **ESO from one
+    vault entry** so both the CR and the consumer stay in sync — the kagent
+    pattern ([kagent/manifests/keycloak-client.yaml](environments/kind/kagent/manifests/keycloak-client.yaml)
+    + [external-secrets.yaml](environments/kind/kagent/manifests/external-secrets.yaml)).
+  - If there is **no second in-cluster consumer** (e.g. a Kafka broker validates
+    tokens by JWKS and never sees the secret, and the token-requesting app is
+    external/future), ESO buys nothing — use a **namespace-local dev Secret**
+    referenced by `auth.secretRef` and adopt ESO later, when a real workload
+    needs to share the secret. The kafka client
+    ([kafka/manifests/keycloak-client.yaml](environments/kind/kafka/manifests/keycloak-client.yaml))
+    is the minimal example.
+  - In dev/prod, never inline the real secret in Git regardless — source it via
+    ESO/vault or `KeycloakOIDCClient.auth.secretRef` from a materialised Secret.
+
+---
+
 ## Step-by-step
 
 Assume placeholders: `<product>` (e.g. `kafka`), `<chart>` (chart dir name, often

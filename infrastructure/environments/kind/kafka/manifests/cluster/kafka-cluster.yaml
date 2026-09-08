@@ -19,40 +19,56 @@ spec:
         port: 9093
         type: internal
         tls: true
-      # External SCRAM listener, exposed via kgateway TLS passthrough + SNI.
+      # External OAuth listener, exposed via kgateway TLS passthrough + SNI.
       # type: cluster-ip (not loadbalancer) because kind has no LoadBalancer
       # controller — Strimzi would otherwise block waiting for an ingress IP.
-      # All brokers advertise the SAME port (9094); the gateway routes by SNI
+      # All brokers advertise the SAME port (9095); the gateway routes by SNI
       # hostname, so adding brokers needs no new ports. Backing Services:
-      #   bootstrap kafka-kafka-scram-bootstrap, broker N kafka-kafka-scram-N.
-      - name: scram
-        port: 9094
+      #   bootstrap kafka-kafka-oauth-bootstrap, broker N kafka-kafka-oauth-N.
+      #
+      # Strimzi 1.1.0 removed the built-in `type: oauth` listener auth, so OAuth
+      # is expressed as `type: custom` using the bundled strimzi-kafka-oauth
+      # server callback handler. Clients get an OAuth2 access token from Keycloak
+      # (realm `platform`) and present it over SASL/OAUTHBEARER; the broker
+      # validates the RS256 signature against Keycloak's JWKS and the `iss` claim
+      # locally (no per-request IdP call).
+      - name: oauth
+        port: 9095
         type: cluster-ip
         tls: true
         authentication:
-          type: scram-sha-512
+          type: custom
+          sasl: true
+          listenerConfig:
+            sasl.enabled.mechanisms: OAUTHBEARER
+            oauthbearer.sasl.server.callback.handler.class: io.strimzi.kafka.oauth.server.JaasServerOauthValidatorCallbackHandler
+            # Drop the connection when the presented access token expires.
+            oauthbearer.connections.max.reauth.ms: "3600000"
+            # Fast local JWT validation. Principal (for ACLs) = the token's `azp`
+            # claim = the Keycloak client_id, so a KafkaUser named after the
+            # client governs its ACLs. jwks.endpoint.uri uses the in-cluster
+            # Keycloak Service (HTTP, no TLS trust needed); valid.issuer.uri
+            # matches the `iss` string Keycloak mints via the iam.local gateway.
+            oauthbearer.sasl.jaas.config: |
+              org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required
+              oauth.valid.issuer.uri="https://iam.local/realms/platform"
+              oauth.jwks.endpoint.uri="http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs"
+              oauth.username.claim="azp"
+              oauth.check.audience="false" ;
         configuration:
           bootstrap:
             alternativeNames:
-              - kafka.local
+              - kafka-oauth.local
           brokers:
             - broker: 0
-              advertisedHost: kafka-broker-0.local
-              advertisedPort: 9094
+              advertisedHost: kafka-oauth-broker-0.local
+              advertisedPort: 9095
             - broker: 1
-              advertisedHost: kafka-broker-1.local
-              advertisedPort: 9094
+              advertisedHost: kafka-oauth-broker-1.local
+              advertisedPort: 9095
             - broker: 2
-              advertisedHost: kafka-broker-2.local
-              advertisedPort: 9094
-      # NOTE: A Strimzi-native `type: oauth` listener was removed because the
-      # vendored Kafka CRD (chart strimzi-kafka-operator 1.1.0) only declares
-      # listener auth types tls / scram-sha-512 / custom — `oauth` and its fields
-      # (clientId, checkAudience, userNameClaim, jwksEndpointUri, validIssuerUri)
-      # are not in the schema, so the whole Kafka CR is rejected on apply. To
-      # restore OAuth either vendor a full Strimzi CRD/operator that supports
-      # `type: oauth`, or configure a `type: custom` OAUTHBEARER listener. The
-      # shared mock-oauth JWKS endpoint is unaffected and stays available.
+              advertisedHost: kafka-oauth-broker-2.local
+              advertisedPort: 9095
     config:
       # Bump these all to 1 if HA is not needed (single-node kind cluster). The default is 1, but Strimzi sets them to 3 for HA clusters.
       # See https://strimzi.io/docs/operators/latest/full/deploying.html#converting-from-zookeeper-deployment-str

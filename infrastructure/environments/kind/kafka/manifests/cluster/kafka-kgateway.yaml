@@ -4,11 +4,10 @@
 # Kafka is an opaque TLS stream here, so the gateway does TLS *passthrough* and
 # routes by SNI hostname (not HTTPRoute — L7/HTTP can't carry Kafka). All
 # bootstraps + brokers of an auth type share ONE gateway TLS listener/host port
-# (kafka-scram :9094, kafka-oauth :9095); adding a broker needs one more
-# advertised host + one more TLSRoute, no new ports.
+# (kafka-oauth :9095); adding a broker needs one more advertised host + one more
+# TLSRoute, no new ports.
 #
 # Backing ClusterIP Services (Strimzi naming; cluster + node pool both "kafka"):
-#   scram:  kafka-kafka-scram-bootstrap / kafka-kafka-scram-{0,1,2}
 #   oauth:  kafka-kafka-oauth-bootstrap / kafka-kafka-oauth-{0,1,2}
 # Applied after the Kafka CR (sync-wave 2) so the Services exist first.
 # ---------------------------------------------------------------------------
@@ -16,7 +15,7 @@
 apiVersion: gateway.networking.k8s.io/v1alpha2
 kind: TLSRoute
 metadata:
-  name: kafka-scram-bootstrap
+  name: kafka-oauth-bootstrap
   annotations:
     argocd.argoproj.io/sync-wave: "2"
 spec:
@@ -27,21 +26,21 @@ spec:
       kind: Gateway
       name: distributed-gateway
       namespace: kgateway-system
-      sectionName: kafka-scram
+      sectionName: kafka-oauth
   hostnames:
-    - kafka.local
+    - kafka-oauth.local
   rules:
     - backendRefs:
         - group: ""
           kind: Service
-          name: kafka-kafka-scram-bootstrap
-          port: 9094
+          name: kafka-kafka-oauth-bootstrap
+          port: 9095
           weight: 1
 ---
 apiVersion: gateway.networking.k8s.io/v1alpha2
 kind: TLSRoute
 metadata:
-  name: kafka-scram-broker-0
+  name: kafka-oauth-broker-0
   annotations:
     argocd.argoproj.io/sync-wave: "2"
 spec:
@@ -50,21 +49,21 @@ spec:
       kind: Gateway
       name: distributed-gateway
       namespace: kgateway-system
-      sectionName: kafka-scram
+      sectionName: kafka-oauth
   hostnames:
-    - kafka-broker-0.local
+    - kafka-oauth-broker-0.local
   rules:
     - backendRefs:
         - group: ""
           kind: Service
-          name: kafka-kafka-scram-0
-          port: 9094
+          name: kafka-kafka-oauth-0
+          port: 9095
           weight: 1
 ---
 apiVersion: gateway.networking.k8s.io/v1alpha2
 kind: TLSRoute
 metadata:
-  name: kafka-scram-broker-1
+  name: kafka-oauth-broker-1
   annotations:
     argocd.argoproj.io/sync-wave: "2"
 spec:
@@ -73,21 +72,21 @@ spec:
       kind: Gateway
       name: distributed-gateway
       namespace: kgateway-system
-      sectionName: kafka-scram
+      sectionName: kafka-oauth
   hostnames:
-    - kafka-broker-1.local
+    - kafka-oauth-broker-1.local
   rules:
     - backendRefs:
         - group: ""
           kind: Service
-          name: kafka-kafka-scram-1
-          port: 9094
+          name: kafka-kafka-oauth-1
+          port: 9095
           weight: 1
 ---
 apiVersion: gateway.networking.k8s.io/v1alpha2
 kind: TLSRoute
 metadata:
-  name: kafka-scram-broker-2
+  name: kafka-oauth-broker-2
   annotations:
     argocd.argoproj.io/sync-wave: "2"
 spec:
@@ -96,13 +95,13 @@ spec:
       kind: Gateway
       name: distributed-gateway
       namespace: kgateway-system
-      sectionName: kafka-scram
+      sectionName: kafka-oauth
   hostnames:
-    - kafka-broker-2.local
+    - kafka-oauth-broker-2.local
   rules:
     - backendRefs:
         - group: ""
           kind: Service
-          name: kafka-kafka-scram-2
-          port: 9094
+          name: kafka-kafka-oauth-2
+          port: 9095
           weight: 1

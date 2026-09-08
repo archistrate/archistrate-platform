@@ -96,8 +96,11 @@ helm upgrade --install kgateway \
     --wait
 
 # --- Create GatewayClass ---
+# Server-side apply: the GatewayClass may already exist (created by the kgateway
+# Helm chart) without the client-side last-applied-configuration annotation, so a
+# plain `kubectl apply` warns. SSA reconciles by field ownership instead.
 echo "Creating GatewayClass..."
-kubectl apply -f - <<'EOF'
+kubectl apply --server-side --force-conflicts -f - <<'EOF'
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
 metadata:
@@ -251,9 +254,11 @@ if ! grep -q "rewrite name iam.local " <<<"$COREFILE"; then
         /^\.:53 \{/ { print; print "    rewrite name iam.local " tgt; next }
         { print }
     ' <<<"$COREFILE")"
+    # SSA: the coredns ConfigMap is created by kubeadm/kind (no client-side
+    # last-applied-configuration annotation), so a plain `kubectl apply` warns.
     kubectl -n kube-system create configmap coredns \
         --from-literal=Corefile="$NEW_COREFILE" \
-        --dry-run=client -o yaml | kubectl apply -f -
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
     kubectl -n kube-system rollout restart deployment coredns
     echo "  CoreDNS rewrite added; CoreDNS restarting."
 else

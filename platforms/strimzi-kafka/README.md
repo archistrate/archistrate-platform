@@ -12,7 +12,9 @@ infrastructure/
 ├── images/strimzi-kafka/images.yaml                  # operator + broker tags/digests
 ├── environments/<env>/kafka/
 │   ├── values.yaml                                    # Helm values for the Strimzi operator
-│   └── manifests/cluster/                             # kind KRaft cluster/topic/user + retained PVs
+│   └── manifests/
+│       ├── cluster/                                   # kind KRaft cluster/topic/user + retained PVs
+│       └── keycloak-client.yaml                       # kafka-owned KeycloakOIDCClient (→ keycloak ns)
 └── releases/
 	├── kind-kafka.yaml                                # product app-of-apps parent
 	├── kind-kafka-operator.yaml                       # operator + CRDs (wave 0)
@@ -54,10 +56,11 @@ contains:
   KRaft roles — 3 controllers give an odd, fault-tolerant quorum and 3 brokers;
 - three retained local PVs (`5Gi` each, `node-0/1/2`) pinned to
   `distributed-cluster-worker`;
-- one `Kafka` CR (internal plaintext + TLS listeners, external SCRAM listener).
-  A native `type: oauth` listener is **not currently deployed** (the vendored
-  Kafka CRD lacks the `oauth` auth type) — see the **OAuth** section below;
-- `app-events` (one partition, three replicas) and TLS-authenticated `app-user`.
+- one `Kafka` CR (internal plaintext + TLS listeners, external OAUTHBEARER
+  listener). Strimzi 1.1.0 dropped the built-in `type: oauth`, so OAuth is
+  configured as `type: custom` against Keycloak — see the **OAuth** section below;
+- `app-events` (one partition, three replicas) and ACL-only KafkaUser `kafka-app`
+  (identity comes from the OAuth token; no SCRAM/TLS credential is issued).
 
 This is **KRaft**, not ZooKeeper. The cluster-wide replication factors in the
 `Kafka` CR are set for HA across the 3 brokers: replication factor `3`
@@ -70,94 +73,75 @@ bind-mounts in the kind worker (persisted across `kind delete`) before Argo CD
 applies the local PVs. The bootstrap also creates `ghcr-pull-secret`, which the
 Kafka pods use to pull the mirrored broker image. Internal endpoints:
 `kafka-kafka-bootstrap.kafka.svc.cluster.local:9092` (plaintext) / `:9093`
-(TLS). Strimzi creates the SCRAM credential Secret `kafka-app-user`.
+(TLS). The external OAuth listener uses SASL/OAUTHBEARER; Strimzi issues no
+client credential Secret — clients present a Keycloak access token instead.
 
 ## External kind access (kgateway, TLSRoute + SNI)
 
 Kafka is an opaque TLS stream, not HTTP, so kgateway does **TLS passthrough** and
 routes by **SNI hostname** — not HTTPRoute (L7/HTTP can't carry Kafka), and not
-per-port TCPRoutes. All bootstraps + brokers of an auth type share ONE gateway
-TLS listener/host port (`kafka-scram` :9094, `kafka-oauth` :9095); each endpoint
-is a `TLSRoute` matched on hostname. Adding a broker = one advertised host + one
-TLSRoute, no new ports. The listeners are `type: cluster-ip` (kind has no
-LoadBalancer controller, so `loadbalancer` would never go Ready).
+per-port TCPRoutes. All bootstraps + brokers share ONE gateway TLS listener/host
+port (`kafka-oauth` :9095); each endpoint is a `TLSRoute` matched on hostname.
+Adding a broker = one advertised host + one TLSRoute, no new ports. The listeners
+are `type: cluster-ip` (kind has no LoadBalancer controller, so `loadbalancer`
+would never go Ready).
 
 | Endpoint | Local address (SNI) | Gateway listener | Strimzi Service |
 | --- | --- | --- | --- |
-| SCRAM bootstrap | `kafka.local:9094` | `kafka-scram` | `kafka-kafka-scram-bootstrap:9094` |
-| SCRAM broker 0/1/2 | `kafka-broker-{0,1,2}.local:9094` | `kafka-scram` | `kafka-kafka-scram-{0,1,2}:9094` |
-| mock OAuth bootstrap | `kafka-oauth.local:9095` | `kafka-oauth` | `kafka-kafka-oauth-bootstrap:9095` |
-| mock OAuth broker 0/1/2 | `kafka-oauth-broker-{0,1,2}.local:9095` | `kafka-oauth` | `kafka-kafka-oauth-{0,1,2}:9095` |
+| OAuth bootstrap | `kafka-oauth.local:9095` | `kafka-oauth` | `kafka-kafka-oauth-bootstrap:9095` |
+| OAuth broker 0/1/2 | `kafka-oauth-broker-{0,1,2}.local:9095` | `kafka-oauth` | `kafka-kafka-oauth-{0,1,2}:9095` |
 
 `scripts/bootstrap/deploy-kafka.sh` adds these hostnames to `/etc/hosts` (all
 resolve to `127.0.0.1`, where the kind worker publishes the gateway host ports).
-The `kafka-oauth` :9095 gateway listener, its `/etc/hosts` names, and the mock
-OAuth rows above are **reserved but not currently wired to a broker listener** —
-see **OAuth** below.
+The `kafka-scram` :9094 gateway listener remains defined but has no routes after
+the move to OAuth.
 
-## OAuth (not currently deployed — future Keycloak)
+## OAuth (SASL/OAUTHBEARER against Keycloak)
 
-The Kafka OAuth listener is intentionally **removed from the deployed `Kafka` CR**
-because the vendored Strimzi CRD (chart `strimzi-kafka-operator` 1.1.0) only
-declares listener auth types `tls` / `scram-sha-512` / `custom` — it has no
-`oauth` type. Applying a `type: oauth` listener makes Argo CD reject the whole
-`Kafka` CR (`authentication.clientId: field not declared in schema`), so nothing
-in the `kafka` namespace gets created. Everything below is preserved so OAuth can
-be re-enabled once a full CRD/operator or a real IdP (Keycloak) is in place.
+The external listener authenticates clients with **OAuth2 / OIDC** access tokens
+issued by the in-cluster **Keycloak** (`iam.local`, realm `platform`). Strimzi
+1.1.0 removed the built-in `type: oauth` listener auth, so it is configured as
+`type: custom` using the bundled `strimzi-kafka-oauth` server callback handler —
+functionally the same RS256 JWT validation, just expressed via `custom` (the
+CRD's only listener auth types are `tls` / `scram-sha-512` / `custom`).
 
-**Why no IdP is needed to *verify* tokens:** a broker only needs the issuer's
-**JWKS** (public keys) to check a token's RS256 signature, plus string checks on
-`iss`/`aud`. A shared, product-agnostic mock JWKS endpoint is already deployed —
-served inline by kgateway (a `DirectResponse`, **no pod**) in the `mock-oauth`
-namespace at
-`http://distributed-gateway.kgateway-system.svc.cluster.local/oauth/jwks` (see
-`environments/kind/mock-oauth/`, with a `mint-token.sh` helper). This replaced the
-earlier nginx `oauth-jwks/` scaffold.
+**Flow:** a client authenticates to Keycloak (client-credentials or password
+grant on the `kafka-app` client) and gets an access token, then presents it over
+SASL/OAUTHBEARER. The broker validates the token's RS256 signature against
+Keycloak's JWKS and checks the `iss` claim **locally** — no per-request IdP call.
 
-**The listener to restore** (previously port 9095, `type: cluster-ip`, `tls:
-true`), once the CRD supports it:
+- **Issuer** (`iss`): `https://iam.local/realms/platform`.
+- **JWKS**: fetched in-cluster over HTTP from
+  `http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs`
+  (no TLS trust needed; the JWKS host may differ from the issuer because Keycloak
+  runs `strictBackchannel: false`).
+- **Principal** (for ACLs): the token's `azp` claim = the Keycloak `client_id`
+  (`kafka-app`), matched by the ACL-only `KafkaUser` of the same name.
+- **Authorization**: unchanged — `authorization: simple`; permissions are managed
+  entirely by `KafkaUser` ACLs. Add one Keycloak client per app plus a matching
+  `KafkaUser` for its grants.
 
-```yaml
-- name: oauth
-  port: 9095
-  type: cluster-ip
-  tls: true
-  authentication:
-    type: oauth
-    validIssuerUri: https://mock-oauth.local        # or the Keycloak realm issuer
-    jwksEndpointUri: http://distributed-gateway.kgateway-system.svc.cluster.local/oauth/jwks
-    userNameClaim: preferred_username
-    checkAudience: true
-    clientId: kafka-broker
-  configuration:
-    bootstrap:
-      alternativeNames: [kafka-oauth.local]
-    brokers:
-      - { broker: 0, advertisedHost: kafka-oauth-broker-0.local, advertisedPort: 9095 }
-      - { broker: 1, advertisedHost: kafka-oauth-broker-1.local, advertisedPort: 9095 }
-      - { broker: 2, advertisedHost: kafka-oauth-broker-2.local, advertisedPort: 9095 }
-```
+The `kafka-app` client is **owned by kafka**: a `KeycloakOIDCClient` CR at
+`manifests/keycloak-client.yaml`, delivered by the kafka ApplicationSet into the
+`keycloak` namespace — NOT embedded in the shared realm import, so toggling kafka
+never touches the keycloak tier. Its secret is a namespace-local dev Secret (the
+broker validates via JWKS and never uses it, and there is no in-repo client
+workload yet, so kagent's ESO/vault sharing isn't warranted — adopt it if/when a
+real Kafka client workload needs the same secret). The listener config lives in
+`manifests/cluster/kafka-cluster.yaml` and the SNI routes in
+`manifests/cluster/kafka-kgateway.yaml`.
 
-Also re-add the four `kafka-oauth` SNI `TLSRoute`s (backends
-`kafka-kafka-oauth-{bootstrap,0,1,2}:9095`) next to the SCRAM routes in
-`manifests/cluster/kafka-kgateway.yaml`. The mock OAuth rows in the table above
-map each SNI hostname to its backend Service.
+**Verify at runtime:**
 
-**To enable it, pick one:**
+- Clients must request tokens from the canonical
+  `https://iam.local/realms/platform` endpoint so the token `iss` matches
+  `oauth.valid.issuer.uri`.
+- The broker pods (namespace `kafka`) must reach `keycloak-service:8080` in the
+  `keycloak` namespace — confirm no default-deny ingress NetworkPolicy there
+  blocks the cross-namespace JWKS fetch.
+- Audience checking is off (`oauth.check.audience="false"`) to keep it simple; to
+  enable it, add an audience mapper in Keycloak and set the broker's client id.
 
-1. **Vendor a full Strimzi CRD + matching operator** that includes `type: oauth`
-   (cleanest — the native fields shown above just work).
-2. **`type: custom` OAUTHBEARER listener** — the CRD *does* allow `custom` with
-   `sasl` + `listenerConfig`; configure the OAUTHBEARER server-validator JAAS
-   inline. There is no `secrets` field in the trimmed CRD and inline-JAAS quoting
-   is finicky, so this needs live iteration.
-
-**With Keycloak (production path):** point `validIssuerUri` at the Keycloak realm
-issuer (e.g. `https://keycloak.local/realms/<realm>`) and `jwksEndpointUri` at the
-realm's JWKS (`.../protocol/openid-connect/certs`) instead of the mock endpoint;
-register a `kafka-broker` client and map `preferred_username`. The gateway
-`kafka-oauth` :9095 listener, the `/etc/hosts` names, and the SNI table rows above
-are already in place for this.
 
 ## Upgrade
 

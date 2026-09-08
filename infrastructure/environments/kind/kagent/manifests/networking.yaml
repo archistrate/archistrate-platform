@@ -30,6 +30,13 @@ spec:
         - path:
             type: PathPrefix
             value: /
+      # LLM responses (reasoning models, tool loops) can take minutes and the
+      # agents run with stream:false, so the whole reply lands at once. Without
+      # this, kgateway/Envoy's 15s default route timeout aborts the request
+      # mid-flight -> UI "Streaming failed: Error in input stream".
+      timeouts:
+        request: "300s"
+        backendRequest: "300s"
       backendRefs:
         - group: ""
           kind: Service

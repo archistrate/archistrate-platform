@@ -55,6 +55,19 @@ spec:
             chart: infrastructure/charts/strimzi-kafka-operator
             releaseName: strimzi-kafka-operator
             valuesFile: infrastructure/environments/kind/kafka/values.yaml
+          # kafka OWNS its Keycloak OIDC client (delivered into the keycloak
+          # namespace), instead of embedding it in the shared realm import.
+          - name: kind-kafka-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kafka/manifests
+            directoryInclude: keycloak-client.yaml
           - name: kind-kafka-cluster
             namespace: kafka
             wave: "1"

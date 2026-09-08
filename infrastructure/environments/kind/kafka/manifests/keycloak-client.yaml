@@ -1,0 +1,60 @@
+# ---------------------------------------------------------------------------
+# kafka-owned Keycloak OIDC client.
+#
+# Kafka owns its OWN client registration instead of embedding it in Keycloak's
+# realm import — so adding/removing kafka never touches the keycloak tier's
+# realm file. Delivered by the kafka ApplicationSet (kind-kafka-keycloak-client)
+# into the `keycloak` namespace: KeycloakOIDCClient.keycloakCRName references the
+# Keycloak CR there and auth.secretRef is namespace-local. The kafka app
+# (project `kind`) may write here because `keycloak` is an AppProject destination
+# namespace and the keycloak prereq grants the Argo CD controller namespaced
+# access. The client reconciles against the RUNNING Keycloak (cross-tier; Argo CD
+# sync retry/backoff handles readiness).
+#
+# GRANTS: SERVICE_ACCOUNT (client-credentials) so an app authenticates with its
+# client_id/secret to obtain an access token; DIRECT_GRANT (password) for CLI
+# testing. The token's `azp` = `kafka-app` is the Kafka ACL principal (KafkaUser
+# `kafka-app`).
+#
+# SECRET SOURCING: this is a namespace-local dev Secret, NOT ESO. Unlike kagent
+# (whose client secret is shared with an in-cluster oauth2-proxy, so ESO gives
+# both sides one vault source of truth), the Kafka broker validates tokens via
+# JWKS and never sees this secret, and there is no in-repo client workload yet —
+# so there is no second consumer to keep in sync. When a real Kafka client
+# workload is added, source this secret via ESO/vault exactly like the kagent-
+# owned client (../../kagent/manifests/keycloak-client.yaml +
+# ../../kagent/manifests/external-secrets.yaml) so the app and this CR share one
+# entry. Until then, keep it simple.
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kafka-app-oidc-client
+  namespace: keycloak
+type: Opaque
+stringData:
+  # LOCAL DEV secret — source via ESO/vault in dev/prod (see header).
+  client-secret: change-me-kafka-app-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: kafka-app
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Kafka Application
+    enabled: true
+    # Confidential client: secret from the namespace-local Secret above.
+    auth:
+      method: client-secret
+      secretRef:
+        name: kafka-app-oidc-client
+        key: client-secret
+    loginFlows:
+      - SERVICE_ACCOUNT
+      - DIRECT_GRANT

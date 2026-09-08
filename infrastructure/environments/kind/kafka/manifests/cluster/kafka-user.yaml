@@ -1,14 +1,16 @@
+# ACL-only KafkaUser. Identity is proven on the OAuth listener via a Keycloak
+# token (principal = the token's `azp` claim = this Keycloak client_id), so
+# there is NO `authentication` block and Strimzi mints no credential Secret.
+# The User Operator manages only the ACLs below for `User:kafka-app`.
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaUser
 metadata:
-  name: app-user
+  name: kafka-app
   annotations:
     argocd.argoproj.io/sync-wave: "1"
   labels:
     strimzi.io/cluster: kafka
 spec:
-  authentication:
-    type: scram-sha-512
   authorization:
     type: simple
     acls:

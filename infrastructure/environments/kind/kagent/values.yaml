@@ -165,6 +165,13 @@ k8s-agent:
 
 grafana-mcp:
   enabled: true
+  # mcp-grafana rejects any Host not in its loopback-only default allowlist with
+  # "403 forbidden: host not allowed". The controller reaches it in-cluster at
+  # this Service host, so allow it (the connection isn't loopback, so mcp-go's
+  # DNS-rebinding check doesn't apply). ClusterIP-only, no browser access.
+  args:
+    - --allowed-hosts
+    - "kagent-grafana-mcp.kagent:8000"
   serviceAccount:
     create: false
     name: "kagent-grafana-mcp"
@@ -251,3 +258,6 @@ oauth2-proxy:
     # No `groups` scope: the KeycloakOIDCClient CRD can't declare the group
     # membership mapper, and kagent does no group-based authz (email-domain "*").
     scope: "openid profile email"
+    # Match the kagent HTTPRoute request timeout — agents run stream:false, so a
+    # slow LLM reply must not be cut by oauth2-proxy's 30s default upstream timeout.
+    upstream-timeout: "300s"
