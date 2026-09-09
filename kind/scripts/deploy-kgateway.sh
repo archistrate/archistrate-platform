@@ -161,9 +161,49 @@ spec:
         - kind: TLSRoute
       namespaces:
         from: All
-  - name: kafka-oauth
+  # One TLS listener per SNI hostname, all on the SAME port (9095). kgateway
+  # builds a distinct Envoy SNI filter chain per listener hostname, which
+  # programs reliably. A single empty-hostname passthrough listener with the four
+  # route hostnames only attached 2 of 4 TLSRoutes (SNI filter-chain collision),
+  # so brokers 1/2 were unreachable. Each kafka-kgateway.yaml TLSRoute binds to
+  # its listener here via sectionName. Adding a broker = one listener + one route.
+  - name: kafka-oauth-bootstrap
     protocol: TLS
     port: 9095
+    hostname: kafka-oauth.local
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All
+  - name: kafka-oauth-broker-0
+    protocol: TLS
+    port: 9095
+    hostname: kafka-oauth-broker-0.local
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All
+  - name: kafka-oauth-broker-1
+    protocol: TLS
+    port: 9095
+    hostname: kafka-oauth-broker-1.local
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All
+  - name: kafka-oauth-broker-2
+    protocol: TLS
+    port: 9095
+    hostname: kafka-oauth-broker-2.local
     tls:
       mode: Passthrough
     allowedRoutes:

@@ -2,10 +2,12 @@
 # Kafka external access through kgateway — TLSRoute + SNI.
 #
 # Kafka is an opaque TLS stream here, so the gateway does TLS *passthrough* and
-# routes by SNI hostname (not HTTPRoute — L7/HTTP can't carry Kafka). All
-# bootstraps + brokers of an auth type share ONE gateway TLS listener/host port
-# (kafka-oauth :9095); adding a broker needs one more advertised host + one more
-# TLSRoute, no new ports.
+# routes by SNI hostname (not HTTPRoute — L7/HTTP can't carry Kafka). Each
+# bootstrap/broker SNI has its OWN gateway TLS listener on the SAME port (9095),
+# and each TLSRoute binds to its listener via `sectionName`. This is the reliable
+# SNI pattern: a single empty-hostname passthrough listener with N route
+# hostnames only programs 2 of 4 filter chains in kgateway (SNI collision).
+# Adding a broker = one more listener (deploy-kgateway.sh) + one more TLSRoute.
 #
 # Backing ClusterIP Services (Strimzi naming; cluster + node pool both "kafka"):
 #   oauth:  kafka-kafka-oauth-bootstrap / kafka-kafka-oauth-{0,1,2}
@@ -26,7 +28,7 @@ spec:
       kind: Gateway
       name: distributed-gateway
       namespace: kgateway-system
-      sectionName: kafka-oauth
+      sectionName: kafka-oauth-bootstrap
   hostnames:
     - kafka-oauth.local
   rules:
@@ -49,7 +51,7 @@ spec:
       kind: Gateway
       name: distributed-gateway
       namespace: kgateway-system
-      sectionName: kafka-oauth
+      sectionName: kafka-oauth-broker-0
   hostnames:
     - kafka-oauth-broker-0.local
   rules:
@@ -72,7 +74,7 @@ spec:
       kind: Gateway
       name: distributed-gateway
       namespace: kgateway-system
-      sectionName: kafka-oauth
+      sectionName: kafka-oauth-broker-1
   hostnames:
     - kafka-oauth-broker-1.local
   rules:
@@ -95,7 +97,7 @@ spec:
       kind: Gateway
       name: distributed-gateway
       namespace: kgateway-system
-      sectionName: kafka-oauth
+      sectionName: kafka-oauth-broker-2
   hostnames:
     - kafka-oauth-broker-2.local
   rules:

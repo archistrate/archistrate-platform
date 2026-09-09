@@ -80,16 +80,20 @@ client credential Secret — clients present a Keycloak access token instead.
 
 Kafka is an opaque TLS stream, not HTTP, so kgateway does **TLS passthrough** and
 routes by **SNI hostname** — not HTTPRoute (L7/HTTP can't carry Kafka), and not
-per-port TCPRoutes. All bootstraps + brokers share ONE gateway TLS listener/host
-port (`kafka-oauth` :9095); each endpoint is a `TLSRoute` matched on hostname.
-Adding a broker = one advertised host + one TLSRoute, no new ports. The listeners
-are `type: cluster-ip` (kind has no LoadBalancer controller, so `loadbalancer`
-would never go Ready).
+per-port TCPRoutes. Each bootstrap/broker SNI has its **own** gateway TLS listener
+on the **same** port (`kafka-oauth-bootstrap`, `kafka-oauth-broker-{0,1,2}`, all
+:9095), and each `TLSRoute` binds to its listener via `sectionName`. A single
+empty-hostname passthrough listener with all four route hostnames only programs
+2 of 4 SNI filter chains in kgateway (collision), so brokers 1/2 were unreachable;
+per-SNI listeners program reliably. Adding a broker = one listener (in
+`deploy-kgateway.sh`) + one TLSRoute, no new ports. The listeners are
+`type: cluster-ip` (kind has no LoadBalancer controller, so `loadbalancer` would
+never go Ready).
 
 | Endpoint | Local address (SNI) | Gateway listener | Strimzi Service |
 | --- | --- | --- | --- |
-| OAuth bootstrap | `kafka-oauth.local:9095` | `kafka-oauth` | `kafka-kafka-oauth-bootstrap:9095` |
-| OAuth broker 0/1/2 | `kafka-oauth-broker-{0,1,2}.local:9095` | `kafka-oauth` | `kafka-kafka-oauth-{0,1,2}:9095` |
+| OAuth bootstrap | `kafka-oauth.local:9095` | `kafka-oauth-bootstrap` | `kafka-kafka-oauth-bootstrap:9095` |
+| OAuth broker 0/1/2 | `kafka-oauth-broker-{0,1,2}.local:9095` | `kafka-oauth-broker-{0,1,2}` | `kafka-kafka-oauth-{0,1,2}:9095` |
 
 `scripts/bootstrap/deploy-kafka.sh` adds these hostnames to `/etc/hosts` (all
 resolve to `127.0.0.1`, where the kind worker publishes the gateway host ports).
