@@ -1,0 +1,22 @@
+# Strategic-merge patch for the kgateway-provisioned `distributed-gateway`
+# Deployment (kind-only). Pins the proxy to the control-plane node that owns the
+# kind extraPortMappings, tolerates its taint, and binds the host ports so host
+# traffic reaches the proxy. Container ports here mirror the Gateway listeners
+# (all kafka-oauth SNI listeners share the single 9095 hostPort).
+spec:
+  template:
+    spec:
+      nodeSelector:
+        ingress-ready: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Equal
+          effect: NoSchedule
+      containers:
+        - name: kgateway-proxy
+          ports:
+            - { name: http, containerPort: 80, hostPort: 80, protocol: TCP }
+            - { name: https, containerPort: 443, hostPort: 443, protocol: TCP }
+            - { name: postgres, containerPort: 5432, hostPort: 5432, protocol: TCP }
+            - { name: kafka-scram, containerPort: 9094, hostPort: 9094, protocol: TCP }
+            - { name: kafka-oauth, containerPort: 9095, hostPort: 9095, protocol: TCP }

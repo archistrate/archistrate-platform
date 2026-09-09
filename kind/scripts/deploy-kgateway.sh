@@ -25,6 +25,7 @@ GATEWAY_API_VERSION="${GATEWAY_API_VERSION:-v1.4.1}"
 # --- TLS Certificate ---
 # Store cert/key at the devenv repo root (2 levels up from kind/scripts/)
 DEVENV_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 TLS_KEY="$DEVENV_DIR/tls.key"
 TLS_CERT="$DEVENV_DIR/tls.crt"
 
@@ -100,14 +101,7 @@ helm upgrade --install kgateway \
 # Helm chart) without the client-side last-applied-configuration annotation, so a
 # plain `kubectl apply` warns. SSA reconciles by field ownership instead.
 echo "Creating GatewayClass..."
-kubectl apply --server-side --force-conflicts -f - <<'EOF'
-apiVersion: gateway.networking.k8s.io/v1
-kind: GatewayClass
-metadata:
-  name: kgateway
-spec:
-  controllerName: kgateway.dev/kgateway
-EOF
+kubectl apply --server-side --force-conflicts -f "$SCRIPT_DIR/gatewayclass-kgateway.yaml"
 
 # --- Create TLS secret ---
 echo "Creating TLS secret in $KGATEWAY_NAMESPACE..."
@@ -119,99 +113,7 @@ kubectl create secret tls distributed-tls \
 
 # --- Create Gateway ---
 echo "Creating Gateway distributed-gateway..."
-kubectl apply -f - <<EOF
-apiVersion: gateway.networking.k8s.io/v1
-kind: Gateway
-metadata:
-  name: distributed-gateway
-  namespace: $KGATEWAY_NAMESPACE
-spec:
-  gatewayClassName: kgateway
-  listeners:
-  - name: http
-    protocol: HTTP
-    port: 80
-    allowedRoutes:
-      namespaces:
-        from: All
-  - name: https
-    protocol: HTTPS
-    port: 443
-    allowedRoutes:
-      namespaces:
-        from: All
-    tls:
-      mode: Terminate
-      certificateRefs:
-      - name: distributed-tls
-        namespace: $KGATEWAY_NAMESPACE
-  - name: postgres
-    protocol: TCP
-    port: 5432
-    allowedRoutes:
-      namespaces:
-        from: All
-  - name: kafka-scram
-    protocol: TLS
-    port: 9094
-    tls:
-      mode: Passthrough
-    allowedRoutes:
-      kinds:
-        - kind: TLSRoute
-      namespaces:
-        from: All
-  # One TLS listener per SNI hostname, all on the SAME port (9095). kgateway
-  # builds a distinct Envoy SNI filter chain per listener hostname, which
-  # programs reliably. A single empty-hostname passthrough listener with the four
-  # route hostnames only attached 2 of 4 TLSRoutes (SNI filter-chain collision),
-  # so brokers 1/2 were unreachable. Each kafka-kgateway.yaml TLSRoute binds to
-  # its listener here via sectionName. Adding a broker = one listener + one route.
-  - name: kafka-oauth-bootstrap
-    protocol: TLS
-    port: 9095
-    hostname: kafka-oauth.local
-    tls:
-      mode: Passthrough
-    allowedRoutes:
-      kinds:
-        - kind: TLSRoute
-      namespaces:
-        from: All
-  - name: kafka-oauth-broker-0
-    protocol: TLS
-    port: 9095
-    hostname: kafka-oauth-broker-0.local
-    tls:
-      mode: Passthrough
-    allowedRoutes:
-      kinds:
-        - kind: TLSRoute
-      namespaces:
-        from: All
-  - name: kafka-oauth-broker-1
-    protocol: TLS
-    port: 9095
-    hostname: kafka-oauth-broker-1.local
-    tls:
-      mode: Passthrough
-    allowedRoutes:
-      kinds:
-        - kind: TLSRoute
-      namespaces:
-        from: All
-  - name: kafka-oauth-broker-2
-    protocol: TLS
-    port: 9095
-    hostname: kafka-oauth-broker-2.local
-    tls:
-      mode: Passthrough
-    allowedRoutes:
-      kinds:
-        - kind: TLSRoute
-      namespaces:
-        from: All
-EOF
+kubectl apply -f "$SCRIPT_DIR/distributed-gateway.yaml"
 
 # --- Wait for proxy deployment to be created by kgateway controller ---
 echo "Waiting for proxy deployment to be provisioned..."
@@ -225,7 +127,7 @@ echo "Patching distributed-gateway: setting Recreate rollout strategy..."
 kubectl patch deployment distributed-gateway \
     -n "$KGATEWAY_NAMESPACE" \
     --type=merge \
-    -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+    --patch-file "$SCRIPT_DIR/distributed-gateway-strategy.patch.yaml"
 
 # --- Patch: nodeSelector + tolerations + hostPorts for Kind ---
 # Schedules the proxy on the control-plane node (which owns the extraPortMappings 80/443)
@@ -236,36 +138,7 @@ echo "Patching distributed-gateway for Kind (nodeSelector, tolerations, hostPort
 kubectl patch deployment distributed-gateway \
     -n "$KGATEWAY_NAMESPACE" \
     --type=strategic \
-    -p '{
-      "spec": {
-        "template": {
-          "spec": {
-            "nodeSelector": {
-              "ingress-ready": "true"
-            },
-            "tolerations": [
-              {
-                "key": "node-role.kubernetes.io/control-plane",
-                "operator": "Equal",
-                "effect": "NoSchedule"
-              }
-            ],
-            "containers": [
-              {
-                "name": "kgateway-proxy",
-                "ports": [
-                  {"name": "http",     "containerPort": 80,   "hostPort": 80,   "protocol": "TCP"},
-                  {"name": "https",    "containerPort": 443,  "hostPort": 443,  "protocol": "TCP"},
-                  {"name": "postgres",              "containerPort": 5432,  "hostPort": 5432,  "protocol": "TCP"},
-                  {"name": "kafka-scram", "containerPort": 9094, "hostPort": 9094, "protocol": "TCP"},
-                  {"name": "kafka-oauth", "containerPort": 9095, "hostPort": 9095, "protocol": "TCP"}
-                ]
-              }
-            ]
-          }
-        }
-      }
-    }'
+    --patch-file "$SCRIPT_DIR/distributed-gateway-kind.patch.yaml"
 
 # --- Rollout status ---
 echo "Waiting for rollout to complete..."

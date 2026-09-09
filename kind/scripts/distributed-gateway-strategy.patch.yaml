@@ -1,0 +1,7 @@
+# Merge patch for the kgateway-provisioned `distributed-gateway` Deployment.
+# Forces Recreate rollout so the single-node kind cluster doesn't deadlock on the
+# hostPort bindings during a rolling update (old + new pod can't both hold them).
+spec:
+  strategy:
+    type: Recreate
+    rollingUpdate: null

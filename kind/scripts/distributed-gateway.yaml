@@ -1,0 +1,94 @@
+# Shared kgateway Gateway for the kind cluster. Applied by deploy-kgateway.sh.
+# The namespace is hardcoded to kgateway-system (the script's fixed
+# KGATEWAY_NAMESPACE); the `distributed-tls` secret is created by the script.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: distributed-gateway
+  namespace: kgateway-system
+spec:
+  gatewayClassName: kgateway
+  listeners:
+  - name: http
+    protocol: HTTP
+    port: 80
+    allowedRoutes:
+      namespaces:
+        from: All
+  - name: https
+    protocol: HTTPS
+    port: 443
+    allowedRoutes:
+      namespaces:
+        from: All
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - name: distributed-tls
+        namespace: kgateway-system
+  - name: postgres
+    protocol: TCP
+    port: 5432
+    allowedRoutes:
+      namespaces:
+        from: All
+  - name: kafka-scram
+    protocol: TLS
+    port: 9094
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All
+  # One TLS listener per SNI hostname, all on the SAME port (9095). kgateway
+  # builds a distinct Envoy SNI filter chain per listener hostname, which
+  # programs reliably. A single empty-hostname passthrough listener with the four
+  # route hostnames only attached 2 of 4 TLSRoutes (SNI filter-chain collision),
+  # so brokers 1/2 were unreachable. Each kafka-kgateway.yaml TLSRoute binds to
+  # its listener here via sectionName. Adding a broker = one listener + one route.
+  - name: kafka-oauth-bootstrap
+    protocol: TLS
+    port: 9095
+    hostname: kafka-oauth.local
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All
+  - name: kafka-oauth-broker-0
+    protocol: TLS
+    port: 9095
+    hostname: kafka-oauth-broker-0.local
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All
+  - name: kafka-oauth-broker-1
+    protocol: TLS
+    port: 9095
+    hostname: kafka-oauth-broker-1.local
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All
+  - name: kafka-oauth-broker-2
+    protocol: TLS
+    port: 9095
+    hostname: kafka-oauth-broker-2.local
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All

@@ -1,0 +1,9 @@
+# GatewayClass for kgateway. Applied server-side (--force-conflicts) because the
+# kgateway Helm chart may already create it without a client-side
+# last-applied-configuration annotation. Referenced by deploy-kgateway.sh.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: kgateway
+spec:
+  controllerName: kgateway.dev/kgateway

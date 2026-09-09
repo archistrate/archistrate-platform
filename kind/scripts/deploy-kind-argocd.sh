@@ -64,31 +64,22 @@ chmod 777 \
     "$LOCAL_MOUNT/keycloak-db-data/instance-2" \
     "$LOCAL_MOUNT/kagent"
 
-# Strimzi KRaft records a cluster ID in its data dir. A full kind recreate makes
-# Argo create a FRESH Kafka CR (new cluster ID) that mismatches any persisted
-# KRaft metadata -> brokers CrashLoop ("Invalid cluster.id"). Kafka data can't
-# survive a from-scratch recreate anyway, so wipe the broker dirs for a clean
-# format. (kagent data is left intact — it has no cluster-ID coupling.)
-rm -rf "$LOCAL_MOUNT/strimzi-kafka-data/node-0/"* \
-       "$LOCAL_MOUNT/strimzi-kafka-data/node-1/"* \
-       "$LOCAL_MOUNT/strimzi-kafka-data/node-2/"* 2>/dev/null || true
-
-# Argo Events JetStream persists NATS stream state + a peer/cluster identity. A
-# full kind recreate spins up a FRESH EventBus, so stale JetStream data would
-# mismatch the new peers -> NATS CrashLoop. Wipe the dirs for a clean re-init
-# (event history can't survive a from-scratch recreate anyway).
-rm -rf "$LOCAL_MOUNT/argo-events-jetstream-data/node-0/"* \
-       "$LOCAL_MOUNT/argo-events-jetstream-data/node-1/"* \
-       "$LOCAL_MOUNT/argo-events-jetstream-data/node-2/"* 2>/dev/null || true
-
-# Keycloak's operator only provisions the master-realm admin service account
-# (spec.bootstrapAdmin.service, used by client-admin-api:v2 to manage the
-# KeycloakOIDCClient CRs) on a FRESH master realm. A persisted DB skips that
-# bootstrap, so the operator can't create clients -> kagent SSO "Client not
-# found". A full kind recreate is a from-scratch bootstrap anyway, so wipe the
-# keycloak DB dirs for a clean re-init.
-rm -rf "$LOCAL_MOUNT/keycloak-db-data/instance-1/"* \
-       "$LOCAL_MOUNT/keycloak-db-data/instance-2/"* 2>/dev/null || true
+# Wipe persisted local data that cannot survive a from-scratch recreate. The pods
+# write these dirs as NON-ROOT UIDs (Kafka 1001, NATS 1000, Postgres 26), so a
+# host-side `rm -rf` by the invoking user silently fails on permission (the old
+# `2>/dev/null` hid it) and leaves stale state -> CrashLoop on redeploy. Wipe as
+# root via a throwaway container that mounts LOCAL_MOUNT. Reasons per dir:
+#   * Kafka KRaft records a cluster ID; a fresh Kafka CR mints a new one that
+#     mismatches persisted metadata -> "Invalid cluster.id".
+#   * Argo Events JetStream persists NATS peer/cluster identity a fresh EventBus
+#     mismatches -> NATS CrashLoop.
+#   * Keycloak's operator only bootstraps the master-realm admin service account
+#     (client-admin-api:v2) on a FRESH DB -> else kagent SSO "Client not found".
+# (kagent data is left intact — it has no cluster-ID coupling.)
+docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c '
+  rm -rf /data/strimzi-kafka-data/node-0/* /data/strimzi-kafka-data/node-1/* /data/strimzi-kafka-data/node-2/* \
+         /data/argo-events-jetstream-data/node-0/* /data/argo-events-jetstream-data/node-1/* /data/argo-events-jetstream-data/node-2/* \
+         /data/keycloak-db-data/instance-1/* /data/keycloak-db-data/instance-2/*' 2>/dev/null || true
 
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
 echo "$LOCAL_MOUNT"
