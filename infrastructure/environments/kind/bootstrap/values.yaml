@@ -20,7 +20,7 @@ global:
   # Mirrored Argo CD image (infrastructure/images/argo-cd/images.yaml).
   image:
     repository: "ghcr.io/senglehardt/images/argo-cd"
-    tag: "v3.5.1"
+    tag: "v3.5.2"
 
 # Subset bootstrap — deploy only SOME products without deleting files. This env
 # realises the isolated three-tier identity stack: shared-infra (ESO) +

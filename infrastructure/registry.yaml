@@ -40,7 +40,7 @@ charts:
   - name: argo-cd
     upstreamRepo: "https://argoproj.github.io/argo-helm"
     upstreamName: "argo-cd"
-    version: "10.3.3"
+    version: "10.8.4"
   - name: argo-workflows
     upstreamRepo: "https://argoproj.github.io/argo-helm"
     upstreamName: "argo-workflows"

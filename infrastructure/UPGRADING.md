@@ -231,7 +231,10 @@ must match in **both**:
 2. [`bootstrap/Chart.yaml`](bootstrap/Chart.yaml) `dependencies[argo-cd].version`
    — the subchart pin the umbrella resolves (recorded in `bootstrap/Chart.lock`).
 
-If these drift, `helm dependency build` fails or vendors the wrong chart.
+If these drift, `helm dependency build` fails or vendors the wrong chart. After
+changing (2), **regenerate `bootstrap/Chart.lock`** with `helm dependency update
+infrastructure/bootstrap` and commit it — the deploy script's `helm dependency
+build` will refuse to run against a stale lock.
 
 ### Upgrade procedure (chart + image)
 
@@ -240,8 +243,13 @@ If these drift, `helm dependency build` fails or vendors the wrong chart.
    `scripts/staging/mirror-charts.sh argo-cd` to re-vendor
    `infrastructure/charts/argo-cd/`. **Review the diff** (Argo CD ships its own
    CRDs — `crds.keep: true` protects them; follow upstream CRD-upgrade notes).
-   The next `helm dependency build` (run by the bootstrap script) refreshes
-   `Chart.lock`.
+   Then **regenerate and commit the lock**:
+   `helm dependency update infrastructure/bootstrap` (this rewrites
+   `bootstrap/Chart.lock` to the new version — commit it alongside the vendored
+   chart). Do **not** rely on the bootstrap script for this: it runs `helm
+   dependency build`, which *enforces* the committed `Chart.lock` and **fails**
+   with "the lock file (Chart.lock) is out of sync with the dependencies file
+   (Chart.yaml)" if you bumped `Chart.yaml` without updating the lock.
 2. **Image track (B)** — bump the tag (and `digest` via `mirror-images.sh
    argo-cd`) in [`images/argo-cd/images.yaml`](images/argo-cd/images.yaml), then
    bump `global.image.tag` in **`bootstrap/values.yaml`** (the live path) **and**
