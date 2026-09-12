@@ -61,7 +61,13 @@ spec:
   hostnames:
     - "kagent.local"
   rules:
-    - filters:
+    # Explicit default match — the Gateway API CRD defaults rules[].matches to
+    # PathPrefix `/` when omitted, which made Argo CD see a permanent diff.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
         - type: RequestRedirect
           requestRedirect:
             scheme: https
