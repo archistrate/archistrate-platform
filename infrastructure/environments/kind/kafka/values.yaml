@@ -18,8 +18,6 @@ image:
   repository: "senglehardt/images"
   name: "strimzi-kafka-operator"
   tag: "1.1.0"
-  imagePullSecrets:
-    - name: ghcr-pull-secret
 
 affinity:
   podAntiAffinity:

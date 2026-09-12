@@ -23,14 +23,10 @@ infrastructure/
 
 ## Bootstrap then GitOps
 
-Create the two namespaces (`kafka-operator`, `kafka`), the GHCR pull secret, the
-local worker data paths, and the controller RBAC once (export
-`GHCR_USER`/`GHCR_TOKEN` if the mirror is private). On kind this runs
-automatically at the end of `kind/scripts/deploy-kind.sh`; to run it standalone:
-
-```bash
-scripts/bootstrap/deploy-kafka.sh kind
-```
+`kind/scripts/deploy-kind.sh` creates the local worker data paths and configures
+node-level GHCR authentication from `GHCR_USER`/`GHCR_TOKEN`. Argo CD creates
+the `strimzi-system` and `kafka` namespaces plus controller RBAC through the
+Kafka prerequisite Application; no namespace-local registry Secret is used.
 
 Then Argo CD's kind root app-of-apps discovers the product and reconciles the
 vendored chart with `kind/kafka/values.yaml`:
@@ -39,7 +35,7 @@ vendored chart with `kind/kafka/values.yaml`:
 scripts/argocd/argocd-sync.sh kind
 ```
 
-The operator runs in `kafka-operator` and watches `kafka`. The chart bundles
+The operator runs in `strimzi-system` and watches `kafka`. The chart bundles
 Kafka CRDs and cluster RBAC. The namespace-scoped Argo CD controller has its
 per-namespace Role/RoleBindings (both namespaces) in
 `environments/kind/kafka/manifests/prereq/argocd-rbac.yaml`, deployed by the
@@ -70,8 +66,8 @@ This is **KRaft**, not ZooKeeper. The cluster-wide replication factors in the
 
 `kind/scripts/deploy-kind.sh` creates `/opt/strimzi-kafka-data/node-{0,1,2}` as
 bind-mounts in the kind worker (persisted across `kind delete`) before Argo CD
-applies the local PVs. The bootstrap also creates `ghcr-pull-secret`, which the
-Kafka pods use to pull the mirrored broker image. Internal endpoints:
+applies the local PVs. The kubelet uses its mounted registry config to pull the
+mirrored broker image. Internal endpoints:
 `kafka-kafka-bootstrap.kafka.svc.cluster.local:9092` (plaintext) / `:9093`
 (TLS). The external OAuth listener uses SASL/OAUTHBEARER; Strimzi issues no
 client credential Secret — clients present a Keycloak access token instead.

@@ -98,10 +98,6 @@ spec:
       min.insync.replicas: 2
     authorization:
       type: simple
-    template:
-      pod:
-        imagePullSecrets:
-          - name: ghcr-pull-secret
   entityOperator:
     topicOperator: {}
     userOperator: {}
