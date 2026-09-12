@@ -163,3 +163,9 @@ BOOTSTRAP_DIR="$SCRIPT_DIR/../../scripts/bootstrap"
 echo ""
 echo "kind cluster + kgateway + Argo CD ready."
 echo "Watch:  KUBECONFIG=~/.kube/config_kind kubectl -n argocd get applicationsets,applications"
+
+# Append this to the bottom of deploy-kind.sh
+echo "Configuring Docker container auto-restart policies..."
+CURRENT_CLUSTER=$(kind get clusters | head -n 1)
+docker update --restart unless-stopped $(docker ps -a -q --filter label=io.x-k8s.kind.cluster=${CURRENT_CLUSTER})
+echo "Done! Your cluster will now survive Mac Mini reboots."
