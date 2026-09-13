@@ -59,8 +59,8 @@ kafka:
 # Conservative resource footprint for single-node kind.
 resources:
   requests:
-    cpu: "100m"
-    memory: "256Mi"
+    cpu: "200m"
+    memory: "512Mi"
   limits:
     cpu: "1"
-    memory: "384Mi"
+    memory: "768Mi"
