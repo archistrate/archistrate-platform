@@ -66,14 +66,21 @@ additionalProjects:
       - group: "*"
         kind: "*"
 
-# --- Argo CD HA sizing for kind (single-node: relax hard pod anti-affinity) ---
+# --- Argo CD HA sizing for kind (3 workers: spread HA replicas one-per-node) ---
 argo-cd:
+  # Hard pod anti-affinity for Argo CD's own components (server/repoServer/
+  # applicationSet each have 2 replicas). With 3 worker nodes this forces the two
+  # replicas of each component onto different nodes for real HA spreading.
+  global:
+    podAntiAffinity: hard
   redis-ha:
     enabled: true
-    hardAntiAffinity: false
+    # 3 workers: spread the 3 redis replicas one-per-node (true HA).
+    hardAntiAffinity: true
     haproxy:
       enabled: true
-      hardAntiAffinity: false
+      # Spread the 3 haproxy replicas one-per-node as well.
+      hardAntiAffinity: true
   controller:
     replicas: 1
     resources: {}

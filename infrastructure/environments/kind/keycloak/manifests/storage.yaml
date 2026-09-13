@@ -3,13 +3,14 @@
 #
 # The Keycloak root-of-trust database is FULLY INDEPENDENT of the application-
 # tier postgres. It gets its OWN StorageClass (keycloak-db-local-path, Retain)
-# and its OWN static local PersistentVolumes pinned to the single kind worker
-# node — so keycloak data survives PVC deletion and is never entangled with
-# app-database scaling/maintenance.
+# and its OWN static local PersistentVolumes pinned to the kind worker nodes
+# (instance-1 -> worker2, instance-2 -> worker3) — so keycloak data survives PVC
+# deletion and is never entangled with app-database scaling/maintenance.
 #
-# 2 PVs back the 2-instance HA cluster (1 primary + 1 replica). PVCs are NOT
-# pre-created here — CloudNativePG creates them with its own annotations and they
-# bind to these PVs by StorageClass + capacity + accessMode match.
+# 2 PVs back the 2-instance HA cluster (1 primary + 1 replica), pinned to
+# worker2 and worker3 respectively so the instances spread across nodes. PVCs
+# are NOT pre-created here — CloudNativePG creates them with its own annotations
+# and they bind to these PVs by StorageClass + capacity + accessMode + node.
 #
 # KIND note: the host paths (/opt/keycloak-db-data/instance-*) must exist inside
 # the kind worker container. In production replace this file with your cloud
@@ -53,7 +54,7 @@ spec:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - distributed-cluster-worker
+                - distributed-cluster-worker2
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -79,4 +80,4 @@ spec:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - distributed-cluster-worker
+                - distributed-cluster-worker3

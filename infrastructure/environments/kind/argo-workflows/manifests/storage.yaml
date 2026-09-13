@@ -4,8 +4,8 @@
 # JetStream is the fault-tolerant EventBus backend (see manifests/eventbus.yaml).
 # Each of the 3 EventBus replicas gets its own local PV so stream state survives
 # pod teardowns. Mirrors the postgres/kafka pattern: a dedicated StorageClass
-# with Retain + WaitForFirstConsumer and three static local PVs pinned to the
-# kind worker node.
+# with Retain + WaitForFirstConsumer and three static local PVs pinned one per
+# kind worker node (replica-0 -> worker, replica-1 -> worker2, replica-2 -> worker3).
 #
 # KIND note: the PV paths (/opt/argo-events-jetstream-data/node-*) are bind-
 # mounted into the worker by kind/scripts/deploy-kind.sh (see kind-config.yaml
@@ -77,7 +77,7 @@ spec:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - distributed-cluster-worker
+                - distributed-cluster-worker2
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -103,4 +103,4 @@ spec:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - distributed-cluster-worker
+                - distributed-cluster-worker3

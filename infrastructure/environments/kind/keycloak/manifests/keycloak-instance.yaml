@@ -24,6 +24,18 @@ metadata:
 spec:
   instances: 2
 
+  # 3 workers: hard pod anti-affinity so the 2 Keycloak instances land on
+  # different nodes (real HA spreading). Keycloak is stateless (state lives in
+  # the CNPG database), so this is pure scheduling — no PV pinning involved.
+  scheduling:
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: keycloak
+            topologyKey: kubernetes.io/hostname
+
   # Mirrored Keycloak server image (images/keycloak/images.yaml).
   image: ghcr.io/senglehardt/images/keycloak:26.7.3
 

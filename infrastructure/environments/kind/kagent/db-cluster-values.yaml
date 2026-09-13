@@ -33,9 +33,10 @@ version:
 mode: standalone
 
 cluster:
-  # HA: 1 primary + 1 replica (reader) = 2 instances, as requested. True HA
-  # spreads across nodes; kind is single-worker, so both co-locate (affinity
-  # below).
+  # HA: 1 primary + 1 replica (reader) = 2 instances, as requested. The two
+  # static local PVs (manifests/storage.yaml) pin the instances to worker2 and
+  # worker3, so they spread across nodes; the soft anti-affinity below is then
+  # trivially satisfied.
   instances: 2
 
   imageName: "ghcr.io/senglehardt/images/postgresql:18.4"
@@ -43,11 +44,10 @@ cluster:
 
   storage:
     size: 2Gi
-    # Empty -> kind's default StorageClass (rancher local-path) provisions the
-    # PVCs dynamically. A dedicated static Retain StorageClass (see keycloak's
-    # manifests/storage.yaml) is a future hardening step if the kagent DB must
-    # survive `kind delete`.
-    storageClass: ""
+    # Dedicated Retain StorageClass with two static local PVs pinned to
+    # worker2/worker3 (manifests/storage.yaml), so the 2 CNPG instances spread
+    # across nodes and the data survives `kind delete` + recreate.
+    storageClass: "kagent-db-local-path"
 
   # No external superuserSecret — the operator manages the postgres superuser
   # password in an auto-generated secret (enableSuperuserAccess default true).
@@ -60,8 +60,8 @@ cluster:
       cpu: "1"
       memory: "512Mi"
 
-  # Single-node kind: co-locate the two instances rather than fail scheduling on
-  # the default hard pod anti-affinity.
+  # Soft pod anti-affinity by hostname. The static local PVs already pin the two
+  # instances to different nodes (worker2/worker3), so this never blocks.
   affinity:
     topologyKey: kubernetes.io/hostname
 

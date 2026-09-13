@@ -19,16 +19,16 @@ image:
   name: "strimzi-kafka-operator"
   tag: "1.1.0"
 
+# 3 workers: hard pod anti-affinity so the 2 operator replicas land on
+# different nodes (real HA spreading) instead of co-locating.
 affinity:
   podAntiAffinity:
-    preferredDuringSchedulingIgnoredDuringExecution:
-      - weight: 100
-        podAffinityTerm:
-          labelSelector:
-            matchLabels:
-              name: strimzi-cluster-operator
-              strimzi.io/kind: cluster-operator
-          topologyKey: kubernetes.io/hostname
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            name: strimzi-cluster-operator
+            strimzi.io/kind: cluster-operator
+        topologyKey: kubernetes.io/hostname
 
 # For AKS
 # priorityClassName: "system-cluster-critical"

@@ -62,6 +62,27 @@ nodes:
   - containerPath: /var/lib/kubelet/config.json
     hostPath:
     readOnly: true
+# ===========================================================================
+# THREE worker nodes (distributed-cluster-worker, -worker2, -worker3).
+#
+# Stateful workloads are spread ONE PER NODE via their local PersistentVolume's
+# `kubernetes.io/hostname` nodeAffinity (WaitForFirstConsumer pins the pod to the
+# node hosting its PV). So the hostPath mount for a given data dir MUST live on
+# the SAME worker its PV targets, otherwise the pod cannot bind + schedule.
+#
+# Placement (kept in sync with the PVs in each product's storage.yaml):
+#   worker  (worker-id=1): kafka-0, jetstream-0
+#   worker2 (worker-id=2): kafka-1, jetstream-1, keycloak-db-1, kagent-db-1
+#   worker3 (worker-id=3): kafka-2, jetstream-2, keycloak-db-2, kagent-db-2
+# Dual-replica DB tiers (keycloak-db, kagent-db) land on nodes 2 and 3 so the
+# lighter node 1 absorbs the stateless HA replicas (argo-cd, redis-ha, strimzi,
+# keycloak app) that spread by pod anti-affinity — keeping all three ~equal.
+#
+# hostPath values are EMPTY on purpose. deploy-kind-argocd.sh injects them at
+# deploy time (keyed by containerPath) and blanks them again afterwards, so no
+# machine-specific host paths are committed. Do NOT run `kind create` with this
+# file directly — use deploy-kind-argocd.sh, which fills the hostPaths first.
+# ===========================================================================
 - role: worker
   #image: kindest/node:v1.28.0@sha256:b7a4cad12c197af3ba43202d3efe03246b3f0793f162afb40a33c923952d5b31
   #image: kindest/node:v1.33.4@sha256:25a6018e48dfcaee478f4a59af81157a437f15e6e140bf103f85a2e7cd0cbbf2
@@ -74,45 +95,74 @@ nodes:
     nodeRegistration:
       kubeletExtraArgs:
         - name: "node-labels"
-          value: "ingress-ready=true"
+          value: "ingress-ready=true,worker-id=1"
   extraMounts:
-  # hostPath values are EMPTY on purpose. deploy-kind.sh injects them at deploy
-  # time (keyed by containerPath) and blanks them again afterwards, so no
-  # machine-specific host paths are committed. Do NOT run `kind create` with this
-  # file directly — use deploy-kind.sh, which fills the hostPaths first.
   - containerPath: /mnt/kubernetes_local_storage
     hostPath:
     #readOnly: false
   # --- Persistent data (survives `kind delete` + recreate) -------------------
-  # kagent data.
-  - containerPath: /opt/kagent-data
-    hostPath:
-  # Strimzi Kafka local PVs (survive `kind delete` + recreate). containerPaths
-  # MUST match the PV .local.path values in
-  # infrastructure/environments/kind/kafka/manifests/cluster/storage.yaml.
+  # Strimzi Kafka broker-0 local PV. containerPath MUST match the PV .local.path
+  # in infrastructure/environments/kind/kafka/manifests/cluster/storage.yaml.
   - containerPath: /opt/strimzi-kafka-data/node-0
     hostPath:
-  - containerPath: /opt/strimzi-kafka-data/node-1
-    hostPath:
-  - containerPath: /opt/strimzi-kafka-data/node-2
-    hostPath:
-  # Argo Events JetStream (NATS) local PVs — one per EventBus replica. containerPaths
-  # MUST match the PV .local.path values in
-  # infrastructure/environments/kind/argo-workflows/manifests/storage.yaml.
+  # Argo Events JetStream replica-0 local PV (see argo-workflows/manifests/storage.yaml).
   - containerPath: /opt/argo-events-jetstream-data/node-0
     hostPath:
+  # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json; see control-plane note).
+  - containerPath: /var/lib/kubelet/config.json
+    hostPath:
+    readOnly: true
+- role: worker
+  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  kubeadmConfigPatches:
+  - |
+    kind: JoinConfiguration
+    apiVersion: kubeadm.k8s.io/v1beta4
+    nodeRegistration:
+      kubeletExtraArgs:
+        - name: "node-labels"
+          value: "ingress-ready=true,worker-id=2"
+  extraMounts:
+  # Strimzi Kafka broker-1 local PV (kafka/manifests/cluster/storage.yaml).
+  - containerPath: /opt/strimzi-kafka-data/node-1
+    hostPath:
+  # Argo Events JetStream replica-1 local PV (argo-workflows/manifests/storage.yaml).
   - containerPath: /opt/argo-events-jetstream-data/node-1
     hostPath:
-  - containerPath: /opt/argo-events-jetstream-data/node-2
-    hostPath:
-  # Keycloak DB (CloudNativePG) local PVs — one per instance (Retain). containerPaths
-  # MUST match the PV .local.path values in
-  # infrastructure/environments/kind/keycloak/manifests/storage.yaml.
+  # Keycloak DB instance-1 local PV (keycloak/manifests/storage.yaml).
   - containerPath: /opt/keycloak-db-data/instance-1
     hostPath:
+  # kagent DB instance-1 local PV (kagent/manifests/storage.yaml).
+  - containerPath: /opt/kagent-db-data/instance-1
+    hostPath:
+  # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json).
+  - containerPath: /var/lib/kubelet/config.json
+    hostPath:
+    readOnly: true
+- role: worker
+  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  kubeadmConfigPatches:
+  - |
+    kind: JoinConfiguration
+    apiVersion: kubeadm.k8s.io/v1beta4
+    nodeRegistration:
+      kubeletExtraArgs:
+        - name: "node-labels"
+          value: "ingress-ready=true,worker-id=3"
+  extraMounts:
+  # Strimzi Kafka broker-2 local PV (kafka/manifests/cluster/storage.yaml).
+  - containerPath: /opt/strimzi-kafka-data/node-2
+    hostPath:
+  # Argo Events JetStream replica-2 local PV (argo-workflows/manifests/storage.yaml).
+  - containerPath: /opt/argo-events-jetstream-data/node-2
+    hostPath:
+  # Keycloak DB instance-2 local PV (keycloak/manifests/storage.yaml).
   - containerPath: /opt/keycloak-db-data/instance-2
     hostPath:
-  # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json; see control-plane note).
+  # kagent DB instance-2 local PV (kagent/manifests/storage.yaml).
+  - containerPath: /opt/kagent-db-data/instance-2
+    hostPath:
+  # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json).
   - containerPath: /var/lib/kubelet/config.json
     hostPath:
     readOnly: true

@@ -24,8 +24,9 @@ version:
 mode: standalone
 
 cluster:
-  # HA: 1 primary + 1 replica (reader). True HA would spread across nodes; kind
-  # uses a single worker, so both land on distributed-cluster-worker.
+  # HA: 1 primary + 1 replica (reader). The two static local PVs
+  # (manifests/storage.yaml) pin the instances to worker2 and worker3, so they
+  # spread across nodes.
   instances: 2
 
   imageName: "ghcr.io/senglehardt/images/postgresql:18.4"

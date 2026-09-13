@@ -50,7 +50,8 @@ mkdir -p \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-2" \
     "$LOCAL_MOUNT/keycloak-db-data/instance-1" \
     "$LOCAL_MOUNT/keycloak-db-data/instance-2" \
-    "$LOCAL_MOUNT/kagent"
+    "$LOCAL_MOUNT/kagent-db-data/instance-1" \
+    "$LOCAL_MOUNT/kagent-db-data/instance-2"
 # Let the non-root pod UIDs create their data inside these mounts. Done here —
 # before any pod starts and while you still own these freshly-created dirs (so
 # NO sudo is needed). Local dev only — do NOT use loose permissions on real
@@ -64,7 +65,8 @@ chmod 777 \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-2" \
     "$LOCAL_MOUNT/keycloak-db-data/instance-1" \
     "$LOCAL_MOUNT/keycloak-db-data/instance-2" \
-    "$LOCAL_MOUNT/kagent"
+    "$LOCAL_MOUNT/kagent-db-data/instance-1" \
+    "$LOCAL_MOUNT/kagent-db-data/instance-2"
 
 # Wipe persisted local data that cannot survive a from-scratch recreate. The pods
 # write these dirs as NON-ROOT UIDs (Kafka 1001, NATS 1000, Postgres 26), so a
@@ -77,11 +79,13 @@ chmod 777 \
 #     mismatches -> NATS CrashLoop.
 #   * Keycloak's operator only bootstraps the master-realm admin service account
 #     (client-admin-api:v2) on a FRESH DB -> else kagent SSO "Client not found".
-# (kagent data is left intact — it has no cluster-ID coupling.)
+#   * kagent DB (CNPG) now uses static Retain PVs too; wipe so each recreate
+#     starts from a fresh CNPG cluster (no stale PGDATA mismatch).
 docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c '
   rm -rf /data/strimzi-kafka-data/node-0/* /data/strimzi-kafka-data/node-1/* /data/strimzi-kafka-data/node-2/* \
          /data/argo-events-jetstream-data/node-0/* /data/argo-events-jetstream-data/node-1/* /data/argo-events-jetstream-data/node-2/* \
-         /data/keycloak-db-data/instance-1/* /data/keycloak-db-data/instance-2/*' 2>/dev/null || true
+         /data/keycloak-db-data/instance-1/* /data/keycloak-db-data/instance-2/* \
+         /data/kagent-db-data/instance-1/* /data/kagent-db-data/instance-2/*' 2>/dev/null || true
 
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
 echo "$LOCAL_MOUNT"
@@ -104,7 +108,8 @@ fill_mount /opt/argo-events-jetstream-data/node-1 "$LOCAL_MOUNT/argo-events-jets
 fill_mount /opt/argo-events-jetstream-data/node-2 "$LOCAL_MOUNT/argo-events-jetstream-data/node-2"
 fill_mount /opt/keycloak-db-data/instance-1 "$LOCAL_MOUNT/keycloak-db-data/instance-1"
 fill_mount /opt/keycloak-db-data/instance-2 "$LOCAL_MOUNT/keycloak-db-data/instance-2"
-fill_mount /opt/kagent-data "$LOCAL_MOUNT/kagent"
+fill_mount /opt/kagent-db-data/instance-1 "$LOCAL_MOUNT/kagent-db-data/instance-1"
+fill_mount /opt/kagent-db-data/instance-2 "$LOCAL_MOUNT/kagent-db-data/instance-2"
 
 # --- Node-level GHCR auth (kubelet config.json) -----------------------------
 # Generate a Docker config.json from the LOCAL GHCR creds and mount it into the

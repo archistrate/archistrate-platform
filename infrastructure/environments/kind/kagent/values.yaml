@@ -116,7 +116,11 @@ database:
         repository: "images"
         name: "kagent-postgres"
         tag: "18.3-alpine"
-      storageClassName: "kagent-local-path"
+      # Fallback only: the dedicated kagent-local-path StorageClass/PV was
+      # removed (the external CNPG cluster replaced this bundled DB). Empty ->
+      # kind's default StorageClass if you ever re-enable this for a quick local
+      # fallback.
+      storageClassName: ""
       # -- Resource requests/limits for the demo PostgreSQL container
       resources:
         requests:
