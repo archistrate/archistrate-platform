@@ -250,15 +250,81 @@ build` will refuse to run against a stale lock.
    dependency build`, which *enforces* the committed `Chart.lock` and **fails**
    with "the lock file (Chart.lock) is out of sync with the dependencies file
    (Chart.yaml)" if you bumped `Chart.yaml` without updating the lock.
-2. **Image track (B)** — bump the tag (and `digest` via `mirror-images.sh
+
+   **1a. Re-check the `argo-cd:` value overrides against the new subchart
+   schema.** The overrides under the `argo-cd:` key of
+   [`bootstrap/values.yaml`](bootstrap/values.yaml) (`createClusterRoles`,
+   `crds.install/keep`, `configs.params.*`, `configs.cm.*`, `dex.enabled`,
+   `server.service.type`) are validated against the **subchart's** value schema.
+   Helm does **not** error on an unknown/renamed key — it silently ignores it, so
+   a major bump that moves a key turns your override into a **no-op** (e.g. losing
+   `server.insecure` breaks the kgateway TLS-terminated path). Two checks:
+
+   ```bash
+   # A. Schema diff — what upstream changed in the chart's OWN value schema.
+   #    mirror-charts.sh re-vendored charts/argo-cd; diff it BEFORE committing.
+   #    Any key you override that shows up removed/renamed here must be fixed.
+   git -C infrastructure diff -- charts/argo-cd/values.yaml README.md
+
+   # B. Render-and-verify — confirm each override actually MATERIALISED in the
+   #    merged release (catches silent no-ops the schema diff might miss):
+   helm template argocd infrastructure/bootstrap \
+     -f infrastructure/environments/kind/bootstrap/values.yaml \
+     > /tmp/bootstrap-rendered.yaml
+   # server.insecure + progressive syncs land in argocd-cmd-params-cm:
+   grep -E 'server\.insecure|applicationsetcontroller\.enable\.progressive\.syncs' \
+     /tmp/bootstrap-rendered.yaml
+   # createClusterRoles:false → the ONLY ClusterRole is the bootstrap one:
+   grep -c '^kind: ClusterRole$' /tmp/bootstrap-rendered.yaml   # expect 1
+   ```
+
+   If a key moved, update it under `argo-cd:` (and mirror the change into the
+   legacy `argo-cd/server-values.yaml`, per the note in step 3) before shipping.
+
+   **1b. Drop the stale subchart archive.** `bootstrap/charts/` (gitignored) holds
+   a version-named `argo-cd-<ver>.tgz` that `helm dependency build` regenerates
+   from `Chart.lock`. It self-heals on the next build, but a leftover
+   `argo-cd-<old>.tgz` can linger locally and confuse a manual `helm template`; if
+   you see the wrong version resolve, clear it: `rm -f
+   infrastructure/bootstrap/charts/*.tgz` (the deploy script's `helm dependency
+   build` re-vendors the pinned one).
+2. **Re-render the bootstrap CRD snapshot** — the bootstrap chart sets
+   `argo-cd.crds.install: false` and ships its **own** copies of the 3 Argo CRDs
+   in [`bootstrap/crds/`](bootstrap/crds) so Helm installs them **before** the
+   `AppProject` in the same release. That snapshot does **not** update itself when
+   you re-vendor the chart in step 1, so re-render it from the newly vendored
+   chart and commit the diff:
+
+   ```bash
+   for file in crd-application.yaml crd-applicationset.yaml crd-appproject.yaml; do
+     helm template argocd infrastructure/charts/argo-cd \
+       --include-crds \
+       --set crds.annotations.argocd\\.argoproj\\.io/sync-options=ServerSideApply=true \
+       --show-only "templates/crds/$file" |
+       sed '/^# Source:/d' \
+       > "infrastructure/bootstrap/crds/$file"
+   done
+   ```
+
+   > **Helm's `crds/` dir is install-only.** `helm upgrade` (i.e. re-running
+   > `deploy-argo-cd.sh` in step 6) installs `crds/` on FIRST install and **never
+   > upgrades them**. So a CRD *schema* bump must be applied out-of-band — that's
+   > why the re-rendered CRDs carry `ServerSideApply=true` +
+   > `helm.sh/resource-policy: keep`. After committing, apply the new schema
+   > directly: `kubectl apply --server-side -f infrastructure/bootstrap/crds/`.
+   > Review the CRD diff first (follow upstream Argo CD CRD-upgrade notes).
+3. **Image track (B)** — bump the tag (and `digest` via `mirror-images.sh
    argo-cd`) in [`images/argo-cd/images.yaml`](images/argo-cd/images.yaml), then
-   bump `global.image.tag` in **`bootstrap/values.yaml`** (the live path) **and**
-   `argo-cd/server-values.yaml` (legacy/validation) so they don't diverge. The
-   image tag is normally the chart `appVersion` (the Argo CD version).
-3. **Validate (C)** — `scripts/staging/validate-helm.sh kind` lints/templates the
+   bump `global.image.tag` in the **per-env overlay**
+   `environments/<env>/bootstrap/values.yaml` (the live path — the base
+   `bootstrap/values.yaml` deliberately leaves `image: {}` for the overlay to
+   fill) **and** `argo-cd/server-values.yaml` (legacy/validation) so they don't
+   diverge. The image tag is normally the chart `appVersion` (the Argo CD
+   version).
+4. **Validate (C)** — `scripts/staging/validate-helm.sh kind` lints/templates the
    `argo-cd` chart with `server-values.yaml`.
-4. **Ship (D)** — push the branch; `mirror-images.yml` mirrors the new tag.
-5. **Apply.** Because Argo CD is bootstrap-installed (not an ApplicationSet
+5. **Ship (D)** — push the branch; `mirror-images.yml` mirrors the new tag.
+6. **Apply.** Because Argo CD is bootstrap-installed (not an ApplicationSet
    element, not self-managed by default), you upgrade it by **re-running the
    bootstrap script** — it's a `helm upgrade --install`, so it converges the live
    controller onto the new chart/image:
