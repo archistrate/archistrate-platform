@@ -191,6 +191,51 @@ with the reproducible vendoring script (read steps 1 and 2 completely):
 The **database** for Keycloak reuses the `cloudnative-pg-cluster` chart — bump it
 via the normal tracks (A/B) against `environments/kind/keycloak/db-cluster-values.yaml`.
 
+## Special case — agentgateway (two OCI charts + provisioned data-plane image)
+
+agentgateway is a normal chart-based product on the **ApplicationSet path**, but
+with three wrinkles worth calling out when upgrading:
+
+1. **Two OCI charts move together.** Bump **both** `agentgateway-crds` and
+   `agentgateway` in [`registry.yaml`](registry.yaml) to the same `v<x.y.z>`
+   (the tag carries a `v` prefix, e.g. `v1.5.0`), then re-vendor both:
+
+   ```bash
+   scripts/staging/mirror-charts.sh agentgateway-crds agentgateway
+   ```
+
+   **Review the `agentgateway.dev` CRD diff** (`agentgatewaypolicies`,
+   `agentgatewaybackends`, `agentgatewaymodels`, `agentgatewayparameters`) — the
+   CRDs sync at wave `0`, ahead of the controller (wave `1`) and the data-plane
+   CRs (wave `2`). Do **not** re-vendor or bump the Kubernetes Gateway API CRDs
+   here — those are owned by the out-of-band kgateway bootstrap
+   (`kind/scripts/deploy-kgateway.sh`), a cross-product prerequisite.
+
+2. **Two images move together (controller + provisioned proxy).** Bump the tag
+   in `images/agentgateway/images.yaml` for **both** `agentgateway-controller`
+   **and** `agentgateway` (the data-plane proxy the controller provisions), then
+   bump the matching refs in
+   `environments/kind/agentgateway/values.yaml` — `controller.image.tag` **and**
+   `proxy.image.tag`. The proxy tag is **mandatory**: the controller injects the
+   proxy image into each provisioned Gateway via `AGW_PROXY_IMAGE_*`, and an
+   empty tag falls back to the upstream default (bypassing the GHCR mirror). Keep
+   all four (both chart versions + both image tags) on the same version as the
+   chart `appVersion`.
+
+3. **Validate the provisioned image, not just the Deployment.** `validate-helm.sh`
+   lints/templates the `agentgateway` chart with the values file, but the proxy
+   image only shows up in the controller **env**, so confirm it explicitly:
+
+   ```bash
+   helm template agentgateway infrastructure/charts/agentgateway \
+     -f infrastructure/environments/kind/agentgateway/values.yaml -n agentgateway-system \
+     | grep -A1 -E 'AGW_PROXY_IMAGE_(REGISTRY|REPOSITORY|TAG)'
+   ```
+
+The `agentgateway` GatewayClass is created by the controller at runtime (not a
+manifest), and inbound JWT validation is JWKS-based against Keycloak — neither
+needs a values change on a routine version bump.
+
 ## Special case — Argo CD itself (the GitOps engine)
 
 Argo CD is **not** a normal product: it is the engine that reconciles everything

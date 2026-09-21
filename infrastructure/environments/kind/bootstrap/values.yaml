@@ -28,7 +28,7 @@ global:
 # Empty/absent `include` = all files under applicationsets/ are deployed; add the
 # other product files back to the brace-list to bring them up too.
 applicationSets:
-  include: "{kind-shared-infra.yaml,kind-postgres.yaml,kind-keycloak.yaml,kind-kafka.yaml,kind-kagent.yaml}"
+  include: "{kind-shared-infra.yaml,kind-postgres.yaml,kind-keycloak.yaml,kind-kafka.yaml,kind-kagent.yaml,kind-agentgateway.yaml}"
   exclude: "{kind-argo-workflows.yaml}"
 
 # AppProject destination namespaces for kind (must include argocd).
@@ -42,6 +42,11 @@ project:
     - kagent
     - kagent-system
     - argo-workflows-system
+    # agentgateway East/West AI gateway: control plane (agentgateway-system) +
+    # data-plane workloads (agentgateway). Its Keycloak OIDC client lands in the
+    # already-listed `keycloak` namespace.
+    - agentgateway-system
+    - agentgateway
     # Keycloak control-plane namespace (operator). The data-plane namespace
     # `keycloak` is owned by the scoped keycloak-tenant project below, not this
     # (privileged `kind`) one — but Argo CD still needs it whitelisted as a

@@ -1,0 +1,30 @@
+# ---------------------------------------------------------------------------
+# agentgateway and agentgateway-system — GitOps prerequisite bundle
+# (Argo CD sync-wave "-3").
+#
+# Applied by the `<env>-agentgateway` ApplicationSet's `agentgateway-prereq`
+# component BEFORE the CRDs/controller. Creates BOTH namespaces:
+#   * agentgateway-system — the control plane (controller Deployment, cluster
+#     RBAC support, provisioned proxy Deployments).
+#   * agentgateway        — the East/West data plane workloads (the Gateway CR,
+#     AgentgatewayPolicy JWT/authorization rules, AgentgatewayBackend upstreams).
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentgateway-system
+  labels:
+    kubernetes.io/metadata.name: agentgateway-system
+    app.kubernetes.io/part-of: agentgateway-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentgateway
+  labels:
+    kubernetes.io/metadata.name: agentgateway
+    app.kubernetes.io/part-of: agentgateway-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

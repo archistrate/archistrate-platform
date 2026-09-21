@@ -1,0 +1,64 @@
+# ---------------------------------------------------------------------------
+# agentgateway-owned Keycloak OIDC client.
+#
+# agentgateway owns its OWN client registration instead of embedding it in
+# Keycloak's realm import — so adding/removing agentgateway never touches the
+# keycloak tier's realm file. Delivered by the agentgateway ApplicationSet
+# (kind-agentgateway-keycloak-client) into the `keycloak` namespace:
+# KeycloakOIDCClient.keycloakCRName references the Keycloak CR there and
+# auth.secretRef is namespace-local. The agentgateway app (project `kind`) may
+# write here because `keycloak` is an AppProject destination namespace and the
+# keycloak prereq grants the Argo CD controller namespaced access. The client
+# reconciles against the RUNNING Keycloak (cross-tier; Argo CD sync retry/backoff
+# handles readiness).
+#
+# WHY A CLIENT AT ALL (agentgateway is mainly a resource server that validates
+# JWTs via JWKS — see keycloak-jwt-policy.yaml): a dedicated `agentgateway`
+# client gives the East/West fabric a first-class identity for
+#   * M2M / A2A egress — client-credentials (SERVICE_ACCOUNT) so agentgateway (or
+#     an external automated agent mapped to this client) can mint its own token
+#     to call downstream agents/MCPs, and
+#   * a stable `azp`/audience for token-exchange / propagation policies later.
+#
+# SECRET SOURCING: namespace-local dev Secret, NOT ESO — the kafka minimal
+# pattern. agentgateway validates inbound tokens by JWKS and does not consume
+# this secret in-cluster today, and there is no second in-repo consumer to keep
+# in sync. When a real workload needs to SHARE this secret (e.g. agentgateway
+# performing client-credentials egress), source it via ESO/vault exactly like
+# the kagent-owned client (../../kagent/manifests/keycloak-client.yaml +
+# external-secrets.yaml) so both sides read one entry. In dev/prod, never inline
+# the real secret in Git regardless.
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: agentgateway-oidc-client
+  namespace: keycloak
+type: Opaque
+stringData:
+  # LOCAL DEV secret — source via ESO/vault in dev/prod (see header).
+  client-secret: change-me-agentgateway-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: agentgateway
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: agentgateway
+    enabled: true
+    # Confidential client: secret from the namespace-local Secret above.
+    auth:
+      method: client-secret
+      secretRef:
+        name: agentgateway-oidc-client
+        key: client-secret
+    loginFlows:
+      # client-credentials (M2M / A2A egress); DIRECT_GRANT for CLI token tests.
+      - SERVICE_ACCOUNT
+      - DIRECT_GRANT

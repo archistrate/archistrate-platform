@@ -69,6 +69,20 @@ charts:
     upstreamRepo: "oci://quay.io/strimzi-helm"
     upstreamName: "strimzi-kafka-operator"
     version: "1.1.0"
+  # agentgateway — East/West AI gateway (data plane for Gateway API). Two OCI
+  # charts: the CRDs chart and the controller chart, mirrored like kagent's OCI
+  # charts. kgateway (out-of-band, kind/scripts/deploy-kgateway.sh) still owns
+  # North/South ingress; agentgateway governs East/West agent + MCP + LLM
+  # traffic. Requires the Kubernetes Gateway API CRDs, already installed by the
+  # kgateway bootstrap.
+  - name: agentgateway-crds
+    upstreamRepo: "oci://cr.agentgateway.dev/charts"
+    upstreamName: "agentgateway-crds"
+    version: "v1.5.0"
+  - name: agentgateway
+    upstreamRepo: "oci://cr.agentgateway.dev/charts"
+    upstreamName: "agentgateway"
+    version: "v1.5.0"
 
 # ---------------------------------------------------------------------------
 # NOTE — Keycloak has NO Helm chart. The Keycloak Operator ships as a single

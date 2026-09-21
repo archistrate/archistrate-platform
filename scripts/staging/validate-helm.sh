@@ -39,6 +39,7 @@ declare -A CHART_VALUES=(
   ["kagent"]="kagent/values.yaml"
   ["argo-workflows"]="argo-workflows/argo-workflows-values.yaml"
   ["argo-events"]="argo-workflows/argo-events-values.yaml"
+  ["agentgateway"]="agentgateway/values.yaml"
 )
 
 rc=0

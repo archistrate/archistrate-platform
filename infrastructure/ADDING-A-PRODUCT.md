@@ -12,6 +12,12 @@ exact file, a template, and the gotchas.
 - `keycloak` — **operator with NO Helm chart** (vendored raw manifest), a
   dedicated CNPG database, a **scoped tenant AppProject**, and Argo CD OIDC SSO.
   See [platforms/keycloak/README.md](../platforms/keycloak/README.md).
+- `agentgateway` — **two OCI charts** (a CRDs chart + a controller chart, like
+  kagent) whose controller **provisions a data-plane proxy** whose image must be
+  pinned in the values file. Reuses the shared Gateway API CRDs installed
+  out-of-band by the kgateway bootstrap, and validates Keycloak JWTs at the
+  East/West gateway. See "Controller-provisioned data-plane images" and
+  "Reusing shared Gateway API CRDs" below.
 
 Related docs: [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
 bootstrap chart — PRIMARY path), [UPGRADING.md](UPGRADING.md)
@@ -246,6 +252,74 @@ Handle these differently from chart-based products:
   Keycloak's database reuses the `cloudnative-pg-cluster` chart with a dedicated
   values file, while the operator itself is the vendored manifest.
 
+## Controller-provisioned data-plane images (agentgateway)
+
+Some controllers do **not** run the actual workload themselves — they
+**provision** a separate data-plane Deployment per custom resource (agentgateway
+spins up a proxy per `Gateway`; kgateway does the same). The proxy image is
+**not** referenced by the chart's own Deployment template; the controller injects
+it at provision time via env (`AGW_PROXY_IMAGE_REGISTRY/REPOSITORY/TAG`). This
+has a mirror gotcha:
+
+- Track **both** images in `images/<component>/images.yaml` — the controller
+  image **and** the provisioned data-plane image (agentgateway ships
+  `agentgateway-controller` + `agentgateway`).
+- In the values file you must pin the data-plane image explicitly (agentgateway:
+  `proxy.image.repository` + `proxy.image.tag`). If you leave the tag empty the
+  controller falls back to its **built-in upstream default tag** and pulls the
+  proxy straight from the vendor registry, **silently bypassing the GHCR
+  mirror** (helm-templating the controller chart will not catch it — only a live
+  proxy pod pulling the wrong image reveals it). Verify by grepping the rendered
+  controller env, not just the Deployment `image:` field:
+
+  ```bash
+  helm template <release> infrastructure/charts/agentgateway \
+    -f infrastructure/environments/kind/agentgateway/values.yaml -n agentgateway-system \
+    | grep -A1 -E 'AGW_PROXY_IMAGE_(REGISTRY|REPOSITORY|TAG)'
+  ```
+
+## Reusing shared Gateway API CRDs (agentgateway ↔ kgateway)
+
+agentgateway and kgateway both implement the **Kubernetes Gateway API** and play
+complementary roles — kgateway owns **North/South** ingress (installed
+out-of-band by [kind/scripts/deploy-kgateway.sh](../kind/scripts/deploy-kgateway.sh),
+which also installs the shared Gateway API CRDs), while agentgateway owns the
+**East/West** AI fabric (agents, MCP, LLM egress) and is delivered via GitOps.
+When adding a Gateway-API product that layers on an already-installed gateway:
+
+- **Do NOT re-install the Kubernetes Gateway API CRDs.** Ship only the product's
+  **own** CRDs (agentgateway → the `agentgateway-crds` chart, the
+  `agentgateway.dev` group). The shared `gateway.networking.k8s.io` CRDs are a
+  cross-product prerequisite already satisfied by the kgateway bootstrap; record
+  that dependency in the product README/ApplicationSet header so no one deletes
+  it.
+- The controller creates its **GatewayClass** at runtime (agentgateway →
+  `agentgateway`), so it is **not** a GitOps-managed manifest. Do not template a
+  GatewayClass into the chart or manifests.
+- Keep the two data planes on **separate Gateways**: kgateway's edge Gateway
+  (`distributed-gateway`, hostPort/TLS) stays North/South; the agentgateway
+  `Gateway` is a ClusterIP East/West entrypoint. Egress to external LLMs/MCPs is
+  an `AgentgatewayBackend`, not a new listener on the edge gateway.
+
+### Validating JWTs at an East/West gateway (Keycloak)
+
+agentgateway is the **enforcement point** for the identity rules Keycloak
+issues: attach an `AgentgatewayPolicy` with `spec.traffic.jwtAuthentication` to
+the East/West `Gateway` so every agent/MCP/A2A call must carry a valid Keycloak
+JWT (mode `Strict`). Two split-horizon-aware settings matter:
+
+- **issuer** must equal the token `iss` — Keycloak stamps its **frontend** URL
+  (`https://iam.local/realms/platform`), not the in-cluster service.
+- **jwks.remote.url** is where the gateway *fetches* keys — point it at the
+  **in-cluster** Keycloak Service over plain HTTP
+  (`http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs`)
+  to avoid both the self-signed kgateway dev cert and the split-horizon DNS
+  rewrite. In dev/prod use the real CA-signed public JWKS URL.
+
+The product still **owns its Keycloak client** (see below) — a
+`SERVICE_ACCOUNT` client for M2M/A2A egress — even though inbound validation is
+JWKS-based and does not consume the client secret in-cluster yet.
+
 ## Scoped tenant AppProject (blast-radius isolation)
 
 By default every generated Application uses the single per-env AppProject
@@ -282,6 +356,19 @@ change to the realm file risks another's client.
 Instead, ship a `KeycloakOIDCClient` (or `KeycloakSAMLClient`) CR **from the
 product's own manifests**, delivered by the product's ApplicationSet into the
 `keycloak` namespace:
+
+> **Ownership is about lifecycle, not namespace — this is NOT a namespace-
+> ownership violation.** The CR intentionally lands in the `keycloak` namespace:
+> the Keycloak operator only reconciles a `KeycloakOIDCClient` against a
+> `Keycloak` CR in its **own** namespace, and `auth.secretRef` is namespace-local
+> — so there is nowhere else it can go. The product "owns" it by **defining** it
+> in its own `manifests/keycloak-client.yaml` and shipping it via its **own**
+> ApplicationSet element, so toggling/removing the product removes its client
+> with **zero** edits to the keycloak tier. That is the whole point: the
+> antipattern is embedding the client in Keycloak's shared `realm-import.yaml`
+> (which couples the keycloak tier to every product), **not** placing the
+> product-owned CR in the `keycloak` namespace. `kagent`, `kafka`, and
+> `agentgateway` all follow this exact shape.
 
 - Put the CR in `environments/<env>/<product>/manifests/keycloak-client.yaml`
   and add a `type: path` element (`directoryInclude: keycloak-client.yaml`,

@@ -1,0 +1,32 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — agentgateway.
+#
+# agentgateway ships TWO images (both from the same OCI registry as the charts,
+# cr.agentgateway.dev):
+#   * controller  — the control plane that reconciles Gateway/HTTPRoute +
+#     agentgateway.dev CRDs (runs in agentgateway-system). Rendered by the
+#     `agentgateway` chart deployment.
+#   * agentgateway — the Rust data plane / proxy the controller PROVISIONS per
+#     Gateway. The controller injects it via AGW_PROXY_IMAGE_* env, so the tag
+#     MUST be pinned in the values file (proxy.image.tag) — otherwise the
+#     controller falls back to the upstream AgentgatewayDefaultTag and pulls
+#     from cr.agentgateway.dev instead of the mirror.
+#
+# The `agentgateway-crds` chart carries no image. Each entry mirrors to
+# <registry.target>/images/<name>:<tag> and agentgateway/values.yaml references
+# that mirror. Keep both tags on the same version as the vendored charts (the
+# chart appVersion, v1.5.0).
+# ---------------------------------------------------------------------------
+images:
+  - name: agentgateway-controller
+    role: controller
+    source: "cr.agentgateway.dev/controller"
+    tag: "v1.5.0"
+    # Mirrored to: <registry.target>/images/agentgateway-controller:<tag>
+    digest: ""
+  - name: agentgateway
+    role: proxy
+    source: "cr.agentgateway.dev/agentgateway"
+    tag: "v1.5.0"
+    # Mirrored to: <registry.target>/images/agentgateway:<tag>
+    digest: ""

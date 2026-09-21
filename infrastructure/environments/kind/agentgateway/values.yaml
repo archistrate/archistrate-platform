@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# agentgateway controller — kind overrides (chart: infrastructure/charts/agentgateway).
+#
+# Only overrides. Points BOTH the controller image and the data-plane proxy
+# image at the GHCR mirror (images/agentgateway/images.yaml). Image pull auth is
+# node-level (kind kubelet config.json), so NO imagePullSecrets here.
+#
+# The chart assembles images as `{image.registry}/{repository}:{tag}`:
+#   controller -> ghcr.io/senglehardt/images/agentgateway-controller:v1.5.0
+#   proxy      -> ghcr.io/senglehardt/images/agentgateway:v1.5.0
+# proxy.image.tag MUST be set explicitly: the controller injects the proxy image
+# into each provisioned Gateway via AGW_PROXY_IMAGE_* env, and if the tag is
+# empty it defaults to the upstream AgentgatewayDefaultTag (a cr.agentgateway.dev
+# pull), bypassing the mirror.
+# ---------------------------------------------------------------------------
+
+# Shared registry default for every image the chart renders (the GHCR mirror).
+image:
+  registry: ghcr.io/senglehardt/images
+  pullPolicy: IfNotPresent
+
+controller:
+  image:
+    repository: agentgateway-controller
+    tag: v1.5.0
+
+# Data plane proxy the controller provisions per Gateway (East/West fabric).
+proxy:
+  image:
+    repository: agentgateway
+    tag: v1.5.0
+
+# Prometheus Operator CRDs are not installed on kind; keep the ServiceMonitor/
+# Grafana dashboard resources off so the render/apply does not fail.
+monitoring:
+  enabled: false
