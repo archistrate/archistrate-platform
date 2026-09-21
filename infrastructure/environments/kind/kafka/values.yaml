@@ -5,7 +5,7 @@
 # The chart bundles Kafka CRDs. This deploys only the operator; Kafka clusters
 # are added later as Kafka custom resources in the kafka namespace.
 # ---------------------------------------------------------------------------
-replicas: 2
+replicas: 3
 
 # Operator runs in the strimzi-system namespace and watches the kafka namespace.
 watchNamespaces: [kafka]
@@ -27,7 +27,7 @@ image:
   name: "strimzi-kafka-operator"
   tag: "1.1.0"
 
-# 3 workers: hard pod anti-affinity so the 2 operator replicas land on
+# 3 workers: hard pod anti-affinity so the 3 operator replicas land on
 # different nodes (real HA spreading) instead of co-locating.
 affinity:
   podAntiAffinity:
