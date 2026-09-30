@@ -131,6 +131,12 @@ reset_mounts
 # ./deploy-nginx.sh
 "$SCRIPT_DIR/deploy-kgateway.sh"
 
+# --- Cluster metrics + monitoring ---
+"$SCRIPT_DIR/deploy-metrics-server.sh"
+#"$SCRIPT_DIR/deploy-prometheus.sh"
+# Lean, Operator-less alternative (no Grafana) — swap for the line above:
+"$SCRIPT_DIR/deploy-prometheus-community.sh"
+
 echo ""
 echo "kind cluster + kgateway ready."
 echo "Watch:  KUBECONFIG=~/.kube/config_kind kubectl -n argocd get applicationsets,applications"

@@ -147,6 +147,12 @@ reset_mounts
 # ./deploy-nginx.sh
 "$SCRIPT_DIR/deploy-kgateway.sh"
 
+# --- Cluster metrics + monitoring ---
+"$SCRIPT_DIR/deploy-metrics-server.sh"
+"$SCRIPT_DIR/deploy-prometheus.sh"
+# Lean, Operator-less alternative (no Grafana) — swap for the line above:
+# "$SCRIPT_DIR/deploy-prometheus-community.sh"
+
 # --- GitOps prerequisites + Argo CD -----------------------------------------
 # namespaces + Argo CD controller RBAC are GitOps sync-wave "-2" prerequisites
 # (environments/kind/<product>/manifests/prereq + the broadened cluster
