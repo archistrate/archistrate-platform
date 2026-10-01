@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# Keycloak database — default-deny NetworkPolicy (data-plane firewall, dev).
+#
+# DEFAULT-DENY: blocks ALL ingress to the CloudNativePG database pods
+# (cnpg.io/cluster: keycloak-db) EXCEPT:
+#   1. Keycloak application pods        -> :5432   (the ONLY external consumer)
+#   2. Intra-cluster CNPG replication   -> :5432   (primary <-> replica)
+#   3. CNPG operator (cnpg-system)      -> :5432 + :8000 (instance-manager API)
+#
+# Everything else is denied — the "blast shield" around the root of trust.
+# ---------------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-only-keycloak-to-postgres
+  namespace: keycloak
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: keycloak-db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: keycloak
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: keycloak-db
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000

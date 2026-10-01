@@ -1,0 +1,26 @@
+# Built-in prompt sources for Agent resources in the kagent workload namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kagent-builtin-prompts
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+    kagent.dev/prompt-library: "true"
+data:
+  skills-usage: |
+    ## Skills
+
+    Check available skills when a request matches a specialized capability and follow the relevant skill instructions.
+  tool-usage-best-practices: |
+    ## Tool Usage Best Practices
+
+    Read before write, explain before acting, use dry runs when possible, choose the most specific tool, and verify changes after acting.
+  safety-guardrails: |
+    ## Safety Guidelines
+
+    Do not perform destructive operations without confirmation. Use least privilege, protect secrets, stay within scope, and verify changes.
+  kubernetes-context: |
+    ## Kubernetes Operational Context
+
+    Inspect resources before modifying them. Be explicit about namespaces, use targeted selectors, and verify workload health after changes.

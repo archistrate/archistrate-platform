@@ -1,0 +1,64 @@
+# ---------------------------------------------------------------------------
+# Terraform plan — on PRs touching the IaC tree. Assumes an AWS role via GitHub
+# OIDC (no static credentials), runs `terraform plan` against the S3 backend,
+# and uploads the plan. GATED: it only runs once the deployment role ARN is
+# configured as the repo/environment variable AWS_TERRAFORM_ROLE_ARN, so it
+# stays inert until EKS/AWS is wired up (per "skip credentials for now").
+#
+# To enable: create an IAM role trusting token.actions.githubusercontent.com
+# (GitHub OIDC) with permission to plan/apply this stack, then set repo variable
+# AWS_TERRAFORM_ROLE_ARN (Settings -> Secrets and variables -> Actions -> Variables).
+# ---------------------------------------------------------------------------
+name: terraform-plan
+
+on:
+  pull_request:
+    paths:
+      - "infrastructure/terraform/**"
+      - ".github/workflows/terraform-plan.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  id-token: write # required for AWS OIDC role assumption
+  pull-requests: write # to comment the plan summary
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    # Inert until the deployment role is configured.
+    if: ${{ vars.AWS_TERRAFORM_ROLE_ARN != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, prod]
+    environment: ${{ matrix.environment }}
+    defaults:
+      run:
+        working-directory: infrastructure/terraform/environments/${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: terraform init
+        run: terraform init -input=false
+
+      - name: terraform plan
+        id: plan
+        run: terraform plan -input=false -no-color -out=tfplan
+
+      - name: Upload plan artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ matrix.environment }}
+          path: infrastructure/terraform/environments/${{ matrix.environment }}/tfplan
+          retention-days: 5

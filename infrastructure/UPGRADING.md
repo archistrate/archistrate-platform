@@ -420,3 +420,58 @@ Same as section F: verify on kind, then **open a PR → merge to `main`**. For t
 default path there is nothing to "reset to main" (the install tracks your local
 checkout, so `git checkout main` restores it); for the legacy path, restore the
 two `targetRevision:` fields to `main` before merging.
+
+## dev/prod (EKS): ECR image mirror + Terraform lifecycle
+
+`dev`/`prod` run on EKS and follow the **same chart/image tracks (A–F)** above —
+with two deltas.
+
+### 1. Images are mirrored to ECR, not GHCR
+
+The chart track (A) is identical (charts are environment-agnostic, vendored
+once). The image track (B) differs only in **where the tag lands and which
+values file references it**:
+
+- kind values reference the **GHCR** mirror (`ghcr.io/senglehardt/images/<img>`);
+  dev/prod values reference the **ECR** mirror
+  (`<acct>.dkr.ecr.<region>.amazonaws.com/<prefix>/<img>`).
+- So a version bump updates `images/<component>/images.yaml` **and** the ECR ref
+  in `environments/dev/<product>/<values-file>` (and `prod`) together — exactly
+  like kind, just a different registry string.
+- The ECR repositories are provisioned by Terraform
+  ([`terraform/modules/ecr`](terraform/modules/ecr)); the GHCR→ECR mirroring step
+  is wired per environment (CI job / `mirror-images.sh` target). **Validation is
+  the same:** `scripts/staging/validate-helm.sh dev prod` (helm lint+template
+  with the new chart + ECR values). CI (`helm-validate.yml`) already runs
+  `kind dev prod`.
+
+> Everything else — sync waves, ApplicationSet elements, the `aws-secrets-manager`
+> ClusterSecretStore, Pod Identity — is unaffected by a routine chart/image bump.
+
+### 2. Cluster/infra upgrades are a SEPARATE Terraform lifecycle
+
+Chart/image bumps are GitOps (this doc). **Cluster-level** changes — EKS
+Kubernetes version, managed node group AMIs/instance types, VPC, ECR repos, the
+EKS add-ons (EBS CSI, AWS Load Balancer Controller, CoreDNS/kube-proxy/VPC-CNI),
+and Pod Identity roles — are **Terraform**, not Helm, and ship through a
+different pipeline:
+
+1. Edit the input in [`terraform/environments/dev`](terraform/environments/dev)
+   (e.g. `cluster_version`, node group desired/min/max, add-on versions) — the
+   env root is the only place with env-specific values; modules stay generic.
+2. `terraform fmt` + `terraform validate` (offline, no creds). CI
+   (`terraform-validate.yml`) re-checks on PR.
+3. Open a PR → `terraform-plan.yml` posts the plan (assumes an AWS role via GitHub
+   OIDC; **inert until** the `AWS_TERRAFORM_ROLE_ARN` repo variable is set).
+4. Merge → `terraform-apply.yml` applies (same OIDC gate). EKS control-plane and
+   node group upgrades are rolling; follow the AWS upgrade order (control plane →
+   node groups → add-ons) and the module READMEs.
+
+See [`terraform/README.md`](terraform/README.md) for the layout, remote-state
+bootstrap (`global/remote-state`, S3 + DynamoDB), and the local-state default
+used while no AWS account is wired.
+
+> **Don't conflate the two.** A Keycloak/Kafka/kagent **version bump** never
+> touches Terraform; an **EKS/node/add-on** change never touches a chart or
+> values file. The `argo-cd` self-upgrade (above) is its own third path
+> (bootstrap `helm upgrade`).

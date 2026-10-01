@@ -1,0 +1,18 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars.local
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+.terraform.lock.hcl
+
+# Exception: the remote-state bootstrap deliberately keeps LOCAL state; if you
+# choose to commit it, un-ignore it explicitly:
+# !global/remote-state/terraform.tfstate

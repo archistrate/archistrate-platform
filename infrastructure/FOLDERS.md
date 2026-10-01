@@ -15,9 +15,18 @@ infrastructure/
     dev/
     prod/
   releases/
+  terraform/        # EKS/cloud substrate (VPC, EKS, IAM, ECR) — NOT applied to kind
 ```
 
 Each directory serves a specific purpose in the GitOps workflow.
+
+> **Environment status.** `kind` and `dev` are fully built on the ApplicationSet
+> pipeline (same product set; `dev` swaps kind's local fakes for AWS-native
+> patterns — see [environments/dev/README.md](environments/dev/README.md)).
+> `prod` is still the legacy/placeholder shape; migrate it to match `dev` when
+> needed. `terraform/` provisions the AWS substrate the cloud environments run
+> on (see [terraform/README.md](terraform/README.md)); it does **not** touch
+> kind, which keeps its existing local flow.
 
 ---
 
@@ -198,6 +207,30 @@ These files bind together:
 - the mirrored images  
 
 This is the GitOps entry point for Argo CD.
+
+---
+
+---
+
+# 🏗 terraform/
+### Cloud Substrate (EKS, VPC, IAM, ECR)
+
+The `terraform/` directory provisions the AWS infrastructure the **cloud**
+environments (`dev`, `prod`) run on — everything Argo CD cannot create for
+itself:
+
+```
+terraform/
+  modules/        vpc, eks, eks-addons, ecr, pod-identity-role, platform
+  environments/   dev/, prod/   (thin roots -> module "platform")
+  global/         remote-state/ (S3 state bucket + DynamoDB lock table)
+```
+
+Terraform owns the **substrate** (VPC, EKS control plane + node groups, baseline
+addons, ECR mirror repositories, EKS Pod Identity IAM roles); Argo CD owns
+everything **inside** the cluster. The handover point is the bootstrap chart.
+This tree is **never applied to kind** — kind keeps its local `kind/scripts/*`
+flow. See [terraform/README.md](terraform/README.md).
 
 ---
 

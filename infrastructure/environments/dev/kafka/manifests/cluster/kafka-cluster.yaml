@@ -1,0 +1,77 @@
+# KRaft Kafka cluster (dev / EKS). The KafkaNodePool supplies broker/controller
+# nodes. External OAuth access is fronted by kgateway (TLS passthrough + SNI),
+# same as kind but on real *.dev.example.com hostnames.
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: kafka
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    strimzi.io/node-pools: enabled
+    strimzi.io/kraft: enabled
+spec:
+  kafka:
+    version: "4.3.0"
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+      - name: tls
+        port: 9093
+        type: internal
+        tls: true
+      # External OAuth listener, exposed via kgateway TLS passthrough + SNI.
+      # type: cluster-ip so the shared kgateway (not a per-broker cloud LB)
+      # fronts external access; the gateway routes by SNI hostname. Backing
+      # Services: bootstrap kafka-kafka-oauth-bootstrap, broker N
+      # kafka-kafka-oauth-N. The dev kgateway bootstrap must provision matching
+      # SNI listeners (sectionNames kafka-oauth-bootstrap, kafka-oauth-broker-N).
+      - name: oauth
+        port: 9095
+        type: cluster-ip
+        tls: true
+        authentication:
+          type: custom
+          sasl: true
+          listenerConfig:
+            sasl.enabled.mechanisms: OAUTHBEARER
+            oauthbearer.sasl.server.callback.handler.class: io.strimzi.kafka.oauth.server.JaasServerOauthValidatorCallbackHandler
+            oauthbearer.connections.max.reauth.ms: "3600000"
+            # Fast local JWT validation. Principal (for ACLs) = the token's `azp`
+            # claim = the Keycloak client_id. jwks.endpoint.uri uses the
+            # in-cluster Keycloak Service (HTTP, no TLS trust needed);
+            # valid.issuer.uri matches the `iss` string Keycloak mints via the
+            # public iam.dev.example.com gateway.
+            oauthbearer.sasl.jaas.config: >-
+              org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required
+              oauth.valid.issuer.uri="https://iam.dev.example.com/realms/platform"
+              oauth.jwks.endpoint.uri="http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs"
+              oauth.username.claim="azp"
+              oauth.check.audience="false"
+              unsecuredLoginStringClaim_sub="kafka-broker" ;
+        configuration:
+          bootstrap:
+            alternativeNames:
+              - kafka-oauth.dev.example.com
+          brokers:
+            - broker: 0
+              advertisedHost: kafka-oauth-broker-0.dev.example.com
+              advertisedPort: 9095
+            - broker: 1
+              advertisedHost: kafka-oauth-broker-1.dev.example.com
+              advertisedPort: 9095
+            - broker: 2
+              advertisedHost: kafka-oauth-broker-2.dev.example.com
+              advertisedPort: 9095
+    config:
+      offsets.topic.replication.factor: 3
+      transaction.state.log.replication.factor: 3
+      transaction.state.log.min.isr: 2
+      default.replication.factor: 3
+      min.insync.replicas: 2
+    authorization:
+      type: simple
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}

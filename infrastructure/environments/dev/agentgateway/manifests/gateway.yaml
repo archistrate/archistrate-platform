@@ -1,0 +1,33 @@
+# ---------------------------------------------------------------------------
+# agentgateway East/West Gateway (data plane, dev / EKS).
+#
+# The in-cluster AI fabric entry point — the enforcement point that governs
+# East/West traffic between agents, MCP tool servers, and LLM upstreams. It is
+# DELIBERATELY separate from the North/South edge (kgateway's distributed-gateway
+# still owns ingress). Internal kagent workloads send agent/MCP/LLM calls here.
+#
+#   * gatewayClassName: agentgateway — reconciled by the agentgateway controller,
+#     which PROVISIONS a proxy Deployment + Service in this namespace.
+#   * ClusterIP exposure only: East/West clients are in-cluster, so the proxy is
+#     reached at agentgateway.agentgateway.svc.cluster.local. Egress to external
+#     LLMs/MCPs is an AgentgatewayBackend, NOT an extra listener.
+#   * A single HTTP listener on 8080 with `from: All` so routes/backends in other
+#     namespaces (e.g. kagent) attach via ReferenceGrant. JWT validation is
+#     enforced by the attached AgentgatewayPolicy (keycloak-jwt-policy.yaml).
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: agentgateway
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentgateway-platform
+spec:
+  gatewayClassName: agentgateway
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 8080
+      allowedRoutes:
+        namespaces:
+          from: All

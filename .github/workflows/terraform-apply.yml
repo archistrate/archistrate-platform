@@ -1,0 +1,61 @@
+# ---------------------------------------------------------------------------
+# Terraform apply — on merge to main touching the IaC tree. Assumes an AWS role
+# via GitHub OIDC and runs `terraform apply`. Protected by a GitHub Environment
+# (dev/prod) so a required reviewer must approve before apply runs.
+#
+# GATED: only runs once AWS_TERRAFORM_ROLE_ARN is configured, so it is inert
+# until AWS is wired up. Configure the `dev` and `prod` Environments with
+# required reviewers (Settings -> Environments) before enabling prod.
+# ---------------------------------------------------------------------------
+name: terraform-apply
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/terraform/**"
+      - ".github/workflows/terraform-apply.yml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to apply"
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    if: ${{ vars.AWS_TERRAFORM_ROLE_ARN != '' }}
+    strategy:
+      # Apply one environment at a time; never race dev and prod.
+      max-parallel: 1
+      matrix:
+        environment: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', github.event.inputs.environment)) || fromJSON('["dev","prod"]') }}
+    # The GitHub Environment gate (required reviewers) runs BEFORE this job.
+    environment: ${{ matrix.environment }}
+    defaults:
+      run:
+        working-directory: infrastructure/terraform/environments/${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: terraform init
+        run: terraform init -input=false
+
+      - name: terraform apply
+        run: terraform apply -input=false -auto-approve

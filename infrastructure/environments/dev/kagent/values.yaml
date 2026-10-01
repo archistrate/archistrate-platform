@@ -1,4 +1,227 @@
-# kagent chart values — dev (PLACEHOLDER).
-# Populate when the kagent platform is onboarded. Chart is vendored under
-# infrastructure/charts/kagent/ once pinned in infrastructure/registry.yaml.
-{}
+# ---------------------------------------------------------------------------
+# kagent chart values — dev (EKS).
+#
+# Chart: infrastructure/charts/kagent (0.9.10). CRDs are installed separately by
+# the kagent-crds chart (dev-kagent-crds, sync-wave 0); this app is wave 2.
+#
+# dev differs from kind: all runtime images are pulled from the ECR mirror
+# (111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/...); OIDC issuer +
+# redirect use the public dev hostnames; no ssl-insecure-skip-verify (dev uses a
+# CA-signed cert). Image-pull auth is node-level (EKS node role -> ECR).
+# ---------------------------------------------------------------------------
+
+# The release stays in kagent so bundled agents and MCP servers render there;
+# controller-side resources are placed in kagent-system.
+namespaceOverride: "kagent-system"
+
+# Global image settings. Empty per-component registries fall back here.
+registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev"
+tag: "0.9.10"
+
+controller:
+  watchNamespaces:
+    - kagent
+  # trusted-proxy: the controller trusts the JWT that oauth2-proxy sets on the
+  # Authorization header (Keycloak SSO).
+  auth:
+    mode: trusted-proxy
+  # Mount the CNPG-generated app Secret so the controller can read the DB
+  # connection URI from a file (database.postgres.urlFile below).
+  volumes:
+    - name: kagent-db-uri
+      secret:
+        secretName: kagent-db-app
+        items:
+          - key: uri
+            path: uri
+  volumeMounts:
+    - name: kagent-db-uri
+      mountPath: /etc/kagent/db
+      readOnly: true
+  agentImage:
+    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev"
+    repository: "kagent-app"
+    tag: "0.9.10"
+  skillsInitImage:
+    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev"
+    repository: "kagent-skills-init"
+    tag: "0.9.10"
+  image:
+    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev"
+    repository: "kagent-controller"
+    tag: "0.9.10"
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 2
+      memory: 512Mi
+
+rbac:
+  namespaces:
+    - kagent-system
+    - kagent
+
+# Web UI — mirrored ui image.
+ui:
+  image:
+    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev"
+    repository: "kagent-ui"
+    tag: "0.9.10"
+
+# kagent-tools MCP server subchart — mirrored tools image. Pinned to
+# kagent-system so the tool-server URL resolves.
+kagent-tools:
+  namespaceOverride: "kagent-system"
+  tools:
+    image:
+      registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev"
+      repository: "kagent-tools"
+      tag: "0.2.1"
+
+# kmcp controller subchart — mirrored kmcp controller image.
+kmcp:
+  enabled: true
+  namespaceOverride: "kagent-system"
+  rbac:
+    namespaces:
+      - kagent-system
+      - kagent
+  image:
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/kmcp-controller"
+    tag: "0.3.0"
+
+database:
+  postgres:
+    # Point the controller at the dedicated CloudNativePG cluster (dev-kagent-db,
+    # wave 1). The connection URI is read from the CNPG-generated kagent-db-app
+    # Secret, mounted read-only at /etc/kagent/db via controller.volumes above.
+    urlFile: /etc/kagent/db/uri
+    bundled:
+      # Disabled — replaced by the external CNPG cluster.
+      enabled: false
+      image:
+        registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com"
+        repository: "devenv-dev"
+        name: "kagent-postgres"
+        tag: "18.3-alpine"
+      storageClassName: ""
+      resources:
+        requests:
+          cpu: 250m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 256Mi
+
+providers:
+  openAI:
+    enabled: true
+    model: "gpt-5"
+
+istio-agent:
+  enabled: false
+  namespaceOverride: "kagent"
+  runtime: "go"
+cilium-policy-agent:
+  enabled: false
+  namespaceOverride: "kagent"
+  runtime: "go"
+cilium-manager-agent:
+  enabled: false
+  namespaceOverride: "kagent"
+  runtime: "go"
+cilium-debug-agent:
+  enabled: false
+  namespaceOverride: "kagent"
+  runtime: "go"
+
+promql-agent:
+  enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
+kgateway-agent:
+  enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
+k8s-agent:
+  enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
+
+grafana-mcp:
+  enabled: true
+  # mcp-grafana rejects any Host not in its loopback-only default allowlist.
+  # The controller reaches it in-cluster at this Service host, so allow it.
+  args:
+    - --allowed-hosts
+    - "kagent-grafana-mcp.kagent:8000"
+  serviceAccount:
+    create: false
+    name: "kagent-grafana-mcp"
+  image:
+    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com"
+    repository: "devenv-dev/grafana-mcp"
+    tag: "latest"
+querydoc:
+  enabled: true
+  serviceAccount:
+    create: false
+    name: "kagent-querydoc"
+  image:
+    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com"
+    repository: "devenv-dev/querydoc"
+    tag: "1.1.14"
+observability-agent:
+  enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
+argo-rollouts-agent:
+  enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
+helm-agent:
+  enabled: true
+  namespaceOverride: "kagent"
+  runtime: "go"
+
+# ---------------------------------------------------------------------------
+# SSO via Keycloak (OIDC) — bundled oauth2-proxy fronting the kagent UI.
+#
+# oauth2-proxy authenticates users against the shared Keycloak `platform` realm
+# (same issuer Argo CD uses) and forwards the JWT to the controller (trusted-
+# proxy mode). Reach the UI at https://kagent.dev.example.com (networking.yaml).
+#
+# The matching confidential client `kagent` is OWNED BY KAGENT: a
+# KeycloakOIDCClient CR (manifests/keycloak-client.yaml). Secrets come from ESO
+# (AWS Secrets Manager): oauth2-proxy reads config.existingSecret
+# (kagent-oauth2-proxy) and the KeycloakOIDCClient reads its own secret, both
+# materialised from the SAME `devenv-dev/kagent` vault entry so they match.
+# ---------------------------------------------------------------------------
+oauth2-proxy:
+  enabled: true
+  namespaceOverride: "kagent-system"
+  image:
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/oauth2-proxy"
+    tag: "v7.6.0"
+  redis:
+    enabled: false
+  sessionStorage:
+    type: cookie
+  config:
+    # ESO-materialised (manifests/external-secrets.yaml): client-id, client-secret,
+    # cookie-secret. client-secret matches the kagent KeycloakOIDCClient.
+    existingSecret: kagent-oauth2-proxy
+  extraEnv:
+    - name: OIDC_ISSUER_URL
+      value: "https://iam.dev.example.com/realms/platform"
+    - name: OIDC_REDIRECT_URL
+      value: "https://kagent.dev.example.com/oauth2/callback"
+    - name: UPSTREAM_URL
+      value: "http://kagent-ui:8080"
+  extraArgs:
+    # dev uses a CA-signed cert on iam.dev.example.com, so no ssl-insecure-skip-verify.
+    scope: "openid profile email"
+    # Match the kagent HTTPRoute request timeout — agents run stream:false.
+    upstream-timeout: "300s"

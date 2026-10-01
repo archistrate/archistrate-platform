@@ -734,6 +734,73 @@ Script folders (by purpose):
 
 ---
 
+## Adding a product to `dev`/`prod` (EKS) — environment transforms
+
+`dev` and `prod` are the **EKS/cloud** siblings of `kind`. They use the **same**
+ApplicationSet pipeline, prereq bundle, sync-wave model, and AppProject wiring —
+so everything above applies unchanged. Only the **environment-specific overlay**
+differs. When you add a product, create its `environments/dev/<product>/` tree by
+copying the kind shape and applying these transforms (see any existing dev
+product — e.g. [`environments/dev/keycloak`](environments/dev/keycloak) — and the
+[`environments/dev/README.md`](environments/dev/README.md) runbook):
+
+| Concern | kind | dev / prod (EKS) |
+| --- | --- | --- |
+| **Image registry** | GHCR mirror `ghcr.io/senglehardt/images/<img>` | ECR mirror `<acct>.dkr.ecr.<region>.amazonaws.com/<prefix>/<img>` (placeholder acct `111122223333`, region `us-east-1`, prefix `devenv-dev`) |
+| **Image pull auth** | node kubelet `config.json` (GHCR) | **node IAM role** `AmazonEC2ContainerRegistryReadOnly` — so **drop `imagePullSecrets`** entirely |
+| **Storage** | static local PVs + `no-provisioner` StorageClass pinned to kind workers | **dynamic gp3** via the AWS EBS CSI addon — a dedicated `<product>-gp3-retain` StorageClass (`provisioner: ebs.csi.aws.com`, `reclaimPolicy: Retain`, `encrypted: "true"`), **no static PVs** |
+| **Secrets (ESO)** | per-namespace `kubernetes`-provider `SecretStore` over an in-cluster mock vault, seeded by a `deploy-<product>.sh` script | the **shared `aws-secrets-manager` `ClusterSecretStore`** (AWS Secrets Manager via **EKS Pod Identity**). `ExternalSecret`s reference it **directly** — **no per-namespace `ServiceAccount` / reader `Role` / `SecretStore`**. Store one JSON secret `devenv-dev/<product>` and address keys with `remoteRef.property` |
+| **Hostnames** | `*.local` + `/etc/hosts` + self-signed kgateway cert | real `*.dev.example.com` (Route53) + CA-signed ACM/cert-manager TLS. Keep the **same kgateway** `HTTPRoute`/`TLSRoute` shape; only the `hostnames` change (drop `ssl-insecure-skip-verify`, OIDC `tls.insecure.skip.verify`) |
+| **Replicas / resources** | single-node footprint | HA counts + real requests/limits (multi-node/multi-AZ anti-affinity) |
+| **AWS API access** | n/a | if the product's controller calls an AWS API (Secrets Manager, S3, Route53…), add a **Pod Identity role** for its ServiceAccount in Terraform — see below |
+
+**ESO simplification (important):** because dev uses one `ClusterSecretStore`,
+the kind pattern of a `SecretStore` + `ServiceAccount` + reader `Role` **per
+namespace** collapses to just the `ExternalSecret`s. A product that materialises
+a secret in namespace `X` only needs an `ExternalSecret` in `X` whose
+`secretStoreRef` is `{ name: aws-secrets-manager, kind: ClusterSecretStore }`.
+Cross-namespace sourcing (e.g. a product-owned Keycloak client secret in the
+`keycloak` namespace) is free — no RBAC plumbing.
+
+### If the product needs an AWS IAM identity (Terraform)
+
+Provisioning (VPC/EKS/ECR/IAM) lives in [`infrastructure/terraform`](terraform/README.md),
+**separate** from the GitOps tree. If your product's controller needs AWS
+permissions, add a **Pod Identity association** so its in-cluster ServiceAccount
+assumes a least-privilege IAM role — no static keys:
+
+1. Add a `module "<product>_pod_identity"` block in
+   [`terraform/modules/platform/main.tf`](terraform/modules/platform/main.tf)
+   using the reusable [`pod-identity-role`](terraform/modules/pod-identity-role)
+   module (namespace + ServiceAccount + scoped IAM policy JSON). Mirror the
+   `external_secrets` role already there (it grants `secretsmanager:GetSecretValue`
+   on `arn:aws:secretsmanager:*:*:secret:devenv-<env>/*`).
+2. Scope the policy to the product's resources only (e.g. its `devenv-<env>/<product>`
+   secret ARN, its S3 bucket).
+3. `terraform fmt` + `terraform validate` under `environments/dev` (and `prod`);
+   CI (`terraform-validate.yml`) re-checks on PR. No chart/manifest change is
+   needed — Pod Identity maps the SA to the role out of band.
+
+> ESO itself already has its Pod Identity role (`external-secrets`) wired in the
+> platform module, so **secret-only** products need **no** Terraform change —
+> just the `ExternalSecret` + the `devenv-<env>/<product>` AWS SM entry.
+
+### dev/prod checklist delta
+
+- [ ] image refs point at the **ECR** mirror; `imagePullSecrets` removed
+- [ ] storage uses a **gp3** StorageClass (dynamic), not static local PVs
+- [ ] secrets come from the shared **`aws-secrets-manager` ClusterSecretStore**
+      (one `devenv-<env>/<product>` AWS SM entry); no per-namespace ESO plumbing
+- [ ] hostnames are real `*.dev.example.com`; insecure-skip-verify flags dropped
+- [ ] `dev-<product>.yaml` ApplicationSet added (copy `kind-<product>.yaml`,
+      `s/kind/dev/` on name, labels, element names, `project`, and paths)
+- [ ] namespace(s) added to `environments/dev/bootstrap/values.yaml`
+      `project.destinationNamespaces`
+- [ ] Pod Identity role added in Terraform **only if** the product calls an AWS API
+- [ ] `scripts/staging/validate-helm.sh dev` passes
+
+---
+
 ## Final checklist
 
 ApplicationSet path (primary):

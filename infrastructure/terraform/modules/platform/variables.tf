@@ -1,0 +1,99 @@
+variable "name_prefix" {
+  description = "Resource name prefix (e.g. devenv-dev)."
+  type        = string
+}
+
+variable "region" {
+  description = "AWS region."
+  type        = string
+}
+
+variable "kubernetes_version" {
+  description = "EKS control plane Kubernetes version."
+  type        = string
+  default     = "1.31"
+}
+
+# --- Networking -------------------------------------------------------------
+variable "vpc_cidr" {
+  description = "VPC CIDR block."
+  type        = string
+  default     = "10.0.0.0/16"
+}
+
+variable "azs" {
+  description = "Availability Zones to spread subnets across."
+  type        = list(string)
+}
+
+variable "private_subnet_cidrs" {
+  description = "Private (node/workload) subnet CIDRs, one per AZ."
+  type        = list(string)
+}
+
+variable "public_subnet_cidrs" {
+  description = "Public (load balancer) subnet CIDRs, one per AZ."
+  type        = list(string)
+}
+
+variable "single_nat_gateway" {
+  description = "Single NAT gateway (dev) vs one per AZ (prod HA)."
+  type        = bool
+  default     = true
+}
+
+# --- Control plane / nodes --------------------------------------------------
+variable "endpoint_public_access" {
+  description = "Expose the Kubernetes API endpoint publicly."
+  type        = bool
+  default     = true
+}
+
+variable "public_access_cidrs" {
+  description = "CIDRs allowed to reach the public API endpoint."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "node_groups" {
+  description = "Managed node groups keyed by name."
+  type = map(object({
+    instance_types = list(string)
+    capacity_type  = optional(string, "ON_DEMAND")
+    desired_size   = number
+    min_size       = number
+    max_size       = number
+    disk_size      = optional(number, 50)
+    labels         = optional(map(string), {})
+  }))
+}
+
+# --- ECR --------------------------------------------------------------------
+variable "ecr_repositories" {
+  description = "Short image names to create ECR repositories for."
+  type        = list(string)
+}
+
+variable "ecr_image_tag_mutability" {
+  description = "IMMUTABLE or MUTABLE for the ECR repositories."
+  type        = string
+  default     = "IMMUTABLE"
+}
+
+variable "ecr_force_delete" {
+  description = "Allow deleting non-empty ECR repositories (dev convenience)."
+  type        = bool
+  default     = false
+}
+
+# --- Secrets ----------------------------------------------------------------
+variable "secrets_manager_prefix" {
+  description = "AWS Secrets Manager name prefix the external-secrets role may read (e.g. devenv-dev)."
+  type        = string
+}
+
+variable "tags" {
+  description = "Tags applied to all resources."
+  type        = map(string)
+  default     = {}
+}

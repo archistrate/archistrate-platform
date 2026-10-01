@@ -1,0 +1,160 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — agentgateway tier (dev). EXPLICIT / static.
+#
+# agentgateway is the East/West AI gateway. It reuses the SHARED Kubernetes
+# Gateway API CRDs installed by the kgateway bootstrap and ships only its OWN
+# agentgateway.dev CRDs (the agentgateway-crds chart). The controller creates the
+# `agentgateway` GatewayClass at runtime.
+#
+# RollingSync ordering:
+#   -2 prereq (namespaces + Argo CD RBAC)
+#    0 agentgateway.dev CRDs + the Keycloak OIDC client (ESO from AWS SM)
+#    1 controller (needs its CRDs Established first)
+#    2 East/West data plane: the Gateway CR + the Keycloak JWT AgentgatewayPolicy
+#
+# Single privileged `dev` project: agentgateway legitimately creates cluster-
+# scoped resources (its CRDs, the controller ClusterRole, the GatewayClass).
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: dev-agentgateway
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: dev
+    argocd.argoproj.io/tier: agentgateway
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+  generators:
+    - list:
+        elements:
+          - name: dev-agentgateway-prereq
+            namespace: agentgateway-system
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/agentgateway/manifests/prereq
+          - name: dev-agentgateway-crds
+            namespace: agentgateway-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/agentgateway-crds
+            releaseName: agentgateway-crds
+          - name: dev-agentgateway-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/agentgateway/manifests
+            directoryInclude: keycloak-client.yaml
+          - name: dev-agentgateway-controller
+            namespace: agentgateway-system
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/agentgateway
+            releaseName: agentgateway
+            valuesFile: infrastructure/environments/dev/agentgateway/values.yaml
+          - name: dev-agentgateway-gateway
+            namespace: agentgateway
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/agentgateway/manifests
+            directoryInclude: gateway.yaml
+          - name: dev-agentgateway-jwt-policy
+            namespace: agentgateway
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/agentgateway/manifests
+            directoryInclude: keycloak-jwt-policy.yaml
+  template:
+    metadata:
+      name: dev-agentgateway-placeholder
+      labels:
+        argocd.argoproj.io/environment: dev
+        argocd.argoproj.io/tier: agentgateway
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: dev
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      project: {{ .project }}
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

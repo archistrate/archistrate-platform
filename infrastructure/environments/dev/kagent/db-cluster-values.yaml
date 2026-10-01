@@ -1,0 +1,67 @@
+# ---------------------------------------------------------------------------
+# kagent database — CloudNativePG CLUSTER chart values (dev / EKS).
+#
+# Chart: infrastructure/charts/cloudnative-pg-cluster (cnpg/cluster) — the SAME
+# shared chart keycloak/postgres use, deployed as a dedicated cluster in the
+# `kagent-system` namespace (control plane; it backs the controller there). The
+# CNPG-generated `kagent-db-app` Secret carries the `uri` the controller mounts
+# read-only at /etc/kagent/db (values.yaml controller.volumes).
+#
+# dev differs from kind: image from the ECR mirror; dynamically-provisioned gp3
+# storage (kagent-db-gp3-retain, manifests/storage.yaml) instead of static local
+# PVs; cross-node anti-affinity.
+# ---------------------------------------------------------------------------
+
+fullnameOverride: kagent-db
+
+type: postgresql
+
+version:
+  postgresql: "18"
+
+mode: standalone
+
+cluster:
+  # HA: 1 primary + 1 replica (reader). Dynamic gp3 PVCs; anti-affinity spreads
+  # the instances across nodes/AZs.
+  instances: 2
+
+  imageName: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/postgresql:18.4"
+  imagePullPolicy: IfNotPresent
+
+  storage:
+    size: 10Gi
+    storageClass: "kagent-db-gp3-retain"
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "2"
+      memory: "1Gi"
+
+  # Multi-node/multi-AZ: spread the CNPG instances across hostnames for real HA.
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+
+  enablePDB: true
+
+  monitoring:
+    enabled: false
+
+  postgresql:
+    pg_hba:
+      - host  all all all scram-sha-256
+      - local all all     peer
+
+  # Bootstrap the `kagent` database owned by the `kagent` role. With no `secret:`
+  # override, CNPG auto-generates the kagent-db-app Secret (including the `uri`
+  # connection string the controller consumes).
+  initdb:
+    database: kagent
+    owner: kagent
+
+backups:
+  enabled: false

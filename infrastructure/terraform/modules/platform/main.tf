@@ -1,0 +1,243 @@
+# ===========================================================================
+# platform — the full per-environment EKS platform composition.
+#
+# Thin env roots (environments/<env>) call this one module with env-specific
+# values, so dev and prod stay in lockstep structurally and only their inputs
+# differ. It builds: VPC -> EKS -> baseline addons -> ECR repos -> the
+# workload-identity IAM roles (EKS Pod Identity) that GitOps workloads assume
+# (External Secrets, EBS CSI, AWS Load Balancer Controller, Cluster Autoscaler,
+# ExternalDNS).
+# ===========================================================================
+
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+
+locals {
+  account_id = data.aws_caller_identity.current.account_id
+  partition  = data.aws_partition.current.partition
+}
+
+# --- Networking -------------------------------------------------------------
+module "vpc" {
+  source = "../vpc"
+
+  name                 = var.name_prefix
+  cluster_name         = var.name_prefix
+  cidr                 = var.vpc_cidr
+  azs                  = var.azs
+  private_subnet_cidrs = var.private_subnet_cidrs
+  public_subnet_cidrs  = var.public_subnet_cidrs
+  single_nat_gateway   = var.single_nat_gateway
+  tags                 = var.tags
+}
+
+# --- EKS control plane + node groups ----------------------------------------
+module "eks" {
+  source = "../eks"
+
+  cluster_name           = var.name_prefix
+  kubernetes_version     = var.kubernetes_version
+  subnet_ids             = module.vpc.private_subnet_ids
+  endpoint_public_access = var.endpoint_public_access
+  public_access_cidrs    = var.public_access_cidrs
+  node_groups            = var.node_groups
+  tags                   = var.tags
+}
+
+# --- Baseline managed addons (incl. Pod Identity agent + EBS CSI) -----------
+module "eks_addons" {
+  source = "../eks-addons"
+
+  cluster_name = module.eks.cluster_name
+  tags         = var.tags
+}
+
+# --- ECR mirror repositories ------------------------------------------------
+module "ecr" {
+  source = "../ecr"
+
+  prefix               = var.name_prefix
+  repository_names     = var.ecr_repositories
+  image_tag_mutability = var.ecr_image_tag_mutability
+  force_delete         = var.ecr_force_delete
+  tags                 = var.tags
+}
+
+# ===========================================================================
+# Workload-identity IAM roles (EKS Pod Identity)
+# ===========================================================================
+
+# --- External Secrets Operator -> AWS Secrets Manager (devenv-dev/*) ---------
+data "aws_iam_policy_document" "external_secrets" {
+  statement {
+    sid       = "ReadEnvSecrets"
+    effect    = "Allow"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = ["arn:${local.partition}:secretsmanager:${var.region}:${local.account_id}:secret:${var.secrets_manager_prefix}/*"]
+  }
+  statement {
+    sid       = "ListSecrets"
+    effect    = "Allow"
+    actions   = ["secretsmanager:ListSecrets"]
+    resources = ["*"]
+  }
+}
+
+module "external_secrets_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-external-secrets"
+  namespace       = "external-secrets"
+  service_account = "external-secrets"
+  policy_json     = data.aws_iam_policy_document.external_secrets.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# --- EBS CSI driver controller ----------------------------------------------
+module "ebs_csi_role" {
+  source = "../pod-identity-role"
+
+  cluster_name        = module.eks.cluster_name
+  role_name           = "${var.name_prefix}-ebs-csi"
+  namespace           = "kube-system"
+  service_account     = "ebs-csi-controller-sa"
+  managed_policy_arns = ["arn:${local.partition}:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"]
+  tags                = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# --- AWS Load Balancer Controller -------------------------------------------
+# NOTE: this is a REPRESENTATIVE subset of the controller's IAM permissions.
+# Before a real deployment, replace it with the pinned official policy JSON from
+# the aws-load-balancer-controller release that matches the installed chart
+# (kubernetes-sigs/aws-load-balancer-controller/.../iam_policy.json).
+data "aws_iam_policy_document" "aws_lb_controller" {
+  statement {
+    effect = "Allow"
+    actions = [
+      "elasticloadbalancing:*",
+      "ec2:Describe*",
+      "ec2:CreateSecurityGroup",
+      "ec2:CreateTags",
+      "ec2:DeleteTags",
+      "ec2:AuthorizeSecurityGroupIngress",
+      "ec2:RevokeSecurityGroupIngress",
+      "ec2:DeleteSecurityGroup",
+      "acm:ListCertificates",
+      "acm:DescribeCertificate",
+      "wafv2:GetWebACL",
+      "wafv2:GetWebACLForResource",
+      "wafv2:AssociateWebACL",
+      "wafv2:DisassociateWebACL",
+      "shield:GetSubscriptionState",
+      "shield:DescribeProtection",
+      "shield:CreateProtection",
+      "shield:DeleteProtection",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    effect    = "Allow"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["elasticloadbalancing.amazonaws.com"]
+    }
+  }
+}
+
+module "aws_lb_controller_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-aws-lb-controller"
+  namespace       = "kube-system"
+  service_account = "aws-load-balancer-controller"
+  policy_json     = data.aws_iam_policy_document.aws_lb_controller.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# --- Cluster Autoscaler ------------------------------------------------------
+data "aws_iam_policy_document" "cluster_autoscaler" {
+  statement {
+    effect = "Allow"
+    actions = [
+      "autoscaling:DescribeAutoScalingGroups",
+      "autoscaling:DescribeAutoScalingInstances",
+      "autoscaling:DescribeLaunchConfigurations",
+      "autoscaling:DescribeScalingActivities",
+      "autoscaling:DescribeTags",
+      "ec2:DescribeInstanceTypes",
+      "ec2:DescribeLaunchTemplateVersions",
+      "ec2:DescribeImages",
+      "ec2:GetInstanceTypesFromInstanceRequirements",
+      "eks:DescribeNodegroup",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    effect = "Allow"
+    actions = [
+      "autoscaling:SetDesiredCapacity",
+      "autoscaling:TerminateInstanceInAutoScalingGroup",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "autoscaling:ResourceTag/k8s.io/cluster-autoscaler/${var.name_prefix}"
+      values   = ["owned"]
+    }
+  }
+}
+
+module "cluster_autoscaler_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-cluster-autoscaler"
+  namespace       = "kube-system"
+  service_account = "cluster-autoscaler"
+  policy_json     = data.aws_iam_policy_document.cluster_autoscaler.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# --- ExternalDNS -> Route53 --------------------------------------------------
+data "aws_iam_policy_document" "external_dns" {
+  statement {
+    effect    = "Allow"
+    actions   = ["route53:ChangeResourceRecordSets"]
+    resources = ["arn:${local.partition}:route53:::hostedzone/*"]
+  }
+  statement {
+    effect = "Allow"
+    actions = [
+      "route53:ListHostedZones",
+      "route53:ListResourceRecordSets",
+      "route53:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+}
+
+module "external_dns_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-external-dns"
+  namespace       = "external-dns"
+  service_account = "external-dns"
+  policy_json     = data.aws_iam_policy_document.external_dns.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}

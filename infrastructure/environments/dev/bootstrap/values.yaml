@@ -1,0 +1,127 @@
+# ===========================================================================
+# dev — bootstrap chart overlay (Argo CD install only). EKS target.
+#
+# The bootstrap chart installs Argo CD + AppProject + cluster RBAC + HTTPRoute.
+# It does NOT define products — those are explicit static ApplicationSets under
+# environments/dev/applicationsets/ (applied by deploy-argo-cd.sh).
+#
+# dev differs from kind: real public hostnames (*.dev.example.com), the Argo CD
+# image comes from the ECR mirror, Keycloak OIDC uses a CA-signed cert (no
+# insecure skip-verify), and the whole product set is deployed (no subset).
+# ===========================================================================
+
+global:
+  targetRevision: "main"
+  environment: dev
+  project: dev
+  # Argo CD UI hostname (kgateway HTTPRoute + generated links). Real DNS record.
+  domain: argocd.dev.example.com
+  # Mirrored Argo CD image (ECR). Keep the tag on the Argo CD chart appVersion.
+  image:
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/argo-cd"
+    tag: "v3.5.2"
+
+# Deploy the full product set on dev. Empty include = ALL files under
+# applicationsets/; listed explicitly here for reviewability. Remove an entry to
+# hold a product back without deleting its file.
+applicationSets:
+  include: "{dev-shared-infra.yaml,dev-postgres.yaml,dev-keycloak.yaml,dev-kafka.yaml,dev-kagent.yaml,dev-agentgateway.yaml,dev-argo-workflows.yaml}"
+  exclude: ""
+
+# AppProject destination namespaces for dev (must include argocd).
+project:
+  destinationNamespaces:
+    - argocd
+    - external-secrets
+    - cnpg-system
+    - kafka
+    - strimzi-system
+    - kagent
+    - kagent-system
+    - argo-workflows-system
+    - agentgateway-system
+    - agentgateway
+    # Keycloak control-plane namespace (operator). The data-plane namespace
+    # `keycloak` is owned by the scoped keycloak-tenant project below, but Argo
+    # CD still needs it whitelisted for the privileged prereq/storage elements.
+    - keycloak-system
+    - keycloak
+
+# --- Scoped tenant AppProject(s) (bootstrap templates/additional-projects.yaml)
+# keycloak-tenant: the identity DATA-PLANE project. DEFAULT-DENY on cluster-
+# scoped resources so the tenant tier can NEVER create CRDs/ClusterRoles — it may
+# only lay down namespaced resources inside `keycloak`.
+additionalProjects:
+  - name: keycloak-tenant
+    description: "Keycloak identity data-plane — namespaced resources only (no cluster kinds)."
+    destinationNamespaces:
+      - keycloak
+    clusterResourceWhitelist: []
+    namespaceResourceWhitelist:
+      - group: "*"
+        kind: "*"
+
+# --- Argo CD HA sizing for dev (multi-node: spread HA replicas across nodes) ---
+argo-cd:
+  global:
+    podAntiAffinity: hard
+  redis-ha:
+    enabled: true
+    hardAntiAffinity: true
+    haproxy:
+      enabled: true
+      hardAntiAffinity: true
+  controller:
+    replicas: 1
+    resources: {}
+  server:
+    replicas: 2
+  repoServer:
+    replicas: 2
+  applicationSet:
+    replicas: 2
+
+  # -------------------------------------------------------------------------
+  # Argo CD SSO via Keycloak (OIDC) + BREAK-GLASS local admin.
+  #
+  # The local `admin` account stays ENABLED (cyclic-dependency safety: Argo CD
+  # authenticates humans through Keycloak but ALSO manages Keycloak). If Keycloak
+  # or its DB is down, admins log in via the native argocd-initial-admin-secret.
+  #
+  # dev uses a CA-signed cert on iam.dev.example.com, so there is NO
+  # oidc.tls.insecure.skip.verify (unlike kind). The issuer is the public
+  # frontend URL; in-cluster argocd-server reaches it over the internet or via a
+  # split-horizon CoreDNS rewrite, same as kagent/agentgateway.
+  # -------------------------------------------------------------------------
+  configs:
+    cm:
+      timeout.reconciliation: 60s
+      timeout.reconciliation.jitter: 30s
+      admin.enabled: true
+      url: "https://argocd.dev.example.com"
+      oidc.config: |
+        name: Keycloak
+        issuer: https://iam.dev.example.com/realms/platform
+        clientID: argocd
+        clientSecret: $oidc.keycloak.clientSecret
+        requestedScopes: ["openid", "profile", "email"]
+        requestedIDTokenClaims:
+          groups:
+            essential: true
+    rbac:
+      # Members of the Keycloak `argocd-admins` group get admin; everyone else
+      # authenticated is read-only. The local `admin` account is unaffected.
+      policy.default: "role:readonly"
+      policy.csv: |
+        g, argocd-admins, role:admin
+      scopes: "[groups]"
+    secret:
+      # PLACEHOLDER: seed the OIDC client secret so the config above resolves
+      # $oidc.keycloak.clientSecret. In dev/prod this MUST be sourced from AWS
+      # Secrets Manager (devenv-dev/keycloak operator-client / a dedicated
+      # argocd-oidc entry) — either injected at bootstrap time by
+      # deploy-argo-cd.sh or materialised into argocd-secret via an ESO
+      # ExternalSecret — NOT committed. Must match the `argocd` client secret in
+      # the Keycloak realm import (realm-import.yaml).
+      extra:
+        oidc.keycloak.clientSecret: "change-me-argocd-oidc-client-secret"

@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# Argo Events EventBus (JetStream) + PodDisruptionBudget — dev (EKS).
+#
+# JetStream gives the EventBus fault tolerance: 3 replicas form a RAFT quorum,
+# each pinned to a dynamically-provisioned gp3 EBS volume
+# (argo-events-jetstream-gp3-retain). Pod anti-affinity spreads the replicas
+# across nodes/AZs. Keep the `version` in sync with an entry in
+# argo-events-values.yaml configs.jetstream.versions.
+# ---------------------------------------------------------------------------
+---
+apiVersion: argoproj.io/v1alpha1
+kind: EventBus
+metadata:
+  name: default
+  namespace: argo-workflows-system
+spec:
+  jetstream:
+    version: "2.10.10"
+    replicas: 3
+    persistence:
+      storageClassName: argo-events-jetstream-gp3-retain
+      accessMode: ReadWriteOnce
+      volumeSize: 10Gi
+    # Spread the 3 JetStream replicas across nodes/AZs for real HA.
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                controller: eventbus-controller
+                eventbus-name: default
+            topologyKey: kubernetes.io/hostname
+---
+# Keep a quorum available during voluntary disruptions (node drains, rollouts):
+# with 3 JetStream replicas, minAvailable 2 preserves the RAFT majority.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: argo-events-jetstream
+  namespace: argo-workflows-system
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      controller: eventbus-controller
+      eventbus-name: default

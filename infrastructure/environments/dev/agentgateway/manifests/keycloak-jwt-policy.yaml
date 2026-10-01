@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# agentgateway Keycloak JWT enforcement (East/West zero-trust, dev / EKS).
+#
+# Every request on the East/West Gateway must carry a valid Keycloak JWT, whether
+# it originates from an internal kagent workload (token propagated from the edge)
+# or from an external A2A peer that reaches agentgateway directly.
+#
+# ISSUER vs JWKS (split-horizon aware):
+#   * issuer — MUST match the token `iss`. Keycloak stamps its FRONTEND URL
+#     (iam.dev.example.com), so tokens carry iss = https://iam.dev.example.com/realms/platform.
+#   * jwks.remote.url — where agentgateway FETCHES signing keys. Point it at the
+#     IN-CLUSTER Keycloak Service over plain HTTP to avoid TLS trust and DNS
+#     split-horizon concerns. (You may switch to the public CA-signed JWKS URL
+#     https://iam.dev.example.com/realms/platform/protocol/openid-connect/certs
+#     once the gateway trusts the dev CA.)
+#
+# mode: Strict — reject any request without a valid token.
+# ---------------------------------------------------------------------------
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: keycloak-jwt
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentgateway-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+  traffic:
+    jwtAuthentication:
+      mode: Strict
+      mcp:
+        provider: Keycloak
+      providers:
+        - issuer: https://iam.dev.example.com/realms/platform
+          # audiences: pin the expected audience(s) in dev/prod so a token minted
+          # for another service is rejected here.
+          jwks:
+            remote:
+              url: http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs
+              cacheDuration: 5m
+    # Context-aware AI authorization (enable once realm claims/roles exist):
+    # authorization:
+    #   action: Allow
+    #   policy:
+    #     matchExpressions:
+    #       - 'jwt.realm_access.roles.exists(r, r == "agent-invoker")'

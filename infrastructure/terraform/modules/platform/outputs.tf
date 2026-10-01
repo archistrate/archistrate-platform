@@ -1,0 +1,45 @@
+output "cluster_name" {
+  description = "EKS cluster name."
+  value       = module.eks.cluster_name
+}
+
+output "cluster_endpoint" {
+  description = "Kubernetes API server endpoint."
+  value       = module.eks.cluster_endpoint
+}
+
+output "cluster_certificate_authority_data" {
+  description = "Base64 cluster CA certificate."
+  value       = module.eks.cluster_certificate_authority_data
+}
+
+output "oidc_provider_arn" {
+  description = "IRSA OIDC provider ARN (fallback to Pod Identity)."
+  value       = module.eks.oidc_provider_arn
+}
+
+output "vpc_id" {
+  description = "VPC ID."
+  value       = module.vpc.vpc_id
+}
+
+output "private_subnet_ids" {
+  description = "Private subnet IDs."
+  value       = module.vpc.private_subnet_ids
+}
+
+output "ecr_repository_urls" {
+  description = "Map of short image name -> ECR repository URL."
+  value       = module.ecr.repository_urls
+}
+
+output "workload_identity_role_arns" {
+  description = "Pod Identity IAM role ARNs by workload."
+  value = {
+    external_secrets   = module.external_secrets_role.role_arn
+    ebs_csi            = module.ebs_csi_role.role_arn
+    aws_lb_controller  = module.aws_lb_controller_role.role_arn
+    cluster_autoscaler = module.cluster_autoscaler_role.role_arn
+    external_dns       = module.external_dns_role.role_arn
+  }
+}

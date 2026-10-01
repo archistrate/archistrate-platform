@@ -1,0 +1,227 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — kagent tier (dev). EXPLICIT / static.
+#
+# RollingSync ordering:
+#   -2 prereq (namespaces + Argo CD RBAC)
+#    0 CRDs, storage, secrets (ESO from AWS SM), modelconfig, prompts, SAs,
+#      keycloak client
+#    1 dedicated CloudNativePG database (kagent-db, 2 HA replicas)
+#    2 controller/UI/oauth2-proxy + UI HTTPRoute (depend on the DB being Healthy)
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: dev-kagent
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: dev
+    argocd.argoproj.io/tier: kagent
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+  generators:
+    - list:
+        elements:
+          - name: dev-kagent-prereq
+            namespace: kagent-system
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/kagent/manifests/prereq
+          - name: dev-kagent-crds
+            namespace: kagent-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/kagent-crds
+            releaseName: kagent-crds
+          - name: dev-kagent-storage
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/kagent/manifests
+            directoryInclude: storage.yaml
+          - name: dev-kagent-secrets
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/kagent/manifests
+            directoryInclude: external-secrets.yaml
+          - name: dev-kagent-modelconfig
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/kagent/manifests
+            directoryInclude: modelconfig.yaml
+          - name: dev-kagent-builtin-prompts
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/kagent/manifests
+            directoryInclude: builtin-prompts.yaml
+          - name: dev-kagent-grafana-mcp
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/kagent/manifests
+            directoryInclude: grafana-mcp-pull-secret.yaml
+          - name: dev-kagent-querydoc
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/kagent/manifests
+            directoryInclude: querydoc-pull-secret.yaml
+          - name: dev-kagent-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/kagent/manifests
+            directoryInclude: keycloak-client.yaml
+          - name: dev-kagent-db
+            namespace: kagent-system
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/cloudnative-pg-cluster
+            releaseName: kagent-db
+            valuesFile: infrastructure/environments/dev/kagent/db-cluster-values.yaml
+          - name: dev-kagent-controller
+            namespace: kagent
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/kagent
+            releaseName: kagent
+            valuesFile: infrastructure/environments/dev/kagent/values.yaml
+          - name: dev-kagent-networking
+            namespace: kagent-system
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/kagent/manifests
+            directoryInclude: networking.yaml
+  template:
+    metadata:
+      name: dev-kagent-placeholder
+      labels:
+        argocd.argoproj.io/environment: dev
+        argocd.argoproj.io/tier: kagent
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: dev
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      # ESO defaults conversionStrategy/decodingStrategy/metadataPolicy onto each
+      # ExternalSecret data.remoteRef server-side; ignoring the external-secrets
+      # field manager keeps Argo from flagging those as perpetual drift.
+      ignoreDifferences:
+        - group: external-secrets.io
+          kind: ExternalSecret
+          managedFieldsManagers:
+            - external-secrets
+      syncPolicy:
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

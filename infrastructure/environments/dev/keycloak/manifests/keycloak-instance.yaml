@@ -1,0 +1,83 @@
+# ---------------------------------------------------------------------------
+# Keycloak instance — the identity engine (data plane, dev / EKS).
+#
+# Declares the running Keycloak application; the operator (in keycloak-system)
+# reconciles it into a StatefulSet + Service. Backed by the DEDICATED,
+# independent CloudNativePG cluster `keycloak-db` in this same namespace.
+#
+# dev differs from kind: image from the ECR mirror; public hostname
+# iam.dev.example.com. DB credentials + first admin come from the ESO-
+# materialised secrets (sourced from AWS Secrets Manager, manifests/db-secrets.yaml).
+# ---------------------------------------------------------------------------
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/part-of: keycloak-platform
+spec:
+  instances: 2
+
+  # Hard pod anti-affinity so the 2 Keycloak instances land on different nodes
+  # (real HA spreading). Keycloak is stateless (state lives in the CNPG database).
+  scheduling:
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: keycloak
+            topologyKey: kubernetes.io/hostname
+
+  # Mirrored Keycloak server image (ECR).
+  image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/keycloak:26.7.3
+
+  # PostgreSQL backing store — the dedicated CNPG primary (keycloak-db-rw).
+  db:
+    vendor: postgres
+    host: keycloak-db-rw
+    port: 5432
+    database: keycloak
+    usernameSecret:
+      name: keycloak-db-app
+      key: username
+    passwordSecret:
+      name: keycloak-db-app
+      key: password
+
+  # Pin the first master-realm admin (break-glass identity administrator). The
+  # secret must NOT be named `keycloak-initial-admin` (reserved for the operator).
+  bootstrapAdmin:
+    user:
+      secret: keycloak-bootstrap-admin
+    service:
+      secret: keycloak-admin
+
+  startOptimized: false
+
+  # Required for the KeycloakOIDCClient CRs that products own (kagent, kafka,
+  # agentgateway): the operator reconciles clients through the client admin API.
+  features:
+    enabled:
+      - client-admin-api:v2
+
+  # TLS terminates at the edge gateway; trust its X-Forwarded-* headers.
+  proxy:
+    headers: xforwarded
+
+  http:
+    httpEnabled: true
+
+  hostname:
+    hostname: iam.dev.example.com
+    strict: false
+    strictBackchannel: false
+
+  # Inject the pod label the db NetworkPolicy selects on.
+  unsupported:
+    podTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: keycloak

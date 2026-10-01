@@ -1,20 +1,74 @@
-# kafka chart values — dev (PLACEHOLDER).
-# Populate when the kafka platform is onboarded. Chart is vendored under
-# infrastructure/charts/strimzi-kafka-operator/ once pinned in infrastructure/registry.yaml.
-replicas: 2
+# ---------------------------------------------------------------------------
+# Strimzi Kafka Operator chart values — dev (EKS).
+#
+# Chart: infrastructure/charts/strimzi-kafka-operator (1.1.0)
+# The chart bundles Kafka CRDs. This deploys only the operator; Kafka clusters
+# are added as Kafka custom resources in the kafka namespace (manifests/cluster).
+#
+# dev differs from kind: controller + broker images from the ECR mirror;
+# larger resource footprint for a shared managed cluster.
+# ---------------------------------------------------------------------------
+replicas: 3
+
 # Operator runs in the strimzi-system namespace and watches the kafka namespace.
 watchNamespaces: [kafka]
 watchAnyNamespace: false
+
+extraEnvs:
+  - name: STRIMZI_LEADER_ELECTION_LEASE_DURATION_MS
+    value: "30000"
+  - name: STRIMZI_LEADER_ELECTION_RENEW_DEADLINE_MS
+    value: "20000"
+  - name: STRIMZI_LEADER_ELECTION_RETRY_PERIOD_MS
+    value: "4000"
+
+# The controller image is mirrored to ECR. These fields form
+# 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/strimzi-kafka-operator:1.1.0.
 image:
-  registry: "ghcr.io"
-  repository: "senglehardt/images"
+  registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com"
+  repository: "devenv-dev"
   name: "strimzi-kafka-operator"
   tag: "1.1.0"
-  imagePullSecrets:
-    - name: ghcr-pull-secret
+
+# Multi-node: hard pod anti-affinity so the 3 operator replicas land on
+# different nodes (real HA spreading) instead of co-locating.
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            name: strimzi-cluster-operator
+            strimzi.io/kind: cluster-operator
+        topologyKey: kubernetes.io/hostname
+
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 1000
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+
+podDisruptionBudget:
+  enabled: true
+
+operatorNetworkPolicy:
+  enabled: true
+
+# The KRaft KafkaNodePool uses Kafka 4.3.0. Keep tagPrefix in sync with the
+# broker entry in images.yaml; Strimzi appends -kafka-4.3.0 from its image map.
 kafka:
   image:
-    registry: "ghcr.io"
-    repository: "senglehardt/images"
+    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com"
+    repository: "devenv-dev"
     name: "strimzi-kafka"
     tagPrefix: "1.1.0"
+
+# Larger resource footprint for a shared dev cluster.
+resources:
+  requests:
+    cpu: "500m"
+    memory: "1Gi"
+  limits:
+    cpu: "2000m"
+    memory: "2Gi"

@@ -1,21 +1,24 @@
 # ---------------------------------------------------------------------------
-# CloudNativePG OPERATOR chart values — dev (PLACEHOLDER).
+# CloudNativePG OPERATOR chart values — dev (EKS).
 #
-# Placeholder for a managed cluster (AKS/EKS). The operator image is still
-# pulled from the GHCR mirror; adjust the pull-secret wiring for your cloud.
+# Chart:  infrastructure/charts/cloudnative-pg-operator (cnpg/cloudnative-pg 0.29.0)
+# Only OVERRIDES belong here; chart defaults ship with the vendored chart.
+#
+# dev differs from kind: image pulled from the ECR mirror (not GHCR); NO
+# imagePullSecrets (EKS node IAM role carries AmazonEC2ContainerRegistryReadOnly);
+# operator resource requests/limits set for a shared managed cluster.
 # ---------------------------------------------------------------------------
+
+replicaCount: 2
+
 image:
-  repository: "ghcr.io/senglehardt/images/cloudnative-pg"
+  repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/cloudnative-pg"
   tag: "1.30.0"
 
-imagePullSecrets:
-  - name: ghcr-pull-secret
-
-# Recommended for shared/managed clusters — request resources for the operator.
-# resources:
-#   requests:
-#     cpu: 100m
-#     memory: 100Mi
-#   limits:
-#     cpu: 200m
-#     memory: 200Mi
+resources:
+  requests:
+    cpu: 100m
+    memory: 100Mi
+  limits:
+    cpu: 200m
+    memory: 200Mi

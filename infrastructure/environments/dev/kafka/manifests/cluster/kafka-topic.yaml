@@ -1,0 +1,17 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: app-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  partitions: 3
+  # The replication factor is 3 because the KafkaNodePool has 3 replicas. This
+  # ensures the topic survives the failure of one broker.
+  replicas: 3
+  config:
+    min.insync.replicas: 2
+    retention.ms: 604800000
+    segment.bytes: 1073741824

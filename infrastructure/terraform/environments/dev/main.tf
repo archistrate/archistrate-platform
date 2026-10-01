@@ -1,0 +1,97 @@
+# ===========================================================================
+# dev environment root — thin wrapper over the `platform` composition module.
+#
+# All dev-specific configuration lives in the `locals` below (the env root IS
+# the config). prod/ mirrors this file with production-sized inputs. There are
+# no AWS credentials wired here yet; this validates/plans offline.
+# ===========================================================================
+
+locals {
+  name_prefix = "devenv-dev"
+  region      = "us-east-1"
+
+  tags = {
+    Project     = "devenv"
+    Environment = "dev"
+    ManagedBy   = "terraform"
+  }
+
+  # 3-AZ networking.
+  azs                  = ["us-east-1a", "us-east-1b", "us-east-1c"]
+  vpc_cidr             = "10.20.0.0/16"
+  private_subnet_cidrs = ["10.20.0.0/20", "10.20.16.0/20", "10.20.32.0/20"]
+  public_subnet_cidrs  = ["10.20.48.0/24", "10.20.49.0/24", "10.20.50.0/24"]
+  single_nat_gateway   = true # dev: one NAT gateway to save cost.
+
+  # Managed node group(s). Tagged for cluster-autoscaler discovery.
+  node_groups = {
+    general = {
+      instance_types = ["m6i.large"]
+      capacity_type  = "ON_DEMAND"
+      desired_size   = 3
+      min_size       = 3
+      max_size       = 6
+      disk_size      = 50
+      labels         = { "workload" = "general" }
+    }
+  }
+
+  # ECR repositories mirroring every image the dev GitOps values reference
+  # (the dev/prod analog of the kind GHCR mirror).
+  ecr_repositories = [
+    "argo-cd",
+    "external-secrets",
+    "cloudnative-pg",
+    "postgresql",
+    "keycloak",
+    "keycloak-operator",
+    "strimzi-kafka-operator",
+    "strimzi-kafka",
+    "kagent-app",
+    "kagent-skills-init",
+    "kagent-controller",
+    "kagent-ui",
+    "kagent-tools",
+    "kmcp-controller",
+    "kagent-postgres",
+    "oauth2-proxy",
+    "grafana-mcp",
+    "querydoc",
+    "agentgateway-controller",
+    "agentgateway",
+    "argo-workflows-crdinstaller",
+    "workflow-controller",
+    "argoexec",
+    "argocli",
+    "argo-events",
+    "nats",
+    "prometheus-nats-exporter",
+    "nats-server-config-reloader",
+  ]
+}
+
+module "platform" {
+  source = "../../modules/platform"
+
+  name_prefix        = local.name_prefix
+  region             = local.region
+  kubernetes_version = "1.31"
+
+  vpc_cidr             = local.vpc_cidr
+  azs                  = local.azs
+  private_subnet_cidrs = local.private_subnet_cidrs
+  public_subnet_cidrs  = local.public_subnet_cidrs
+  single_nat_gateway   = local.single_nat_gateway
+
+  endpoint_public_access = true
+  node_groups            = local.node_groups
+
+  ecr_repositories = local.ecr_repositories
+  # dev convenience: mutable tags + force-delete so iteration is easy.
+  ecr_image_tag_mutability = "MUTABLE"
+  ecr_force_delete         = true
+
+  secrets_manager_prefix = local.name_prefix
+
+  tags = local.tags
+}

@@ -1,0 +1,27 @@
+# ---------------------------------------------------------------------------
+# kagent and kagent-system — GitOps prerequisite bundle: namespaces (wave "-3").
+#
+# Applied by the `dev-kagent` ApplicationSet's `kagent-prereq` component BEFORE
+# the CRDs/controller. The kagent secrets (OpenAI key, OIDC client/cookie) are
+# materialised by ESO from AWS Secrets Manager (manifests/external-secrets.yaml),
+# not seeded out-of-band as on kind.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kagent-system
+  labels:
+    kubernetes.io/metadata.name: kagent-system
+    app.kubernetes.io/part-of: kagent-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kagent
+  labels:
+    kubernetes.io/metadata.name: kagent
+    app.kubernetes.io/part-of: kagent-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

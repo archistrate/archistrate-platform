@@ -1,0 +1,166 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — argo-workflows tier (dev). EXPLICIT / static.
+#
+# One product, several components, all in the `argo-workflows-system` namespace:
+#   - postgres-cluster (dedicated CloudNativePG Cluster reconciled by the EXISTING
+#     operator in cnpg-system)                                    — wave 0
+#   - argo-events    (controller + CRDs)                          — wave 0
+#   - argo-workflows (controller + server + CRDs)                 — wave 1
+#
+# Argo Workflows' archive backend is PostgreSQL, so its Cluster is at wave 0 and
+# RollingSync gates argo-workflows (wave 1) until the database is Healthy.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: dev-argo-workflows
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: dev
+    argocd.argoproj.io/tier: argo-workflows
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+  generators:
+    - list:
+        elements:
+          - name: dev-argo-workflows-prereq
+            namespace: argo-workflows-system
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/argo-workflows/manifests/prereq
+          - name: dev-argo-workflows-argo-workflows
+            namespace: argo-workflows-system
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/argo-workflows
+            releaseName: argo-workflows
+            valuesFile: infrastructure/environments/dev/argo-workflows/argo-workflows-values.yaml
+          - name: dev-argo-workflows-argo-events
+            namespace: argo-workflows-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/argo-events
+            releaseName: argo-events
+            valuesFile: infrastructure/environments/dev/argo-workflows/argo-events-values.yaml
+          - name: dev-argo-workflows-postgres-cluster
+            namespace: argo-workflows-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/cloudnative-pg-cluster
+            releaseName: argo-workflows-db
+            valuesFile: infrastructure/environments/dev/argo-workflows/postgres-cluster-values.yaml
+          - name: dev-argo-workflows-storage
+            namespace: argo-workflows-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/argo-workflows/manifests
+            directoryInclude: storage.yaml
+          - name: dev-argo-workflows-eventbus
+            namespace: argo-workflows-system
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/argo-workflows/manifests
+            directoryInclude: eventbus.yaml
+          - name: dev-argo-workflows-networking
+            namespace: argo-workflows-system
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/argo-workflows/manifests
+            directoryInclude: networking.yaml
+  template:
+    metadata:
+      name: dev-argo-workflows-placeholder
+      labels:
+        argocd.argoproj.io/environment: dev
+        argocd.argoproj.io/tier: argo-workflows
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: dev
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}
