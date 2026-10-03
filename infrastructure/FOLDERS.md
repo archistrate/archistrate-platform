@@ -8,17 +8,28 @@ This repository follows an **environment‑first GitOps layout**, where each env
 
 ```
 infrastructure/
-  charts/
-  images/
-  environments/
+  bootstrap/        # Argo CD bootstrap umbrella chart — the one manual step (PRIMARY GitOps entry)
+  charts/           # vendored Helm charts (unpacked, in git)
+  images/           # per-product image mirror tracking (images.yaml)
+  products/         # vendored, environment-agnostic raw manifests (operators with no Helm chart)
+  environments/     # per-environment config + the static ApplicationSets
     kind/
     dev/
     prod/
-  releases/
+  registry.yaml     # chart version pins — source of truth for the mirror scripts
   terraform/        # EKS/cloud substrate (VPC, EKS, IAM, ECR) — NOT applied to kind
+  ADDING-A-PRODUCT.md  UPGRADING.md  FOLDERS.md   # agent playbooks / runbooks
 ```
 
 Each directory serves a specific purpose in the GitOps workflow.
+
+> **GitOps delivery: app-of-applicationsets (primary).** Products are delivered
+> by a self-managed `<env>-applicationsets` root that reconciles the static
+> `ApplicationSet` files under `environments/<env>/applicationsets/`, rendered by
+> the `bootstrap/` chart. The legacy **app-of-apps** path (`releases/` +
+> `projects/`) has been **removed** — see
+> [ADDING-A-PRODUCT.md](ADDING-A-PRODUCT.md) and
+> [bootstrap/README.md](bootstrap/README.md).
 
 > **Environment status.** `kind` and `dev` are fully built on the ApplicationSet
 > pipeline (same product set; `dev` swaps kind's local fakes for AWS-native
@@ -98,27 +109,40 @@ This gives you:
 ```
 infrastructure/
   environments/
-    dev/
+    kind/
+      applicationsets/        # one static ApplicationSet per product tier
+        kind-shared-infra.yaml  kind-postgres.yaml  kind-kafka.yaml
+        kind-kagent.yaml        kind-keycloak.yaml  ...
+      bootstrap/
+        values.yaml           # per-env overlay for the bootstrap chart:
+                              #   AppProject destinationNamespaces, additionalProjects,
+                              #   applicationSets include/exclude, Argo CD sizing
       postgres/
         operator-values.yaml
-        cluster-values.yaml
         manifests/
-          namespace.yaml
-          networking.yaml
-          storage.yaml
-          external-secrets.yaml
+          prereq/             # namespaces.yaml (wave -3) + argocd-rbac.yaml (wave -2)
       kafka/
-        kafka-values.yaml
+        values.yaml
+        manifests/
       kagent/
-        kagent-values.yaml
+        values.yaml
+        db-cluster-values.yaml
+        manifests/
+          prereq/
+          external-secrets.yaml  storage.yaml  keycloak-client.yaml  ...
       external-secrets/
-        external-secrets-values.yaml
+        operator-values.yaml
+        manifests/
 ```
 
-Each product folder contains:
+Each product folder contains **values files** (Helm overrides for that
+environment) and a **manifests/** dir (raw resources the chart does not own,
+including the `prereq/` bundle: namespaces + Argo CD controller RBAC).
 
-- **values files** (Helm overrides for that environment)  
-- **manifests** (raw Kubernetes resources that the chart does not own)  
+`applicationsets/` and `bootstrap/` are per-environment **wiring**, not products:
+`applicationsets/` holds the static `ApplicationSet` files that render each
+product's component Applications, and `bootstrap/values.yaml` is the per-env
+overlay consumed by the top-level `bootstrap/` chart.
 
 ---
 
@@ -129,11 +153,17 @@ The `charts/` directory contains **full, unpacked Helm charts** for each product
 
 ```
 charts/
+  agentgateway/
+  agentgateway-crds/
+  argo-cd/
+  argo-events/
+  argo-workflows/
   cloudnative-pg-operator/
   cloudnative-pg-cluster/
-  kafka/
-  kagent/
   external-secrets/
+  kagent/
+  kagent-crds/
+  strimzi-kafka-operator/
 ```
 
 Charts are vendored (not referenced remotely) to ensure:
@@ -152,20 +182,21 @@ This is the canonical enterprise pattern.
 # 🖼 images/  
 ### Image Metadata + Digest Tracking
 
-Each product has its own folder under `images/`, containing an `images.yaml` file:
+Each product has its own folder under `images/`, each containing an `images.yaml` file:
 
 ```
 images/
+  agentgateway/
+  argo-cd/
+  argo-events/
+  argo-workflows/
   cloudnative-pg-operator/
-    images.yaml
   cloudnative-pg-cluster/
-    images.yaml
-  kafka/
-    images.yaml
-  kagent/
-    images.yaml
   external-secrets/
-    images.yaml
+  kagent/
+  keycloak/
+  keycloak-operator/
+  strimzi-kafka/
 ```
 
 Each `images.yaml` tracks:
@@ -186,29 +217,65 @@ This enables:
 
 ---
 
-# 🚀 releases/  
-### Argo CD Application Manifests
+# 🚀 bootstrap/ + applicationsets/
+### Argo CD delivery (app-of-applicationsets)
 
-The `releases/` directory contains Argo CD `Application` manifests for each environment/product pair:
+The **primary** GitOps entry point is the `bootstrap/` umbrella chart plus the
+static `ApplicationSet` files under `environments/<env>/applicationsets/`.
 
 ```
-releases/
-  dev-postgres-operator.yaml
-  kind-postgres-operator.yaml
-  prod-postgres-operator.yaml
-  registry.yaml
+bootstrap/                       # Argo CD + AppProject + controller RBAC + HTTPRoute
+                                 # + the self-managed <env>-applicationsets root
+environments/<env>/applicationsets/
+  <env>-shared-infra.yaml        # one ApplicationSet per product tier
+  <env>-postgres.yaml
+  <env>-kagent.yaml
+  ...
 ```
 
-These files bind together:
+`scripts/bootstrap/deploy-argo-cd.sh <env>` installs the chart, then applies the
+ApplicationSets. Each `ApplicationSet` is plain, reviewable YAML — a `list`
+generator (one element per component), a `RollingSync` strategy (sync-wave
+ordering), and a `templatePatch` that builds each component Application's sources
+(vendored chart + `$values`, or a `manifests/` path). Toggle a product by
+adding/removing/commenting its file, or scope a subset via
+`applicationSets.include`/`exclude` in `environments/<env>/bootstrap/values.yaml`.
+See [bootstrap/README.md](bootstrap/README.md) and
+[ADDING-A-PRODUCT.md](ADDING-A-PRODUCT.md).
 
-- the vendored chart  
-- the environment‑specific values  
-- the environment‑specific manifests  
-- the mirrored images  
-
-This is the GitOps entry point for Argo CD.
+> The legacy **app-of-apps** path (`releases/` component Applications + `projects/`
+> AppProjects) has been **removed**. AppProjects are now rendered by the
+> `bootstrap/` chart from `environments/<env>/bootstrap/values.yaml`.
 
 ---
+
+# 🧱 products/
+### Vendored, Environment-Agnostic Raw Manifests
+
+Some operators ship **no Helm chart** — only a raw install manifest (CRDs + RBAC
++ Deployment). These are vendored, environment-agnostic artifacts under
+`products/<product>/`:
+
+```
+products/
+  keycloak/operator/
+  postgres/
+```
+
+Unlike `charts/` (templated per environment) these are shared raw manifests
+delivered via a `type: path` ApplicationSet element. See the "Operator WITHOUT a
+Helm chart" section of [ADDING-A-PRODUCT.md](ADDING-A-PRODUCT.md).
+
+---
+
+# 🗂 registry.yaml
+### Chart Pins (mirror source of truth)
+
+`registry.yaml` at the `infrastructure/` root is the **single source of truth**
+for the mirror scripts (`scripts/staging/mirror-charts.sh`, `mirror-images.sh`)
+and their CI workflows: the GHCR target namespace and each vendored chart's
+upstream repo + pinned version. Image tags/digests live per product in
+`images/<name>/images.yaml`.
 
 ---
 
@@ -249,11 +316,14 @@ Each environment is isolated, and each product lives *inside* that isolation bou
 
 # 📈 Scaling Cleanly
 
-Adding a new product:
+Adding a new product (see [ADDING-A-PRODUCT.md](ADDING-A-PRODUCT.md)):
 
 ```
-environments/dev/new-product/
+environments/<env>/new-product/                       # values + manifests/prereq
+environments/<env>/applicationsets/<env>-new-product.yaml
 ```
+
+...plus the product's namespaces in `environments/<env>/bootstrap/values.yaml`.
 
 Adding a new environment:
 
@@ -280,8 +350,8 @@ It reflects how clusters are deployed, how configuration differs across environm
 - Environments are the top‑level boundary.  
 - Products repeat inside each environment.  
 - Each environment has its own values, manifests, secrets, and overrides.  
-- Charts and images are centralized and environment‑agnostic.  
-- Releases bind everything together for Argo CD.
+- Charts, images, and chart-less product manifests are centralized and environment‑agnostic.
+- Static ApplicationSets (rendered by the `bootstrap/` chart) bind everything together for Argo CD.
 
 This structure is safe, scalable, and enterprise‑grade.
 

@@ -76,11 +76,16 @@ wave-0 ExternalSecrets materialize `kagent-openai`, `kagent-oauth2-proxy`, and
 - [ ] Onboard dev/prod: populate `environments/{dev,prod}/kagent/values.yaml`
       (currently placeholders) and add `{dev,prod}-kagent-*.yaml` ApplicationSets
       + AppProject destinations, then mirror images for those environments.
-- [ ] Enable the optional demo tools (grafana-mcp, querydoc, argo-rollouts-agent)
-      and mirror their images if/when needed — disabled in kind values today.
-- [ ] Harden the kagent DB with a dedicated static Retain StorageClass + PVs
-      (mirror keycloak's `manifests/storage.yaml`) if it must survive
-      `kind delete`; currently it uses kind's default dynamic StorageClass.
+- [x] Enable the optional demo tools (grafana-mcp, querydoc, argo-rollouts-agent)
+      and mirror their images — all three are `enabled: true` in kind values;
+      grafana-mcp/querydoc images are mirrored (`images/kagent/images.yaml`) with
+      pull secrets, and argo-rollouts-agent runs on the mirrored `golang-adk`.
+- [x] Harden the kagent DB with a dedicated static Retain StorageClass + PVs
+      (mirror keycloak's `manifests/storage.yaml`) so it survives `kind delete`
+      — `manifests/storage.yaml` ships the `kagent-db-local-path` Retain
+      StorageClass + two static PVs pinned to worker2/worker3 (wired via the
+      `kind-kagent-storage` ApplicationSet component and `/opt/kagent-db-data`
+      bind-mounts in `kind-config.yaml`).
 - [ ] Point the ESO SecretStore at a real vault (Azure Key Vault / AWS SM) for
       dev/prod; the mock `kagent-local-vault` is local-only.
 

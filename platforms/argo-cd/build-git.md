@@ -1,4 +1,4 @@
-To run Argo CD locally with a Git server, you have several options for hosting Git repositories locally:
+# To run Argo CD locally with a Git server, you have several options for hosting Git repositories locally:
 
 ---
 
