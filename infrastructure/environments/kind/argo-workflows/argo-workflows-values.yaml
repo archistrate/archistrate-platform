@@ -22,6 +22,8 @@ workflow:
   serviceAccount:
     # -- Specifies whether a service account should be created
     create: true
+    # Must match controller.workflowDefaults.spec.serviceAccountName.
+    name: argo-workflows
 
 # crds.full=true (chart default): the full CRDs are applied by a hook Job that
 # runs the crdinstaller image — repoint it at the mirror.
@@ -155,10 +157,41 @@ server:
   affinity: {}
   authModes:
     #- server
+    # `client` (Kubernetes bearer token) is the break-glass path if Keycloak is down.
     - client
-    # NOTE: `sso` requires server.sso (OIDC) config which isn't set here —
-    # commented out to avoid the server failing to start. Re-add with SSO config.
-    #- sso
+    - sso
+  # SSO via Keycloak (OIDC) — the Argo Workflows analog of Argo CD's Keycloak SSO.
+  # Client + secret: manifests/keycloak-client.yaml + manifests/sso.yaml.
+  sso:
+    enabled: true
+    # Keycloak's PUBLIC frontend URL; in-cluster it resolves via the CoreDNS
+    # rewrite wired by kind/scripts/deploy-kgateway.sh (same as Argo CD).
+    issuer: https://iam.local/realms/platform
+    clientId:
+      name: argo-server-sso
+      key: client-id
+    clientSecret:
+      name: argo-server-sso
+      key: client-secret
+    # baseHref path + /oauth2/callback; the HTTPRoute strips /argo-workflows.
+    redirectUrl: https://workflows.argo.local/argo-workflows/oauth2/callback
+    rbac:
+      # Map users to ServiceAccounts via rbac-rule annotations (manifests/sso.yaml).
+      enabled: true
+      secretWhitelist: []
+    # microprofile-jwt (built-in optional scope) emits the realm roles as `groups`.
+    scopes:
+      - openid
+      - profile
+      - email
+      - microprofile-jwt
+    sessionExpiry: ""
+    issuerAlias: ""
+    customGroupClaimName: groups
+    userInfoPath: ""
+    # KIND ONLY: iam.local is served with kgateway's self-signed dev cert.
+    insecureSkipVerify: true
+    filterGroupsRegex: []
   httproute:
     # -- HTTPRoute for the Argo Workflows server (Gateway API).
     # Disabled: routing is handled by RAW manifests in manifests/networking.yaml

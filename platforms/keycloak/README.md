@@ -284,6 +284,25 @@ settings complete the loop:
 SSO login is now **end-to-end verified**; the local `admin` remains the
 break-glass path.
 
+## Argo Workflows SSO (product-owned client)
+
+The Argo Workflows UI uses the same `platform` realm, but — unlike Argo CD,
+which is bootstrap and lives in the realm import — it is a **product** and owns
+its client: a `KeycloakOIDCClient` named `argo-workflows` shipped by the
+argo-workflows ApplicationSet into this namespace
+([environments/kind/argo-workflows/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/argo-workflows/manifests/keycloak-client.yaml)).
+
+`KeycloakOIDCClient` has no protocol-mapper field, so the client cannot carry
+Argo CD's group-membership mapper. The argo-server therefore requests the
+built-in optional **`microprofile-jwt`** scope, whose `groups` claim lists the
+user's effective **realm roles**. The realm import adds the one realm-level
+piece Argo Workflows needs — realm role `argo-workflows-admin`, granted via
+group `argo-workflows-admins` (kind also adds the seeded `argocd-admin` user to
+it). The realm's built-in default client scopes are still **not** overridden.
+Because `KeycloakRealmImport` only creates realms, an already-imported realm
+needs the role + group added once by hand — see
+[platforms/argo-workflows/README.md "SSO"](../argo-workflows/README.md#sso-keycloak-oidc).
+
 ---
 
 ## Local access
@@ -317,7 +336,7 @@ infrastructure/
 │       ├── db-network-policy.yaml                        # default-deny :5432
 │       ├── keycloak-instance.yaml                        # Keycloak CR (2 replicas)
 │       ├── networking.yaml                               # HTTPRoute iam.local
-│       └── realm-import.yaml                             # argocd OIDC client + argocd-admins
+│       └── realm-import.yaml                             # argocd OIDC client + argocd-admins; argo-workflows-admin role/group
 ├── environments/kind/applicationsets/kind-keycloak.yaml  # the isolated tier
 └── bootstrap/
     ├── templates/additional-projects.yaml                # generic scoped AppProjects

@@ -6,7 +6,7 @@
 # differ. It builds: VPC -> EKS -> baseline addons -> ECR repos -> the
 # workload-identity IAM roles (EKS Pod Identity) that GitOps workloads assume
 # (External Secrets, EBS CSI, AWS Load Balancer Controller, Cluster Autoscaler,
-# ExternalDNS).
+# ExternalDNS, Argo Workflows artifacts) + the Argo Workflows artifact bucket.
 # ===========================================================================
 
 data "aws_caller_identity" "current" {}
@@ -15,6 +15,11 @@ data "aws_partition" "current" {}
 locals {
   account_id = data.aws_caller_identity.current.account_id
   partition  = data.aws_partition.current.partition
+
+  # Must match artifactRepository.s3.bucket in
+  # environments/<env>/argo-workflows/argo-workflows-values.yaml.
+  argo_workflows_artifacts_bucket = "${var.name_prefix}-argo-workflows-artifacts"
+  argo_workflows_namespace        = "argo-workflows-system"
 }
 
 # --- Networking -------------------------------------------------------------
@@ -237,6 +242,85 @@ module "external_dns_role" {
   namespace       = "external-dns"
   service_account = "external-dns"
   policy_json     = data.aws_iam_policy_document.external_dns.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# --- Argo Workflows artifact repository (S3) ---------------------------------
+resource "aws_s3_bucket" "argo_workflows_artifacts" {
+  bucket = local.argo_workflows_artifacts_bucket
+  tags   = var.tags
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "argo_workflows_artifacts" {
+  bucket = aws_s3_bucket.argo_workflows_artifacts.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "argo_workflows_artifacts" {
+  bucket                  = aws_s3_bucket.argo_workflows_artifacts.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# Workflow pods (executor/wait + artifact GC) write, read and delete artifacts.
+data "aws_iam_policy_document" "argo_workflows_artifacts_rw" {
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+    resources = [aws_s3_bucket.argo_workflows_artifacts.arn]
+  }
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.argo_workflows_artifacts.arn}/*"]
+  }
+}
+
+# argo-server only reads artifacts/archived logs for the UI.
+data "aws_iam_policy_document" "argo_workflows_artifacts_ro" {
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+    resources = [aws_s3_bucket.argo_workflows_artifacts.arn]
+  }
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.argo_workflows_artifacts.arn}/*"]
+  }
+}
+
+# SA names come from the argo-workflows chart values (workflow.serviceAccount.name
+# and the chart's <release>-server SA).
+module "argo_workflows_workflow_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-argo-workflows-workflow"
+  namespace       = local.argo_workflows_namespace
+  service_account = "argo-workflows"
+  policy_json     = data.aws_iam_policy_document.argo_workflows_artifacts_rw.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+module "argo_workflows_server_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-argo-workflows-server"
+  namespace       = local.argo_workflows_namespace
+  service_account = "argo-workflows-server"
+  policy_json     = data.aws_iam_policy_document.argo_workflows_artifacts_ro.json
   tags            = var.tags
 
   depends_on = [module.eks_addons]

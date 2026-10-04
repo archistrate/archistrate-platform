@@ -52,6 +52,14 @@ spec:
         - path:
             type: PathPrefix
             value: /argo-workflows
+      # argo-server serves /api, /oauth2/* and assets at ROOT paths (baseHref
+      # only rewrites the UI's <base href>), so strip the prefix.
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
       backendRefs:
         - group: ""
           kind: Service

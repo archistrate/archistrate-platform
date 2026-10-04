@@ -58,9 +58,20 @@ spec:
               "id.token.claim": "true"
               "access.token.claim": "true"
               "userinfo.token.claim": "true"
+    # Argo Workflows SSO admin. Product-owned KeycloakOIDCClients cannot declare
+    # a group mapper, so argo-server reads REALM ROLES from the built-in
+    # microprofile-jwt scope's `groups` claim. Grant it via the group below.
+    roles:
+      realm:
+        - name: argo-workflows-admin
+          description: Admin in the Argo Workflows UI (SSO RBAC).
     groups:
       - name: argocd-admins
-    # Seed a break-glass-adjacent SSO admin for testing the Argo CD login flow.
+      - name: argo-workflows-admins
+        realmRoles:
+          - argo-workflows-admin
+    # Seed a break-glass-adjacent SSO admin for testing the Argo CD / Argo
+    # Workflows login flows.
     users:
       - username: argocd-admin
         enabled: true
@@ -70,6 +81,7 @@ spec:
         lastName: Admin
         groups:
           - /argocd-admins
+          - /argo-workflows-admins
         credentials:
           - type: password
             value: change-me-argocd-admin

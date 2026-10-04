@@ -236,6 +236,32 @@ The `agentgateway` GatewayClass is created by the controller at runtime (not a
 manifest), and inbound JWT validation is JWKS-based against Keycloak — neither
 needs a values change on a routine version bump.
 
+## Special case — Argo Workflows (SSO + S3 artifacts)
+
+Argo Workflows / Argo Events bump through the normal tracks (A–F) — see
+[platforms/argo-workflows/README.md "Upgrade"](../platforms/argo-workflows/README.md#upgrade).
+Two extra checks, because the values carry functional overrides:
+
+1. **SSO + artifact keys still render.** Helm silently ignores renamed keys, so
+   after re-vendoring confirm `server.sso.*` and `artifactRepository.s3.*` still
+   land in the controller ConfigMap (the argo-server reads SSO from there):
+
+   ```bash
+   helm template argo-workflows infrastructure/charts/argo-workflows -n argo-workflows-system \
+     -f infrastructure/environments/dev/argo-workflows/argo-workflows-values.yaml \
+     | grep -A20 -E '^ +(sso|artifactRepository):'
+   ```
+
+   Also confirm the server args still include `--auth-mode=sso`, and that the
+   chart's ServiceAccount names (`argo-workflows`, `argo-workflows-server`) and
+   aggregate ClusterRoles (`argo-workflows-admin`/`-view`, referenced by
+   `manifests/sso.yaml`) are unchanged — the Terraform Pod Identity associations
+   and the SSO RoleBindings depend on them.
+2. **Keycloak / Terraform are separate.** The OIDC client is a product-owned
+   `KeycloakOIDCClient` (no realm-import change on a version bump). The S3
+   bucket + Pod Identity roles are Terraform (section "dev/prod (EKS)" below) —
+   a chart bump never touches them unless a ServiceAccount name changes.
+
 ## Special case — Argo CD itself (the GitOps engine)
 
 Argo CD is **not** a normal product: it is the engine that reconciles everything

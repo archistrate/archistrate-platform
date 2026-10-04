@@ -1,0 +1,111 @@
+# ---------------------------------------------------------------------------
+# Argo Workflows server SSO (Keycloak OIDC) — credentials + SSO RBAC (prod / EKS).
+#
+# argo-server-sso: read by the argo-server from its OWN namespace
+# (server.sso.clientId/clientSecret in argo-workflows-values.yaml). ESO
+# materialises it from AWS Secrets Manager `devenv-prod/argo-workflows`
+# (key `oidc-client-secret`) — the same entry as the Keycloak client secret
+# (manifests/keycloak-client.yaml), so the two always match.
+#
+# SSO RBAC (server.sso.rbac.enabled): after login the argo-server picks the
+# ServiceAccount whose `rbac-rule` matches the user's claims (highest
+# precedence wins) and acts with that SA's permissions. Mirrors Argo CD:
+#   - `argo-workflows-admin` realm role (group argo-workflows-admins) -> admin
+#   - every other authenticated user -> read-only
+# Each SA needs a `<sa>.service-account-token` Secret (Kubernetes >= 1.24 no
+# longer auto-creates them). The roleRefs are the chart's aggregate
+# ClusterRoles, bound namespace-scoped here.
+#
+# Break-glass: `client` auth mode stays enabled, so a Kubernetes bearer token
+# (`argo auth token` / kubectl) still works if Keycloak is down.
+# ---------------------------------------------------------------------------
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: argo-server-sso
+  namespace: argo-workflows-system
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: argo-server-sso
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    template:
+      engineVersion: v2
+      mergePolicy: Replace
+      data:
+        client-id: "argo-workflows"
+        client-secret: "{{ .clientSecret }}"
+  data:
+    - secretKey: clientSecret
+      remoteRef:
+        key: devenv-prod/argo-workflows
+        property: oidc-client-secret
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argo-workflows-sso-admin
+  namespace: argo-workflows-system
+  annotations:
+    workflows.argoproj.io/rbac-rule: "'argo-workflows-admin' in groups"
+    workflows.argoproj.io/rbac-rule-precedence: "1"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argo-workflows-sso-admin.service-account-token
+  namespace: argo-workflows-system
+  annotations:
+    kubernetes.io/service-account.name: argo-workflows-sso-admin
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-sso-admin
+  namespace: argo-workflows-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argo-workflows-admin
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sso-admin
+    namespace: argo-workflows-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argo-workflows-sso-readonly
+  namespace: argo-workflows-system
+  annotations:
+    workflows.argoproj.io/rbac-rule: "true"
+    workflows.argoproj.io/rbac-rule-precedence: "0"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argo-workflows-sso-readonly.service-account-token
+  namespace: argo-workflows-system
+  annotations:
+    kubernetes.io/service-account.name: argo-workflows-sso-readonly
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-sso-readonly
+  namespace: argo-workflows-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argo-workflows-view
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sso-readonly
+    namespace: argo-workflows-system

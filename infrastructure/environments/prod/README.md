@@ -33,6 +33,8 @@ environments/prod/
 | Image pull auth | kubelet `config.json` | node IAM role (`AmazonEC2ContainerRegistryReadOnly`) |
 | Hostnames | `*.local` + `/etc/hosts` | `*.example.com` (Route53 + ACM/CA-signed TLS) |
 | Argo CD OIDC | self-signed prod cert (`insecure.skip.verify`) | CA-signed cert, no skip-verify |
+| Argo Workflows SSO | local dev client secret, `insecureSkipVerify: true` | client secret from AWS SM via ESO, CA-signed cert |
+| Argo Workflows artifacts | none | **S3** (`devenv-prod-argo-workflows-artifacts`) via EKS Pod Identity |
 
 Because ESO uses one **ClusterSecretStore**, prod drops all the per-namespace
 `SecretStore`/`ServiceAccount`/reader-`Role` plumbing kind needs — each
@@ -61,6 +63,7 @@ Because ESO uses one **ClusterSecretStore**, prod drops all the per-namespace
    | `devenv-prod/kafka` | `client-secret` |
    | `devenv-prod/kagent` | `OPENAI_API_KEY`, `oidc-client-secret`, `oidc-cookie-secret` |
    | `devenv-prod/agentgateway` | `client-secret` |
+   | `devenv-prod/argo-workflows` | `oidc-client-secret` (Argo Workflows UI SSO — feeds both the Keycloak client and `argo-server-sso`) |
 
    Example:
    ```bash
@@ -71,6 +74,15 @@ Because ESO uses one **ClusterSecretStore**, prod drops all the per-namespace
    `argocd-secret` at bootstrap (from `devenv-prod/keycloak` or a dedicated entry),
    matching the `argocd` client in `keycloak/manifests/realm-import.yaml`. The
    placeholder in `bootstrap/values.yaml` must be replaced for real SSO.
+6. **Argo Workflows SSO + artifacts.** The UI logs in via the product-owned
+   `argo-workflows` Keycloak client (`argo-workflows/manifests/keycloak-client.yaml`)
+   at `https://workflows.example.com/argo-workflows`; admins need the
+   `argo-workflows-admin` realm role (group `argo-workflows-admins`, created by
+   the realm import — add it by hand if the realm already existed, see
+   [platforms/argo-workflows/README.md](../../../platforms/argo-workflows/README.md#sso-keycloak-oidc)).
+   Artifacts go to the S3 bucket `devenv-prod-argo-workflows-artifacts`, created
+   by Terraform together with the Pod Identity roles for the `argo-workflows`
+   (read/write) and `argo-workflows-server` (read) ServiceAccounts.
 
 ## Deploy
 

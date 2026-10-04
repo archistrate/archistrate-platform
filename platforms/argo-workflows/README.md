@@ -23,8 +23,10 @@ Beyond the three Helm components, the product ships raw manifests (wired into th
 same ApplicationSet) for robustness and exposure:
 
 - **`storage.yaml`** (wave `0`) — a dedicated `StorageClass` + 3 local PVs backing JetStream.
+- **`keycloak-client.yaml`** (wave `0`, lands in `keycloak`) — the product-owned Keycloak `KeycloakOIDCClient` (`argo-workflows`) + its client secret.
+- **`sso.yaml`** (wave `0`) — the `argo-server-sso` credentials Secret + the SSO-RBAC ServiceAccounts (admin / read-only). See [SSO (Keycloak OIDC)](#sso-keycloak-oidc).
 - **`eventbus.yaml`** (wave `1`) — a JetStream `EventBus` (`default`, 3 replicas) + a `PodDisruptionBudget` (minAvailable 2).
-- **`networking.yaml`** (wave `1`) — kgateway `HTTPRoute`s (Workflows UI, Events webhook, root + HTTP→HTTPS redirects) and a kgateway `TrafficPolicy` disabling timeouts on the long-lived UI stream.
+- **`networking.yaml`** (wave `1`) — kgateway `HTTPRoute`s (Workflows UI with `/argo-workflows` prefix strip, Events webhook, root + HTTP→HTTPS redirects) and a kgateway `TrafficPolicy` disabling timeouts on the long-lived UI stream.
 
 ## Operator product decision
 
@@ -54,7 +56,9 @@ sync-wave steps and gates each step on the previous one's health:
 wave -2  prereq            namespace + Argo CD controller RBAC
 wave  0  postgres-cluster  argo-workflows-db (CNPG Cluster)   ┐
 wave  0  argo-events       events controller + CRDs           │ roll out together,
-wave  0  storage           JetStream StorageClass + local PVs ┘ gate wave 1
+wave  0  storage           JetStream StorageClass + local PVs │ roll out together,
+wave  0  keycloak-client   Keycloak OIDC client (ns keycloak) │ gate wave 1
+wave  0  sso               argo-server-sso + SSO-RBAC SAs     ┘
 wave  1  argo-workflows    workflow controller + server + CRDs  (waits for the DB)
 wave  1  eventbus          JetStream EventBus (3 replicas) + PDB
 wave  1  networking        kgateway HTTPRoutes + TrafficPolicy
@@ -81,6 +85,8 @@ infrastructure/
 │       ├── prereq/namespaces.yaml                    # argo-workflows-system namespace (wave -3)
 │       ├── prereq/argocd-rbac.yaml                   # per-namespace controller RBAC (wave -2)
 │       ├── storage.yaml                              # JetStream StorageClass + 3 local PVs (wave 0)
+│       ├── keycloak-client.yaml                      # KeycloakOIDCClient argo-workflows + secret (wave 0, ns keycloak)
+│       ├── sso.yaml                                  # argo-server-sso + SSO-RBAC ServiceAccounts (wave 0)
 │       ├── eventbus.yaml                             # JetStream EventBus + PodDisruptionBudget (wave 1)
 │       └── networking.yaml                           # kgateway HTTPRoutes + TrafficPolicy (wave 1)
 └── environments/kind/applicationsets/
@@ -209,7 +215,7 @@ entries seeded by `deploy-argo-cd.sh`). See
 
 | Route | Host / listener | Behaviour |
 | --- | --- | --- |
-| `argo-workflows-server` | `workflows.argo.local` (https) | `/argo-workflows` → `argo-workflows-server:2746` (matches `server.baseHref`) |
+| `argo-workflows-server` | `workflows.argo.local` (https) | `/argo-workflows` → `argo-workflows-server:2746`, **prefix stripped** (`URLRewrite` `ReplacePrefixMatch: /`) |
 | `argo-workflows-root-redirect` | `workflows.argo.local` (https) | exact `/` → `/argo-workflows` (301) |
 | `argo-http-to-https` | `workflows`/`events.argo.local` (http :80) | → https (301) |
 | `argo-events-webhook` | `events.argo.local` (https) | `/` → `webhook-eventsource-svc:12000` (webhook EventSource) |
@@ -219,17 +225,118 @@ Workflows route and sets `timeouts.request: "0s"` + `timeouts.streamIdle: "0s"`
 (kgateway treats `0` as "no timeout") so the UI's long-lived SSE watch stream is
 not severed with a 504.
 
+> **Why the prefix strip.** `server.baseHref: /argo-workflows/` only rewrites the
+> UI's `<base href>`; argo-server itself serves `/api/`, `/oauth2/*` and the UI
+> assets at **root** paths. The `argo-workflows-server` route therefore rewrites
+> `/argo-workflows/<x>` → `/<x>` — without it the SSO callback
+> (`/argo-workflows/oauth2/callback`) and API calls would fall through to
+> `index.html`.
+
 > The `webhook-eventsource-svc` backend is created by argo-events when a webhook
 > `EventSource` named `webhook` is applied; the route is ready ahead of it.
 
 > Argo CD itself now lives at `cd.argo.local` (was `argocd.local`); Workflows at
 > `workflows.argo.local`, Events at `events.argo.local`.
 
+## SSO (Keycloak OIDC)
+
+The Argo Workflows UI authenticates humans through Keycloak, mirroring
+[Argo CD's SSO](../keycloak/README.md#argo-cd-sso-keycloak-oidc--break-glass)
+in kind, dev and prod. `server.authModes: [client, sso]` — `client` (a
+Kubernetes bearer token, e.g. `argo auth token` / `kubectl create token`) stays
+enabled as the **break-glass** path if Keycloak is down.
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| OIDC client `argo-workflows` | `manifests/keycloak-client.yaml` (ns `keycloak`) | **Product-owned** `KeycloakOIDCClient` (not in the realm import). `STANDARD` flow; redirect `https://<workflows-host>/argo-workflows/oauth2/callback` |
+| `argo-server-sso` Secret | `manifests/sso.yaml` (ns `argo-workflows-system`) | Keys `client-id` / `client-secret`; argo-server reads it from its own namespace |
+| `server.sso.*` | `argo-workflows-values.yaml` | issuer = Keycloak public URL (`/realms/platform`), scopes `openid profile email microprofile-jwt`, `customGroupClaimName: groups`, `rbac.enabled: true` |
+| Admin role | `keycloak/manifests/realm-import.yaml` | realm role `argo-workflows-admin`, granted by group `argo-workflows-admins` |
+| SSO RBAC | `manifests/sso.yaml` | SA `argo-workflows-sso-admin` (rule `'argo-workflows-admin' in groups`, precedence 1 → `argo-workflows-admin` ClusterRole) and `argo-workflows-sso-readonly` (rule `true`, precedence 0 → `argo-workflows-view`), each with a `<sa>.service-account-token` Secret |
+
+**Groups claim.** `KeycloakOIDCClient` cannot declare protocol mappers, so the
+product-owned client cannot add Argo CD's group-membership mapper. Instead the
+argo-server requests Keycloak's built-in optional **`microprofile-jwt`** scope,
+whose `groups` claim carries the user's effective **realm roles** (including
+roles inherited from groups). Put admins in the `argo-workflows-admins` group;
+every other authenticated user is read-only (same model as Argo CD's
+`policy.default: role:readonly`).
+
+**Per environment.**
+
+| | kind | dev / prod |
+| --- | --- | --- |
+| Issuer | `https://iam.local/realms/platform` (CoreDNS rewrite in-cluster) | `https://iam.dev.example.com/realms/platform` / `https://iam.example.com/realms/platform` |
+| UI | `https://workflows.argo.local/argo-workflows` | `https://workflows.dev.example.com/argo-workflows` / `https://workflows.example.com/argo-workflows` |
+| TLS | `insecureSkipVerify: true` (self-signed kgateway cert) | CA-signed, `insecureSkipVerify: false` |
+| Client secret | local dev `Secret`s (`change-me-argo-workflows-oidc-client-secret`) in both namespaces — must match | ESO from AWS Secrets Manager `devenv-<env>/argo-workflows` key `oidc-client-secret` into **both** `argo-workflows-oidc-client` (keycloak) and `argo-server-sso` |
+| Test user | `argocd-admin` / `change-me-argocd-admin` (member of `argo-workflows-admins`) | federate/assign real users to `argo-workflows-admins` |
+
+> **Existing realms.** `KeycloakRealmImport` only **creates** a realm — it does
+> not update one that already exists. On a cluster whose `platform` realm was
+> imported before this change, create the role + group once by hand (the client
+> itself is reconciled by the operator from the `KeycloakOIDCClient`):
+>
+> ```bash
+> NS=keycloak; POD=keycloak-0
+> USER=$(kubectl -n $NS get secret keycloak-bootstrap-admin -o jsonpath='{.data.username}' | base64 -d)
+> PASS=$(kubectl -n $NS get secret keycloak-bootstrap-admin -o jsonpath='{.data.password}' | base64 -d)
+> KC="kubectl -n $NS exec $POD -- /opt/keycloak/bin/kcadm.sh"
+> $KC config credentials --server http://localhost:8080 --realm master --user "$USER" --password "$PASS"
+> $KC create roles  -r platform -s name=argo-workflows-admin
+> $KC create groups -r platform -s name=argo-workflows-admins
+> $KC add-roles     -r platform --gname argo-workflows-admins --rolename argo-workflows-admin
+> # then add users to the group (Admin Console → Users → Groups → Join group)
+> ```
+
+Verify:
+
+```bash
+kubectl -n keycloak get keycloakoidcclient argo-workflows
+kubectl -n argo-workflows-system get secret argo-server-sso
+kubectl -n argo-workflows-system get sa argo-workflows-sso-admin argo-workflows-sso-readonly
+kubectl -n argo-workflows-system logs deploy/argo-workflows-server | grep -i sso   # "SSO enabled"
+```
+
+## Artifact repository (S3 — dev/prod only)
+
+kind has **no** artifact repository (`artifactRepository.s3: {}`). dev and prod
+store artifacts in S3 using **EKS Pod Identity** — no static keys:
+
+```yaml
+useStaticCredentials: false
+artifactRepository:
+  archiveLogs: false
+  s3:
+    bucket: devenv-<env>-argo-workflows-artifacts
+    endpoint: s3.amazonaws.com
+    region: us-east-1
+    insecure: false
+    useSDKCreds: true            # AWS default credential chain → Pod Identity
+    encryptionOptions:
+      enableEncryption: true
+```
+
+Terraform ([`terraform/modules/platform`](../../infrastructure/terraform/modules/platform/main.tf))
+creates the bucket (SSE, public access blocked) and two Pod Identity roles:
+
+| ServiceAccount (ns `argo-workflows-system`) | Used by | S3 access |
+| --- | --- | --- |
+| `argo-workflows` | workflow pods (executor `wait`, artifact GC) | `Get/Put/DeleteObject`, `ListBucket` |
+| `argo-workflows-server` | argo-server (UI artifact/log view) | `GetObject`, `ListBucket` |
+
+The workflow SA name is pinned by `workflow.serviceAccount.name: argo-workflows`
+so it matches `controller.workflowDefaults.spec.serviceAccountName` and the
+Pod Identity association. Keep the bucket name in the values file in sync with
+the Terraform `argo_workflows_artifacts_bucket` output (S3 names are global —
+change `name_prefix` or the local if it collides).
+
 ## Access
 
 ```bash
 # Argo Workflows UI/API via kgateway (after /etc/hosts + gateway are up)
 #   → https://workflows.argo.local/argo-workflows   ("/" redirects here)
+#   → "LOGIN" via Keycloak (SSO) or paste a bearer token (client mode)
 
 # Or port-forward directly (server on :2746)
 kubectl -n argo-workflows-system port-forward svc/argo-workflows-server 2746:2746
@@ -267,7 +374,9 @@ are added later as custom resources.
    / [`images/argo-events/images.yaml`](../../infrastructure/images/argo-events/images.yaml)
    **and** the matching `tag`s in the values files together.
 4. `scripts/staging/validate-helm.sh kind dev prod`.
-5. Push/merge; `mirror-images.yml` mirrors the images and Argo CD reconciles the
+5. Re-check the SSO/S3 overrides still render (Helm silently ignores renamed
+   keys): `helm template argo-workflows infrastructure/charts/argo-workflows -n argo-workflows-system -f infrastructure/environments/dev/argo-workflows/argo-workflows-values.yaml | grep -A20 -E '^ +(sso|artifactRepository):'`.
+6. Push/merge; `mirror-images.yml` mirrors the images and Argo CD reconciles the
    chart from `main`. For a Workflows CRD bump, confirm the installer `Job`
    completed.
 

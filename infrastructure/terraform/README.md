@@ -58,6 +58,13 @@ Roles provisioned by `modules/platform`:
 | AWS Load Balancer Controller | `kube-system` / `aws-load-balancer-controller` | ELB/EC2 (⚠ representative subset — see note) |
 | Cluster Autoscaler | `kube-system` / `cluster-autoscaler` | ASG describe/scale on this cluster |
 | ExternalDNS | `external-dns` / `external-dns` | Route53 record changes |
+| Argo Workflows (workflow pods) | `argo-workflows-system` / `argo-workflows` | S3 read/write/delete on `<prefix>-argo-workflows-artifacts` |
+| Argo Workflows server | `argo-workflows-system` / `argo-workflows-server` | S3 read on `<prefix>-argo-workflows-artifacts` |
+
+`modules/platform` also creates the Argo Workflows artifact bucket
+`<prefix>-argo-workflows-artifacts` (SSE-S3, public access blocked; output
+`argo_workflows_artifacts_bucket`). Its name must match
+`artifactRepository.s3.bucket` in `environments/<env>/argo-workflows/argo-workflows-values.yaml`.
 
 > ⚠ The AWS Load Balancer Controller policy in `modules/platform/main.tf` is a
 > **representative subset**. Before a real deployment replace it with the pinned

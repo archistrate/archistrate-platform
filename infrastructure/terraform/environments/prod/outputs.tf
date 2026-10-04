@@ -18,6 +18,11 @@ output "workload_identity_role_arns" {
   value       = module.platform.workload_identity_role_arns
 }
 
+output "argo_workflows_artifacts_bucket" {
+  description = "S3 bucket backing the Argo Workflows artifact repository."
+  value       = module.platform.argo_workflows_artifacts_bucket
+}
+
 output "oidc_provider_arn" {
   description = "IRSA OIDC provider ARN (fallback to Pod Identity)."
   value       = module.platform.oidc_provider_arn

@@ -18,6 +18,10 @@ exact file, a template, and the gotchas.
   out-of-band by the kgateway bootstrap, and validates Keycloak JWTs at the
   East/West gateway. See "Controller-provisioned data-plane images" and
   "Reusing shared Gateway API CRDs" below.
+- `argo-workflows` — a product with **UI SSO** through a product-owned Keycloak
+  client (ESO-fed secret shared with the in-cluster server, realm-role based
+  authorization) and, in dev/prod, an **S3 artifact repository via EKS Pod
+  Identity**. See [platforms/argo-workflows/README.md](../platforms/argo-workflows/README.md).
 
 Related docs: [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
 bootstrap chart — PRIMARY path), [UPGRADING.md](UPGRADING.md)
@@ -395,6 +399,27 @@ product's own manifests**, delivered by the product's ApplicationSet into the
     is the minimal example.
   - In dev/prod, never inline the real secret in Git regardless — source it via
     ESO/vault or `KeycloakOIDCClient.auth.secretRef` from a materialised Secret.
+- **Groups / roles for app RBAC.** `KeycloakOIDCClient` has **no protocol-mapper
+  field**, so a product-owned client cannot add a group-membership mapper (the
+  way the bootstrap `argocd` client in the realm import does). If the app
+  authorizes on a `groups` claim, request Keycloak's built-in optional
+  **`microprofile-jwt`** scope — its `groups` claim carries the user's effective
+  **realm roles** — and add a realm role (granted via a group) to the realm
+  import. Do **not** override the realm's default client scopes to add a
+  `groups` scope (that drops `profile`/`email`). `KeycloakRealmImport` only
+  creates realms, so an existing realm needs the role/group added once by hand
+  (kcadm). Example: Argo Workflows (`argo-workflows-admin` role,
+  `argo-workflows-admins` group, `customGroupClaimName: groups`).
+- **Two-namespace secret.** When the consumer reads the client secret from its
+  **own** namespace (e.g. argo-server's `argo-server-sso`), ship one secret per
+  namespace from the same source: ESO `ExternalSecret`s on the same AWS SM
+  property in dev/prod ([dev argo-workflows](environments/dev/argo-workflows/manifests));
+  on kind a matching local dev `Secret` pair is acceptable (as Argo CD's kind
+  client does). Put both at wave `0` so RollingSync gates the app behind them.
+- **UI under a sub-path.** If the app is routed under a path prefix (e.g.
+  `/argo-workflows`) but serves `/oauth2/*` and its API at root, strip the prefix
+  in the `HTTPRoute` (`URLRewrite` → `ReplacePrefixMatch: /`) and register the
+  **external** (prefixed) callback URL in the client's `redirectUris`.
 
 ---
 
@@ -780,6 +805,15 @@ assumes a least-privilege IAM role — no static keys:
 3. `terraform fmt` + `terraform validate` under `environments/dev` (and `prod`);
    CI (`terraform-validate.yml`) re-checks on PR. No chart/manifest change is
    needed — Pod Identity maps the SA to the role out of band.
+
+> **Worked example — Argo Workflows S3 artifacts.** `modules/platform` creates
+> the `<prefix>-argo-workflows-artifacts` bucket plus two `pod-identity-role`s:
+> the workflow SA `argo-workflows` (read/write/delete) and `argo-workflows-server`
+> (read). The values set `useStaticCredentials: false` +
+> `artifactRepository.s3.useSDKCreds: true` so the AWS default credential chain
+> picks up Pod Identity. Pin the SA names in the chart values
+> (`workflow.serviceAccount.name`) so they can't drift from the Terraform
+> associations, and keep the bucket name in values in sync with Terraform.
 
 > ESO itself already has its Pod Identity role (`external-secrets`) wired in the
 > platform module, so **secret-only** products need **no** Terraform change —

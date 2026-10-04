@@ -41,5 +41,12 @@ output "workload_identity_role_arns" {
     aws_lb_controller  = module.aws_lb_controller_role.role_arn
     cluster_autoscaler = module.cluster_autoscaler_role.role_arn
     external_dns       = module.external_dns_role.role_arn
+    argo_workflows     = module.argo_workflows_workflow_role.role_arn
+    argo_server        = module.argo_workflows_server_role.role_arn
   }
+}
+
+output "argo_workflows_artifacts_bucket" {
+  description = "S3 bucket backing the Argo Workflows artifact repository."
+  value       = aws_s3_bucket.argo_workflows_artifacts.bucket
 }

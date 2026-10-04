@@ -1,0 +1,55 @@
+# ---------------------------------------------------------------------------
+# argo-workflows-owned Keycloak OIDC client (Argo Workflows UI SSO).
+#
+# Argo Workflows owns its OWN client registration instead of embedding it in
+# Keycloak's realm import — so adding/removing argo-workflows never touches the
+# keycloak tier's realm file. Delivered by the argo-workflows ApplicationSet
+# (kind-argo-workflows-keycloak-client) into the `keycloak` namespace:
+# KeycloakOIDCClient.keycloakCRName references the Keycloak CR there and
+# auth.secretRef is namespace-local.
+#
+# SECRET SOURCING (kind only): a namespace-local dev Secret, the same shape as
+# Argo CD's kind client (secret inlined in Git). Its value MUST match
+# `client-secret` in argo-server-sso (manifests/sso.yaml). In dev/prod both
+# sides are materialised by ESO from one AWS Secrets Manager entry instead.
+#
+# GROUPS CLAIM: KeycloakOIDCClient cannot declare protocol mappers, so the
+# argo-server requests the built-in optional `microprofile-jwt` scope, whose
+# `groups` claim carries the user's effective REALM ROLES. Admins get the
+# `argo-workflows-admin` realm role via the `argo-workflows-admins` group
+# (realm-import.yaml); manifests/sso.yaml maps that to a ServiceAccount.
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argo-workflows-oidc-client
+  namespace: keycloak
+type: Opaque
+stringData:
+  # LOCAL DEV secret — source via ESO/AWS Secrets Manager in dev/prod.
+  client-secret: change-me-argo-workflows-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: argo-workflows
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Argo Workflows
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: argo-workflows-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      - "https://workflows.argo.local/argo-workflows/oauth2/callback"
+    webOrigins:
+      - "https://workflows.argo.local"

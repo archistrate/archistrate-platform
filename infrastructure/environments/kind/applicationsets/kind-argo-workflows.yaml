@@ -7,6 +7,8 @@
 #     operator is installed here)
 #   - argo-events    (controller + CRDs)            — wave 0
 #   - argo-workflows (controller + server + CRDs)   — wave 1
+#   - keycloak-client + sso (Keycloak OIDC client in `keycloak`; argo-server
+#     SSO Secret + SSO-RBAC ServiceAccounts)       — wave 0
 #
 # RollingSync rolls the components out in sync-wave steps (prereq -> DB+events
 # -> argo-workflows). Argo Workflows' archive backend is PostgreSQL, so its Cluster
@@ -96,6 +98,31 @@ spec:
             type: path
             path: infrastructure/environments/kind/argo-workflows/manifests
             directoryInclude: storage.yaml
+          # SSO (wave 0, ahead of the argo-server at wave 1): the product-owned
+          # Keycloak OIDC client (lands in `keycloak`) + the argo-server SSO
+          # Secret and SSO-RBAC ServiceAccounts (argo-workflows-system).
+          - name: kind-argo-workflows-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/argo-workflows/manifests
+            directoryInclude: keycloak-client.yaml
+          - name: kind-argo-workflows-sso
+            namespace: argo-workflows-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/argo-workflows/manifests
+            directoryInclude: sso.yaml
           - name: kind-argo-workflows-eventbus
             namespace: argo-workflows-system
             wave: "1"

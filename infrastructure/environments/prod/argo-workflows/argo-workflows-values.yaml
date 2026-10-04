@@ -15,6 +15,9 @@ workflow:
   namespace:
   serviceAccount:
     create: true
+    # Must match controller.workflowDefaults.spec.serviceAccountName and the
+    # Terraform S3 Pod Identity association.
+    name: argo-workflows
 
 # crds.full=true (chart default): the full CRDs are applied by a hook Job that
 # runs the crdinstaller image — repoint it at the mirror.
@@ -117,16 +120,59 @@ server:
   tolerations: []
   affinity: {}
   authModes:
+    # `client` (Kubernetes bearer token) is the break-glass path if Keycloak is down.
     - client
+    - sso
+  # SSO via Keycloak (OIDC) — the Argo Workflows analog of Argo CD's Keycloak SSO.
+  # Client + secret: manifests/keycloak-client.yaml + manifests/sso.yaml (ESO).
+  sso:
+    enabled: true
+    # Keycloak's public frontend URL (CA-signed cert, no skip-verify).
+    issuer: https://iam.example.com/realms/platform
+    clientId:
+      name: argo-server-sso
+      key: client-id
+    clientSecret:
+      name: argo-server-sso
+      key: client-secret
+    # baseHref path + /oauth2/callback; the HTTPRoute strips /argo-workflows.
+    redirectUrl: https://workflows.example.com/argo-workflows/oauth2/callback
+    rbac:
+      # Map users to ServiceAccounts via rbac-rule annotations (manifests/sso.yaml).
+      enabled: true
+      secretWhitelist: []
+    # microprofile-jwt (built-in optional scope) emits the realm roles as `groups`.
+    scopes:
+      - openid
+      - profile
+      - email
+      - microprofile-jwt
+    sessionExpiry: ""
+    issuerAlias: ""
+    customGroupClaimName: groups
+    userInfoPath: ""
+    insecureSkipVerify: false
+    filterGroupsRegex: []
   httproute:
     # Disabled: routing is handled by RAW manifests in manifests/networking.yaml.
     enabled: false
   livenessProbe:
     enabled: true
 
-useStaticCredentials: true
+# Artifacts (and archived logs) -> S3 via EKS Pod Identity — no static keys.
+# Terraform (modules/platform, argo_workflows_*) creates the bucket and binds
+# the workflow SA (read/write) and argo-server SA (read) to scoped IAM roles;
+# useSDKCreds makes the executor/server use the AWS default credential chain.
+useStaticCredentials: false
 artifactRepository:
   archiveLogs: false
-  s3: {}
+  s3:
+    bucket: devenv-prod-argo-workflows-artifacts
+    endpoint: s3.amazonaws.com
+    region: us-east-1
+    insecure: false
+    useSDKCreds: true
+    encryptionOptions:
+      enableEncryption: true
   gcs: {}
   azure: {}
