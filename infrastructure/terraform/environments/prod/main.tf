@@ -65,6 +65,13 @@ locals {
     "prometheus-nats-exporter",
     "nats-server-config-reloader",
   ]
+
+  # Amazon Managed Grafana access: IAM Identity Center group IDs per role.
+  grafana_role_group_ids = {
+    ADMIN  = []
+    EDITOR = []
+    VIEWER = []
+  }
 }
 
 module "platform" {
@@ -90,6 +97,9 @@ module "platform" {
   ecr_force_delete         = false
 
   secrets_manager_prefix = local.name_prefix
+
+  observability_log_retention_days = 365
+  grafana_role_group_ids           = local.grafana_role_group_ids
 
   tags = local.tags
 }

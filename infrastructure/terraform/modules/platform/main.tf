@@ -6,7 +6,8 @@
 # differ. It builds: VPC -> EKS -> baseline addons -> ECR repos -> the
 # workload-identity IAM roles (EKS Pod Identity) that GitOps workloads assume
 # (External Secrets, EBS CSI, AWS Load Balancer Controller, Cluster Autoscaler,
-# ExternalDNS, Argo Workflows artifacts) + the Argo Workflows artifact bucket.
+# ExternalDNS, Argo Workflows artifacts) + the Argo Workflows artifact bucket
+# + observability (AMP workspace/scraper/alerting + Amazon Managed Grafana).
 # ===========================================================================
 
 data "aws_caller_identity" "current" {}
@@ -66,6 +67,24 @@ module "ecr" {
   image_tag_mutability = var.ecr_image_tag_mutability
   force_delete         = var.ecr_force_delete
   tags                 = var.tags
+}
+
+# --- Observability: AMP (managed scraper + alerting) + Amazon Managed Grafana --
+module "observability" {
+  source = "../observability"
+
+  name_prefix                      = var.name_prefix
+  region                           = var.region
+  cluster_name                     = module.eks.cluster_name
+  cluster_arn                      = module.eks.cluster_arn
+  scraper_subnet_ids               = module.vpc.private_subnet_ids
+  scraper_security_group_ids       = [module.eks.cluster_security_group_id]
+  log_retention_days               = var.observability_log_retention_days
+  grafana_authentication_providers = var.grafana_authentication_providers
+  grafana_role_group_ids           = var.grafana_role_group_ids
+  tags                             = var.tags
+
+  depends_on = [module.eks_addons]
 }
 
 # ===========================================================================

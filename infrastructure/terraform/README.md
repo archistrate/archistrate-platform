@@ -3,11 +3,12 @@
 Canonical, enterprise-style Terraform that provisions the **AWS substrate** the
 GitOps tree (Argo CD + ApplicationSets) is deployed onto. Terraform owns
 everything Argo CD **cannot** create for itself: the VPC, the EKS cluster and
-node groups, the baseline managed addons, the ECR mirror repositories, and the
-**EKS Pod Identity** IAM roles that in-cluster workloads assume.
+node groups, the baseline managed addons, the ECR mirror repositories, the
+**EKS Pod Identity** IAM roles that in-cluster workloads assume, and the
+**AWS-managed observability stack** (Prometheus + Grafana).
 
 > **Division of responsibility.** Terraform = cloud substrate (VPC, EKS, IAM,
-> ECR). Argo CD = everything *inside* the cluster (operators, workloads, CRs),
+> ECR, AMP/AMG). Argo CD = everything *inside* the cluster (operators, workloads, CRs),
 > delivered by the static ApplicationSets under
 > [`environments/<env>/applicationsets/`](../environments). The handover point is
 > the bootstrap chart ([`infrastructure/bootstrap`](../bootstrap)), installed by
@@ -15,6 +16,8 @@ node groups, the baseline managed addons, the ECR mirror repositories, and the
 >
 > **kind is unaffected.** This tree is only for cloud environments (dev/prod on
 > EKS). kind keeps its existing local flow (`kind/scripts/*`).
+>
+> Outstanding setup work and placeholders are tracked in [TODO.md](TODO.md).
 
 ## Layout
 
@@ -23,8 +26,10 @@ infrastructure/terraform/
 ├── modules/
 │   ├── vpc/                 # VPC, public/private subnets, IGW, NAT, EKS subnet tags
 │   ├── eks/                 # control plane, node groups, IRSA OIDC provider, node role
-│   ├── eks-addons/          # pod-identity-agent, vpc-cni, coredns, kube-proxy, ebs-csi
+│   ├── eks-addons/          # pod-identity-agent, vpc-cni, coredns, kube-proxy, ebs-csi,
+│   │                        # metrics-server, kube-state-metrics, prometheus-node-exporter
 │   ├── ecr/                 # one private repo per mirrored image (<prefix>/<name>)
+│   ├── observability/       # AMP workspace + managed scraper + alerting, Amazon Managed Grafana
 │   ├── pod-identity-role/   # reusable: IAM role + EKS Pod Identity association
 │   └── platform/            # composition: wires all of the above + workload-identity roles
 ├── environments/
@@ -75,6 +80,48 @@ This is how dev/prod replace kind's local fakes: ESO reads **AWS Secrets
 Manager** (not a kubernetes-provider mock vault), storage is **gp3 EBS** (not
 local-path), and images come from **ECR** (not the GHCR mirror).
 
+## Observability — metrics-server, Prometheus, Grafana
+
+kind installs metrics-server and an in-cluster Prometheus out-of-band
+(`kind/scripts/deploy-metrics-server.sh`, `deploy-prometheus*.sh`). On EKS the
+equivalent is **AWS-managed and owned by Terraform**, not Argo CD: it is cluster
+substrate that must exist before (and survive the loss of) any GitOps workload,
+and most of it is AWS resources Argo CD cannot create.
+
+| Concern | Implementation | Module |
+| --- | --- | --- |
+| Metrics API (`kubectl top`, HPA/VPA) | EKS community add-on `metrics-server` | `eks-addons` |
+| Object-state / node exporters | EKS community add-ons `kube-state-metrics`, `prometheus-node-exporter` | `eks-addons` |
+| Prometheus storage + query | **Amazon Managed Service for Prometheus** workspace (HA, 150-day retention, logs to CloudWatch) | `observability` |
+| Collection | **AMP managed scraper** (agentless, in-VPC) — apiserver, kcm, scheduler, kubelet, cAdvisor, KSM, node-exporter, annotated pods | `observability` |
+| Alerting | AMP rule group (`rules/kubernetes-baseline.yaml`) → AMP Alertmanager → KMS-encrypted **SNS** topic `<prefix>-alerts` | `observability` |
+| Dashboards | **Amazon Managed Grafana** (customer-managed IAM role: AMP query scoped to the workspace, CloudWatch read, SNS publish) | `observability` |
+
+Notes:
+
+- **Scraper access** is granted by an EKS access entry that AMP creates itself
+  (cluster auth mode `API_AND_CONFIG_MAP`); no in-cluster ClusterRole, Prometheus
+  server, or Prometheus Operator CRDs are deployed. The scraper needs the private
+  API endpoint (enabled) and uses the cluster security group + private subnets.
+- **App metrics:** a workload opts in with pod annotations
+  `prometheus.io/scrape: "true"`, `prometheus.io/port`, `prometheus.io/path`.
+  `ServiceMonitor`/`PodMonitor` CRs are **not** read by the managed scraper.
+  Scrape jobs live in `modules/observability/templates/scrape-config.yaml.tftpl`.
+- **Grafana sign-in** defaults to **IAM Identity Center** (`AWS_SSO`), which must
+  be enabled in the account/organization. Map Identity Center group IDs to
+  `ADMIN`/`EDITOR`/`VIEWER` in `grafana_role_group_ids` in each env root. (`SAML`
+  against Keycloak is possible via `grafana_authentication_providers`, but needs
+  a SAML config + Keycloak client and creates a Terraform→GitOps ordering
+  dependency.) In Grafana, add the AMP workspace as a data source (AWS Data
+  Sources → Amazon Managed Service for Prometheus) — the IAM role already
+  permits it.
+- **Alert delivery:** subscribe on-call tooling (PagerDuty, Slack via AWS Chatbot,
+  email) to the `alerts_sns_topic_arn` output; the `severity` message attribute
+  supports per-subscription filter policies.
+- **Env differences:** AMP log retention dev 30 days / prod 365 days.
+- **Outputs:** `terraform output observability` (AMP endpoint, Grafana URL, SNS
+  topic).
+
 ## Remote state
 
 State is **local by default** so every root `init`/`plan`/`validate` works
@@ -101,7 +148,7 @@ terraform init -migrate-state
 
 ```
 1. terraform (global/remote-state)   # once per account — state bucket + lock
-2. terraform (environments/<env>)    # VPC + EKS + addons + ECR + Pod Identity roles
+2. terraform (environments/<env>)    # VPC + EKS + addons + ECR + Pod Identity roles + AMP/AMG
 3. aws eks update-kubeconfig ...      # point kubectl at the new cluster
 4. (mirror images into ECR; install kgateway + Gateway API CRDs out-of-band)
 5. create AWS Secrets Manager secrets  <prefix>/{keycloak,kafka,kagent,agentgateway}

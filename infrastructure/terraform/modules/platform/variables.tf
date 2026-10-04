@@ -92,6 +92,25 @@ variable "secrets_manager_prefix" {
   type        = string
 }
 
+# --- Observability ----------------------------------------------------------
+variable "observability_log_retention_days" {
+  description = "CloudWatch retention for AMP rule/alertmanager logs."
+  type        = number
+  default     = 30
+}
+
+variable "grafana_authentication_providers" {
+  description = "Amazon Managed Grafana auth providers: AWS_SSO (IAM Identity Center) and/or SAML."
+  type        = list(string)
+  default     = ["AWS_SSO"]
+}
+
+variable "grafana_role_group_ids" {
+  description = "IAM Identity Center group IDs per Grafana role (ADMIN, EDITOR, VIEWER)."
+  type        = map(list(string))
+  default     = {}
+}
+
 variable "tags" {
   description = "Tags applied to all resources."
   type        = map(string)

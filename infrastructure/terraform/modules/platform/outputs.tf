@@ -50,3 +50,15 @@ output "argo_workflows_artifacts_bucket" {
   description = "S3 bucket backing the Argo Workflows artifact repository."
   value       = aws_s3_bucket.argo_workflows_artifacts.bucket
 }
+
+output "observability" {
+  description = "AMP / AMG endpoints and the alert SNS topic."
+  value = {
+    prometheus_workspace_id = module.observability.prometheus_workspace_id
+    prometheus_endpoint     = module.observability.prometheus_endpoint
+    prometheus_scraper_id   = module.observability.prometheus_scraper_id
+    grafana_workspace_id    = module.observability.grafana_workspace_id
+    grafana_endpoint        = module.observability.grafana_endpoint
+    alerts_sns_topic_arn    = module.observability.alerts_sns_topic_arn
+  }
+}

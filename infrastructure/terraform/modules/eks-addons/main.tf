@@ -8,6 +8,9 @@
 #                        controller SA (kube-system/ebs-csi-controller-sa) assumes
 #                        its IAM role via a Pod Identity association created in the
 #                        platform composition (pod-identity-role module).
+#   metrics-server, kube-state-metrics, prometheus-node-exporter — EKS community
+#                        add-ons: the Metrics API (HPA/VPA, kubectl top) plus
+#                        the exporters the AMP managed scraper collects.
 #
 # Install the pod-identity-agent FIRST (others may rely on Pod Identity).
 # ---------------------------------------------------------------------------
@@ -50,4 +53,15 @@ resource "aws_eks_addon" "ebs_csi" {
   tags          = var.tags
 
   depends_on = [aws_eks_addon.pod_identity_agent]
+}
+
+resource "aws_eks_addon" "observability" {
+  for_each = toset(["metrics-server", "kube-state-metrics", "prometheus-node-exporter"])
+
+  cluster_name  = var.cluster_name
+  addon_name    = each.key
+  addon_version = lookup(var.addon_versions, each.key, null)
+  tags          = var.tags
+
+  depends_on = [aws_eks_addon.vpc_cni]
 }

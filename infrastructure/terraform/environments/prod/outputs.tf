@@ -27,3 +27,8 @@ output "oidc_provider_arn" {
   description = "IRSA OIDC provider ARN (fallback to Pod Identity)."
   value       = module.platform.oidc_provider_arn
 }
+
+output "observability" {
+  description = "AMP / AMG endpoints and the alert SNS topic."
+  value       = module.platform.observability
+}
