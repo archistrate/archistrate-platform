@@ -26,7 +26,8 @@ same ApplicationSet) for robustness and exposure:
 - **`keycloak-client.yaml`** (wave `0`, lands in `keycloak`) — the product-owned Keycloak `KeycloakOIDCClient` (`argo-workflows`) + its client secret.
 - **`sso.yaml`** (wave `0`) — the `argo-server-sso` credentials Secret + the SSO-RBAC ServiceAccounts (admin / read-only). See [SSO (Keycloak OIDC)](#sso-keycloak-oidc).
 - **`eventbus.yaml`** (wave `1`) — a JetStream `EventBus` (`default`, 3 replicas) + a `PodDisruptionBudget` (minAvailable 2).
-- **`networking.yaml`** (wave `1`) — kgateway `HTTPRoute`s (Workflows UI with `/argo-workflows` prefix strip, Events webhook, root + HTTP→HTTPS redirects) and a kgateway `TrafficPolicy` disabling timeouts on the long-lived UI stream.
+- **`webhook-eventsource.yaml`** (wave `2`) — the `webhook` `EventSource` (bearer-token protected) + its auth Secret. See [Webhook EventSource & security](#webhook-eventsource--security).
+- **`networking.yaml`** (wave `3`) — kgateway `HTTPRoute`s (Workflows UI with `/argo-workflows` prefix strip, Events webhook, root + HTTP→HTTPS redirects) and a kgateway `TrafficPolicy` disabling timeouts on the long-lived UI stream.
 
 ## Operator product decision
 
@@ -61,7 +62,8 @@ wave  0  keycloak-client   Keycloak OIDC client (ns keycloak) │ gate wave 1
 wave  0  sso               argo-server-sso + SSO-RBAC SAs     ┘
 wave  1  argo-workflows    workflow controller + server + CRDs  (waits for the DB)
 wave  1  eventbus          JetStream EventBus (3 replicas) + PDB
-wave  1  networking        kgateway HTTPRoutes + TrafficPolicy
+wave  2  webhook-eventsource  `webhook` EventSource + auth Secret (waits for the EventBus)
+wave  3  networking        kgateway HTTPRoutes + TrafficPolicy (waits for every backend Service)
 ```
 
 Argo Events has no database dependency, so it sits at wave `0` alongside the DB.
@@ -88,7 +90,8 @@ infrastructure/
 │       ├── keycloak-client.yaml                      # KeycloakOIDCClient argo-workflows + secret (wave 0, ns keycloak)
 │       ├── sso.yaml                                  # argo-server-sso + SSO-RBAC ServiceAccounts (wave 0)
 │       ├── eventbus.yaml                             # JetStream EventBus + PodDisruptionBudget (wave 1)
-│       └── networking.yaml                           # kgateway HTTPRoutes + TrafficPolicy (wave 1)
+│       ├── webhook-eventsource.yaml                  # webhook EventSource + bearer-token Secret (wave 2)
+│       └── networking.yaml                           # kgateway HTTPRoutes + TrafficPolicy (wave 3)
 └── environments/kind/applicationsets/
     └── kind-argo-workflows.yaml                      # the static ApplicationSet (all components)
 
@@ -232,11 +235,53 @@ not severed with a 504.
 > (`/argo-workflows/oauth2/callback`) and API calls would fall through to
 > `index.html`.
 
-> The `webhook-eventsource-svc` backend is created by argo-events when a webhook
-> `EventSource` named `webhook` is applied; the route is ready ahead of it.
+> The `webhook-eventsource-svc` backend is created by argo-events from the
+> `webhook` `EventSource` (wave `2`); networking syncs after it (wave `3`) so the
+> route is Healthy on first sync.
 
 > Argo CD itself now lives at `cd.argo.local` (was `argocd.local`); Workflows at
 > `workflows.argo.local`, Events at `events.argo.local`.
+
+## Webhook EventSource & security
+
+[`manifests/webhook-eventsource.yaml`](../../infrastructure/environments/kind/argo-workflows/manifests/webhook-eventsource.yaml)
+deploys a `webhook` `EventSource`: argo-events runs an HTTP server (Deployment +
+`webhook-eventsource-svc:12000`) that accepts `POST /trigger` and publishes each
+request to the `default` EventBus. It is the generic HTTP entry point for
+external triggers (GitHub, CI, `curl`); a `Sensor` (not yet deployed) turns those
+events into Workflows.
+
+> **Security.** The `argo-events-webhook` route exposes this endpoint **outside
+> the cluster**, and once a Sensor exists any accepted request can start a
+> Workflow. The EventSource therefore sets `authSecret`: requests without
+> `Authorization: Bearer <token>` are rejected. Treat the token like a
+> deploy credential — never commit a real value, rotate it if leaked, and give
+> each caller only what it needs. TLS terminates at the gateway, so the token is
+> never sent in clear over the public listener (`:80` only redirects to https).
+
+| | kind | dev / prod |
+| --- | --- | --- |
+| Endpoint | `https://events.argo.local/trigger` | `https://events.dev.example.com/trigger` / `https://events.example.com/trigger` |
+| Token source | local dev `Secret` `argo-events-webhook-auth` (`change-me-argo-events-webhook-token`) — **local only, public in Git** | ESO `ExternalSecret` `argo-events-webhook-auth` from AWS Secrets Manager `devenv-<env>/argo-workflows` key `webhook-token` (synced before the EventSource) |
+| Before first sync | nothing | add `webhook-token` to the AWS SM secret, or the EventSource never becomes Healthy and RollingSync stalls before networking |
+
+Further hardening when a Sensor is added:
+
+- Scope the Sensor's trigger to a fixed `WorkflowTemplate` and validate the
+  payload with `dependencies[].filters` — never pass the raw body into a
+  Workflow spec.
+- Give the Sensor its own ServiceAccount allowed only to `create` Workflows in
+  `argo-workflows-system`.
+- For provider webhooks (e.g. GitHub), prefer the provider-specific EventSource,
+  which verifies the HMAC signature, over the generic bearer token.
+
+Test (kind):
+
+```bash
+curl -k -X POST https://events.argo.local/trigger \
+  -H "Authorization: Bearer change-me-argo-events-webhook-token" -d '{"hello":"world"}'   # accepted
+curl -k -X POST https://events.argo.local/trigger -d '{}'                                  # rejected
+```
 
 ## SSO (Keycloak OIDC)
 
@@ -262,6 +307,21 @@ roles inherited from groups). Put admins in the `argo-workflows-admins` group;
 every other authenticated user is read-only (same model as Argo CD's
 `policy.default: role:readonly`).
 
+> **Role scope mapping (required).** Operator-created clients have
+> `fullScopeAllowed: false`, and the `KeycloakOIDCClient` CRD cannot change
+> that or add scope mappings. A role therefore only reaches the token if a scope
+> maps it, so the realm import maps `argo-workflows-admin` onto the
+> `microprofile-jwt` client scope (`scopeMappings`). Without it the `groups`
+> claim is **omitted entirely** and every login fails with
+> `{"code":7,"message":"not allowed"}`.
+>
+> **Missing-claim-safe rule.** Users with no mapped role still get no `groups`
+> claim, and argo-server aborts RBAC on the first rule that errors rather than
+> trying the next one. The admin rule is therefore
+> `'argo-workflows-admin' in (get($env, 'groups') ?? [])`, not
+> `'argo-workflows-admin' in groups`, so non-admins fall through to the
+> read-only SA.
+
 **Per environment.**
 
 | | kind | dev / prod |
@@ -286,6 +346,9 @@ every other authenticated user is read-only (same model as Argo CD's
 > $KC create roles  -r platform -s name=argo-workflows-admin
 > $KC create groups -r platform -s name=argo-workflows-admins
 > $KC add-roles     -r platform --gname argo-workflows-admins --rolename argo-workflows-admin
+> # let the role through microprofile-jwt (see "Role scope mapping" above)
+> SID=$($KC get client-scopes -r platform --fields id,name | python3 -c 'import sys,json;print(next(s["id"] for s in json.load(sys.stdin) if s["name"]=="microprofile-jwt"))')
+> $KC create client-scopes/$SID/scope-mappings/realm -r platform -b "[$($KC get roles/argo-workflows-admin -r platform --fields id,name)]"
 > # then add users to the group (Admin Console → Users → Groups → Join group)
 > ```
 

@@ -14,9 +14,8 @@
 ---
 # 1) Webhook EventSource ingress. Routes events.argo.local to the webhook
 #    EventSource Service on :12000.
-#    NOTE: the backend Service `webhook-eventsource-svc` is created by argo-events
-#    when a webhook EventSource named `webhook` is applied (not part of this
-#    bundle yet). Until then this route resolves but has no ready backend.
+#    The backend `webhook-eventsource-svc` is created by argo-events from the
+#    `webhook` EventSource (webhook-eventsource.yaml, wave 2).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -24,7 +23,9 @@ metadata:
   namespace: argo-workflows-system
 spec:
   parentRefs:
-    - name: distributed-gateway
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
       namespace: kgateway-system
       sectionName: https
   hostnames:
@@ -39,6 +40,7 @@ spec:
           kind: Service
           name: webhook-eventsource-svc
           port: 12000
+          weight: 1
 ---
 # 2) Argo Workflows server (UI/API). workflows.argo.local/argo-workflows -> :2746.
 #    Matches the chart's server.baseHref (/argo-workflows/). argo-server serves
@@ -51,7 +53,9 @@ metadata:
   namespace: argo-workflows-system
 spec:
   parentRefs:
-    - name: distributed-gateway
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
       namespace: kgateway-system
       sectionName: https
   hostnames:
@@ -72,6 +76,7 @@ spec:
           kind: Service
           name: argo-workflows-server
           port: 2746
+          weight: 1
 ---
 # 3) Root redirect. workflows.argo.local/ -> /argo-workflows (301). Exact match
 #    on `/` so it does not shadow the /argo-workflows prefix route above.
@@ -82,7 +87,9 @@ metadata:
   namespace: argo-workflows-system
 spec:
   parentRefs:
-    - name: distributed-gateway
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
       namespace: kgateway-system
       sectionName: https
   hostnames:
@@ -109,14 +116,21 @@ metadata:
   namespace: argo-workflows-system
 spec:
   parentRefs:
-    - name: distributed-gateway
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
       namespace: kgateway-system
       sectionName: http
   hostnames:
     - workflows.argo.local
     - events.argo.local
   rules:
-    - filters:
+    # Explicit default match — the CRD defaults it when omitted, causing a permanent Argo CD diff.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
         - type: RequestRedirect
           requestRedirect:
             scheme: https

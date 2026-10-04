@@ -1,0 +1,56 @@
+# ---------------------------------------------------------------------------
+# Argo Events webhook EventSource — HTTP ingress for external triggers (prod / EKS).
+#
+# The argo-events controller turns this into a Deployment + Service named
+# `<name>-eventsource-svc` (webhook-eventsource-svc:12000), the backend of the
+# `argo-events-webhook` HTTPRoute (networking.yaml, events.example.com).
+# Events are published to the `default` EventBus (eventbus.yaml); a Sensor is
+# needed to turn them into Workflows.
+#
+# Requests must carry `Authorization: Bearer <token>`. ESO materialises the
+# token from AWS Secrets Manager `devenv-prod/argo-workflows` (key
+# `webhook-token`) — add that property before syncing.
+# ---------------------------------------------------------------------------
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: argo-events-webhook-auth
+  namespace: argo-workflows-system
+  annotations:
+    # Materialise the token before the EventSource Deployment mounts it.
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: argo-events-webhook-auth
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: token
+      remoteRef:
+        key: devenv-prod/argo-workflows
+        property: webhook-token
+---
+apiVersion: argoproj.io/v1alpha1
+kind: EventSource
+metadata:
+  name: webhook
+  namespace: argo-workflows-system
+spec:
+  eventBusName: default
+  service:
+    ports:
+      - port: 12000
+        targetPort: 12000
+  webhook:
+    trigger:
+      port: "12000"
+      endpoint: /trigger
+      method: POST
+      authSecret:
+        name: argo-events-webhook-auth
+        key: token

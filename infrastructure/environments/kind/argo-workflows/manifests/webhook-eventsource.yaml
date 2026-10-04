@@ -1,0 +1,45 @@
+# ---------------------------------------------------------------------------
+# Argo Events webhook EventSource — HTTP ingress for external triggers (kind).
+#
+# The argo-events controller turns this into a Deployment + Service named
+# `<name>-eventsource-svc` (webhook-eventsource-svc:12000), the backend of the
+# `argo-events-webhook` HTTPRoute (networking.yaml, events.argo.local). Events
+# are published to the `default` EventBus (eventbus.yaml); a Sensor is needed to
+# turn them into Workflows.
+#
+#   curl -k -X POST https://events.argo.local/trigger \
+#     -H "Authorization: Bearer <token>" -d '{"hello":"world"}'
+#
+# Requests without the bearer token are rejected (the route is reachable from
+# outside the cluster). kind keeps a local dev Secret; dev/prod use ESO.
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argo-events-webhook-auth
+  namespace: argo-workflows-system
+type: Opaque
+stringData:
+  # LOCAL DEV token.
+  token: change-me-argo-events-webhook-token
+---
+apiVersion: argoproj.io/v1alpha1
+kind: EventSource
+metadata:
+  name: webhook
+  namespace: argo-workflows-system
+spec:
+  eventBusName: default
+  service:
+    ports:
+      - port: 12000
+        targetPort: 12000
+  webhook:
+    trigger:
+      port: "12000"
+      endpoint: /trigger
+      method: POST
+      authSecret:
+        name: argo-events-webhook-auth
+        key: token

@@ -63,7 +63,7 @@ Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
    | `devenv-dev/kafka` | `client-secret` |
    | `devenv-dev/kagent` | `OPENAI_API_KEY`, `oidc-client-secret`, `oidc-cookie-secret` |
    | `devenv-dev/agentgateway` | `client-secret` |
-   | `devenv-dev/argo-workflows` | `oidc-client-secret` (Argo Workflows UI SSO — feeds both the Keycloak client and `argo-server-sso`) |
+   | `devenv-dev/argo-workflows` | `oidc-client-secret` (Argo Workflows UI SSO — feeds both the Keycloak client and `argo-server-sso`), `webhook-token` (bearer token for the public Argo Events webhook) |
 
    Example:
    ```bash
@@ -83,6 +83,13 @@ Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
    Artifacts go to the S3 bucket `devenv-dev-argo-workflows-artifacts`, created
    by Terraform together with the Pod Identity roles for the `argo-workflows`
    (read/write) and `argo-workflows-server` (read) ServiceAccounts.
+7. **Argo Events webhook security.** `https://events.dev.example.com/trigger` is
+   publicly reachable; the `webhook` EventSource rejects requests without
+   `Authorization: Bearer <webhook-token>`. Generate a strong random token
+   (`openssl rand -hex 32`), store it only in `devenv-dev/argo-workflows`, share
+   it only with callers that must trigger workflows, and rotate it if leaked.
+   Without the key the EventSource stays unhealthy and networking never syncs. See
+   [platforms/argo-workflows/README.md](../../../platforms/argo-workflows/README.md#webhook-eventsource--security).
 
 ## Deploy
 

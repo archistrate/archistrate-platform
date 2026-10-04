@@ -70,6 +70,12 @@ spec:
       - name: argo-workflows-admins
         realmRoles:
           - argo-workflows-admin
+    # Operator-created clients have fullScopeAllowed=false, so a role only reaches
+    # the token if a scope maps it; without this `groups` is omitted entirely.
+    scopeMappings:
+      - clientScope: microprofile-jwt
+        roles:
+          - argo-workflows-admin
     # Seed a break-glass-adjacent SSO admin for testing the Argo CD / Argo
     # Workflows login flows.
     users:

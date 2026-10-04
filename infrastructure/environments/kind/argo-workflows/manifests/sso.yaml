@@ -36,7 +36,8 @@ metadata:
   name: argo-workflows-sso-admin
   namespace: argo-workflows-system
   annotations:
-    workflows.argoproj.io/rbac-rule: "'argo-workflows-admin' in groups"
+    # get(): users with no mapped roles have no `groups` claim; a bare `groups` fails RBAC for everyone.
+    workflows.argoproj.io/rbac-rule: "'argo-workflows-admin' in (get($env, 'groups') ?? [])"
     workflows.argoproj.io/rbac-rule-precedence: "1"
 ---
 apiVersion: v1

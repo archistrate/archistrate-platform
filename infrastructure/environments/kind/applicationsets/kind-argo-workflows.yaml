@@ -9,6 +9,9 @@
 #   - argo-workflows (controller + server + CRDs)   — wave 1
 #   - keycloak-client + sso (Keycloak OIDC client in `keycloak`; argo-server
 #     SSO Secret + SSO-RBAC ServiceAccounts)       — wave 0
+#   - eventbus                                      — wave 1
+#   - webhook-eventsource (needs the EventBus)      — wave 2
+#   - networking (HTTPRoutes; needs all backends)   — wave 3
 #
 # RollingSync rolls the components out in sync-wave steps (prereq -> DB+events
 # -> argo-workflows). Argo Workflows' archive backend is PostgreSQL, so its Cluster
@@ -38,6 +41,8 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
   generators:
     - list:
         elements:
@@ -134,9 +139,22 @@ spec:
             type: path
             path: infrastructure/environments/kind/argo-workflows/manifests
             directoryInclude: eventbus.yaml
+          # Webhook EventSource needs a Healthy EventBus (wave 1).
+          - name: kind-argo-workflows-webhook-eventsource
+            namespace: argo-workflows-system
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/argo-workflows/manifests
+            directoryInclude: webhook-eventsource.yaml
+          # Routes last: every backend Service must exist for them to be Healthy.
           - name: kind-argo-workflows-networking
             namespace: argo-workflows-system
-            wave: "1"
+            wave: "3"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind

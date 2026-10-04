@@ -8,6 +8,9 @@
 #   - argo-workflows (controller + server + CRDs)                 — wave 1
 #   - keycloak-client + sso (Keycloak OIDC client in `keycloak`; argo-server
 #     SSO ExternalSecret + SSO-RBAC ServiceAccounts)              — wave 0
+#   - eventbus                                                    — wave 1
+#   - webhook-eventsource (needs the EventBus)                    — wave 2
+#   - networking (HTTPRoutes; needs all backends)                 — wave 3
 #
 # Argo Workflows' archive backend is PostgreSQL, so its Cluster is at wave 0 and
 # RollingSync gates argo-workflows (wave 1) until the database is Healthy.
@@ -31,6 +34,8 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
   generators:
     - list:
         elements:
@@ -127,9 +132,22 @@ spec:
             type: path
             path: infrastructure/environments/dev/argo-workflows/manifests
             directoryInclude: eventbus.yaml
+          # Webhook EventSource needs a Healthy EventBus (wave 1).
+          - name: dev-argo-workflows-webhook-eventsource
+            namespace: argo-workflows-system
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/argo-workflows/manifests
+            directoryInclude: webhook-eventsource.yaml
+          # Routes last: every backend Service must exist for them to be Healthy.
           - name: dev-argo-workflows-networking
             namespace: argo-workflows-system
-            wave: "1"
+            wave: "3"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev

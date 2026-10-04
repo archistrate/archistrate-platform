@@ -60,6 +60,12 @@ spec:
       - name: argo-workflows-admins
         realmRoles:
           - argo-workflows-admin
+    # Operator-created clients have fullScopeAllowed=false, so a role only reaches
+    # the token if a scope maps it; without this `groups` is omitted entirely.
+    scopeMappings:
+      - clientScope: microprofile-jwt
+        roles:
+          - argo-workflows-admin
     # NOTE (prod/prod): prefer federating real admins from a corporate IdP into
     # the `argocd-admins` group over seeding a static-password user. A seeded
     # break-glass user, if kept, must have its password sourced from AWS Secrets
