@@ -103,3 +103,10 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
   your account; `us-east-1` → your region.
 - AWS LB Controller IAM policy → the pinned upstream `iam_policy.json`.
 - ESO secret values, ACM/CA certificates, Route53 hosted zone.
+- **Argo Workflows / Argo Events `ServiceMonitor`s are off** (`controller.metrics.serviceMonitor.enabled`
+  in `argo-workflows/argo-events-values.yaml`; `controller.serviceMonitor.enabled` in
+  `argo-workflows-values.yaml`). Turning one on **requires Prometheus** — the Prometheus
+  Operator CRDs (`monitoring.coreos.com`, e.g. `kube-prometheus-stack`) must be installed
+  first, or the Argo CD sync fails. The Terraform AMP managed scraper does not install them
+  and ignores `ServiceMonitor`s (use `prometheus.io/*` pod annotations instead). See
+  [terraform/TODO.md](../../terraform/TODO.md).

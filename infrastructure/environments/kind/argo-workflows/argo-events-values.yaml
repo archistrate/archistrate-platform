@@ -90,7 +90,8 @@ controller:
   metrics:
     enabled: true
     serviceMonitor:
-      enabled: true
+      # Needs the Prometheus Operator CRDs (kind/scripts/deploy-prometheus.sh); sync fails without them.
+      enabled: false
 
 webhook:
   # -- Enable admission webhook. Applies only for cluster-wide installation

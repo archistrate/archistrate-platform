@@ -116,6 +116,12 @@ what is still **placeholder, unverified, or not built yet**.
 - [ ] `*.dev.example.com` / `*.example.com` hostnames → real domain.
 - [ ] Add `prometheus.io/scrape|port|path` pod annotations to workloads whose metrics you want in AMP
       (the managed scraper ignores `ServiceMonitor`/`PodMonitor`).
+- [ ] Argo Workflows / Argo Events `ServiceMonitor`s are **off** in dev/prod (and kind). Turning one
+      on (`controller.metrics.serviceMonitor.enabled` in `argo-events-values.yaml`,
+      `controller.serviceMonitor.enabled` in `argo-workflows-values.yaml`) **requires Prometheus**:
+      the Prometheus Operator CRDs (`monitoring.coreos.com`) must exist or the Argo CD sync fails
+      ("failed to discover server resources for group version monitoring.coreos.com/v1"). AMP does
+      not provide them — deliver `kube-prometheus-stack` first (Option 2 below).
 
 ## 6. Terraform still to build
 
@@ -177,4 +183,5 @@ inefficient. AMP can be eliminated entirely
         rule group, Alertmanager definition; AMG optional — it can still front an in-cluster Prometheus).
   - [ ] If Thanos/VictoriaMetrics: Terraform an S3 bucket + Pod Identity role for the sidecar/store.
   - [ ] Grafana SSO via the existing Keycloak (OIDC client owned by the product), like Argo CD.
-  - [ ] Bonus: `ServiceMonitor`/`PodMonitor` CRs (Strimzi, CNPG, Argo) work again.
+  - [ ] Bonus: `ServiceMonitor`/`PodMonitor` CRs (Strimzi, CNPG, Argo) work again — then flip the
+        Argo Workflows/Events `serviceMonitor.enabled` values on (see section 5).
