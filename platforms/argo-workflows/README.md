@@ -297,7 +297,7 @@ enabled as the **break-glass** path if Keycloak is down.
 | `argo-server-sso` Secret | `manifests/sso.yaml` (ns `argo-workflows-system`) | Keys `client-id` / `client-secret`; argo-server reads it from its own namespace |
 | `server.sso.*` | `argo-workflows-values.yaml` | issuer = Keycloak public URL (`/realms/platform`), scopes `openid profile email microprofile-jwt`, `customGroupClaimName: groups`, `rbac.enabled: true` |
 | Admin role | `keycloak/manifests/realm-import.yaml` | realm role `argo-workflows-admin`, granted by group `argo-workflows-admins` |
-| SSO RBAC | `manifests/sso.yaml` | SA `argo-workflows-sso-admin` (rule `'argo-workflows-admin' in groups`, precedence 1 → `argo-workflows-admin` ClusterRole) and `argo-workflows-sso-readonly` (rule `true`, precedence 0 → `argo-workflows-view`), each with a `<sa>.service-account-token` Secret |
+| SSO RBAC | `manifests/sso.yaml` | SA `argo-workflows-sso-admin` (rule `'argo-workflows-admin' in (get($env, 'groups') ?? [])`, precedence 1 → `argo-workflows-admin` ClusterRole) and `argo-workflows-sso-readonly` (rule `true`, precedence 0 → `argo-workflows-view`), each with a `<sa>.service-account-token` Secret. Both are bound in `argo-workflows-system` only, plus: Roles `argo-workflows-sso-events-{admin,view}` for `eventsources`/`sensors`/`eventbus` (the aggregate roles don't cover Argo Events kinds), and ClusterRoles `argo-workflows-sso-cluster-templates-{admin,view}` for the cluster-scoped `clusterworkflowtemplates` (deliberately not `argo-workflows-admin` cluster-wide) |
 
 **Groups claim.** `KeycloakOIDCClient` cannot declare protocol mappers, so the
 product-owned client cannot add Argo CD's group-membership mapper. Instead the

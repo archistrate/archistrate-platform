@@ -94,3 +94,100 @@ subjects:
   - kind: ServiceAccount
     name: argo-workflows-sso-readonly
     namespace: argo-workflows-system
+---
+# Argo Events resources (UI Event Flow / Event Sources / Sensors pages). The
+# argo-workflows aggregate ClusterRoles above do not cover argo-events kinds.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-workflows-sso-events-admin
+  namespace: argo-workflows-system
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["eventsources", "sensors", "eventbus"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-sso-events-admin
+  namespace: argo-workflows-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-workflows-sso-events-admin
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sso-admin
+    namespace: argo-workflows-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-workflows-sso-events-view
+  namespace: argo-workflows-system
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["eventsources", "sensors", "eventbus"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-sso-events-view
+  namespace: argo-workflows-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-workflows-sso-events-view
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sso-readonly
+    namespace: argo-workflows-system
+---
+# ClusterWorkflowTemplates are cluster-scoped, so the namespaced RoleBindings
+# above cannot grant them. Scoped to that one kind (not argo-workflows-admin
+# cluster-wide, which would also open workflows in every namespace).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argo-workflows-sso-cluster-templates-admin
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["clusterworkflowtemplates"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argo-workflows-sso-cluster-templates-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argo-workflows-sso-cluster-templates-admin
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sso-admin
+    namespace: argo-workflows-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argo-workflows-sso-cluster-templates-view
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["clusterworkflowtemplates"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argo-workflows-sso-cluster-templates-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argo-workflows-sso-cluster-templates-view
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sso-readonly
+    namespace: argo-workflows-system
