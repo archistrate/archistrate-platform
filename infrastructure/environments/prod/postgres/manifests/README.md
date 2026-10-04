@@ -8,7 +8,9 @@ cluster.
 
 | File | Purpose | Status for prod |
 | --- | --- | --- |
-| `argocd-rbac.yaml` | Argo CD application-controller namespaced admin in `cnpg-system`. | Ready. |
+| `prereq/namespaces.yaml` | `cnpg-system` namespace (sync-wave `-3`). | Ready. |
+| `prereq/argocd-rbac.yaml` | Argo CD application-controller namespaced admin in `cnpg-system` (sync-wave `-2`). | Ready. |
 
-> Per-application clusters carry their own namespace, `SecretStore`/
-> `ExternalSecret`, storage class, and networking.
+> Per-application clusters carry their own namespace, `ExternalSecret` (sourced
+> from the shared `aws-secrets-manager` ClusterSecretStore), `gp3` storage class,
+> and networking.

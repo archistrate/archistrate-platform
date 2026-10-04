@@ -1,0 +1,125 @@
+# ---------------------------------------------------------------------------
+# Argo Workflows + Argo Events — kgateway exposure (raw manifests, prod / EKS).
+#
+# All routes attach to the shared gateway (distributed-gateway in kgateway-
+# system). Backends are same-namespace (argo-workflows-system). Hostnames
+# workflows.example.com / events.example.com are real DNS records
+# (Route53) pointing at the gateway load balancer; TLS terminates at the gateway
+# with a CA-signed cert.
+# ---------------------------------------------------------------------------
+---
+# 1) Webhook EventSource ingress. events.example.com -> webhook EventSource
+#    Service on :12000 (created by argo-events when a webhook EventSource is applied).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: argo-events-webhook
+  namespace: argo-workflows-system
+spec:
+  parentRefs:
+    - name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - events.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: webhook-eventsource-svc
+          port: 12000
+---
+# 2) Argo Workflows server (UI/API). workflows.example.com/argo-workflows -> :2746.
+#    Matches the chart's server.baseHref (/argo-workflows/).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: argo-workflows-server
+  namespace: argo-workflows-system
+spec:
+  parentRefs:
+    - name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - workflows.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /argo-workflows
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: argo-workflows-server
+          port: 2746
+---
+# 3) Root redirect. workflows.example.com/ -> /argo-workflows (301). Exact
+#    match on `/` so it does not shadow the /argo-workflows prefix route above.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: argo-workflows-root-redirect
+  namespace: argo-workflows-system
+spec:
+  parentRefs:
+    - name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - workflows.example.com
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /argo-workflows
+            statusCode: 301
+---
+# 4) HTTP -> HTTPS redirect for the Argo subdomains (attaches to the :80 http
+#    listener). 301 permanent to the same host on https.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: argo-http-to-https
+  namespace: argo-workflows-system
+spec:
+  parentRefs:
+    - name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - workflows.example.com
+    - events.example.com
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+# 5) Timeout policy for the Workflows UI/API route. The Workflows UI opens a
+#    long-lived Server-Sent-Events stream; the default request + stream-idle
+#    timeouts would sever it with a 504. Setting both to "0s" disables them.
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: argo-workflows-stream-timeouts
+  namespace: argo-workflows-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: argo-workflows-server
+  timeouts:
+    request: "0s"
+    streamIdle: "0s"

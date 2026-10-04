@@ -1,0 +1,24 @@
+# ---------------------------------------------------------------------------
+# Argo Events JetStream (NATS) dedicated storage — prod (EKS).
+#
+# Unlike kind (static local PVs pinned to workers), prod uses a dedicated gp3
+# StorageClass (AWS EBS CSI) with Retain reclaim policy and WaitForFirstConsumer,
+# so each of the 3 EventBus JetStream replicas gets a dynamically-provisioned EBS
+# volume in its scheduled AZ. Referenced by manifests/eventbus.yaml
+# persistence.storageClassName.
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: argo-events-jetstream-gp3-retain
+  annotations:
+    storageclass.kubernetes.io/description: >
+      Dedicated StorageClass for the Argo Events JetStream EventBus (prod).
+      gp3 EBS, Retain policy — PV data survives PVC deletion.
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+  encrypted: "true"

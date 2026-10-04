@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------------------
+# Kafka broker/controller storage — prod (EKS).
+#
+# Unlike kind (static local PVs pinned to worker nodes), prod uses dynamic
+# provisioning from the AWS EBS CSI driver: a dedicated gp3 StorageClass with
+# Retain reclaim policy (broker KRaft data survives PVC deletion) and
+# WaitForFirstConsumer so each EBS volume is created in the same AZ as the
+# scheduled broker pod. CNPG/Strimzi request PVCs from this class per node.
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: strimzi-kafka-gp3-retain
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Retained gp3 storage for prod Strimzi Kafka"
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+  encrypted: "true"

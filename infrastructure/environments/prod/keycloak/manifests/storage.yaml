@@ -1,0 +1,30 @@
+# ---------------------------------------------------------------------------
+# Keycloak database — dedicated storage (prod / EKS).
+#
+# The Keycloak root-of-trust database is FULLY INDEPENDENT of the application-
+# tier postgres. On EKS it gets its OWN dynamically-provisioned StorageClass
+# backed by the AWS EBS CSI driver (installed as a cluster addon by Terraform):
+# gp3 volumes, reclaimPolicy Retain (root-of-trust protection — the volume
+# survives PVC deletion), WaitForFirstConsumer so the EBS volume is created in
+# the same AZ as the scheduled pod, and allowVolumeExpansion for online growth.
+#
+# Unlike kind there are NO static PersistentVolumes: CloudNativePG asks this
+# StorageClass for a PVC per instance and the EBS CSI driver provisions the
+# volume dynamically. Cross-AZ HA spreading is handled by the CNPG cluster's pod
+# anti-affinity (db-cluster-values.yaml), which the EBS topology honours.
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: keycloak-db-gp3-retain
+  annotations:
+    storageclass.kubernetes.io/description: >
+      Dedicated StorageClass for the Keycloak CloudNativePG database (prod).
+      gp3 EBS, Retain policy — PV data survives PVC deletion (root-of-trust).
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+  encrypted: "true"

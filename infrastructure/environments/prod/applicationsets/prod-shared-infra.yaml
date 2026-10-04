@@ -1,0 +1,121 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — shared-infra tier (prod). EXPLICIT / static.
+#
+# External Secrets Operator (ESO) — a shared dependency of postgres + keycloak +
+# kafka + kagent + agentgateway. On prod, ESO is backed by AWS Secrets Manager
+# (via EKS Pod Identity), so this tier ALSO ships the shared
+# `aws-secrets-manager` ClusterSecretStore (wave 1) that every consumer reads.
+#
+# RollingSync order: prereq (namespace + Argo RBAC) -> operator -> ClusterSecretStore.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: prod-shared-infra
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: prod
+    argocd.argoproj.io/tier: shared-infra
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+  generators:
+    - list:
+        elements:
+          - name: prod-external-secrets-prereq
+            namespace: external-secrets
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/external-secrets/manifests/prereq
+          - name: prod-external-secrets-operator
+            namespace: external-secrets
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/external-secrets
+            releaseName: external-secrets
+            valuesFile: infrastructure/environments/prod/external-secrets/operator-values.yaml
+          # Shared AWS Secrets Manager ClusterSecretStore (needs ESO CRDs Healthy).
+          - name: prod-external-secrets-clustersecretstore
+            namespace: external-secrets
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/external-secrets/manifests
+            directoryInclude: cluster-secret-store.yaml
+  template:
+    metadata:
+      name: prod-shared-infra-placeholder
+      labels:
+        argocd.argoproj.io/environment: prod
+        argocd.argoproj.io/tier: shared-infra
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: prod
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

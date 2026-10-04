@@ -1,0 +1,28 @@
+# ---------------------------------------------------------------------------
+# External Secrets Operator chart values — prod (EKS).
+#
+# Chart:  infrastructure/charts/external-secrets (external-secrets 2.8.0)
+# Only OVERRIDES belong here; chart defaults ship with the vendored chart.
+#
+# prod differs from kind:
+#   * image pulled from the ECR mirror (not GHCR) — repo/account are the
+#     placeholder devenv-prod ECR registry until the real account is wired.
+#   * NO imagePullSecrets: on EKS the node IAM role carries AmazonEC2Container
+#     RegistryReadOnly, so image pulls from ECR are authenticated at the node.
+#   * the controller ServiceAccount carries an EKS Pod Identity association
+#     (created by Terraform) granting Secrets Manager read, so the shared
+#     ClusterSecretStore (manifests/cluster-secret-store.yaml) authenticates via
+#     the AWS SDK default chain — no static credentials in git.
+# ---------------------------------------------------------------------------
+installCRDs: true
+
+image:
+  repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/external-secrets"
+  tag: "v2.8.0"
+
+# EKS Pod Identity: keep the chart's ServiceAccount name stable so the Terraform
+# aws_eks_pod_identity_association can target it. No IRSA annotation is needed
+# with Pod Identity (the association maps SA -> IAM role out of band).
+serviceAccount:
+  create: true
+  name: external-secrets

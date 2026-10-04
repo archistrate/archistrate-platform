@@ -1,0 +1,87 @@
+# ---------------------------------------------------------------------------
+# Keycloak database — CloudNativePG CLUSTER chart values (prod / EKS).
+#
+# Chart: infrastructure/charts/cloudnative-pg-cluster (cnpg/cluster 0.8.1) — the
+# SAME shared chart the app-tier postgres uses, but a FULLY INDEPENDENT cluster
+# in the `keycloak` namespace. This is the root-of-trust store.
+#
+# prod differs from kind: image from the ECR mirror; dynamically-provisioned gp3
+# storage (keycloak-db-gp3-retain, manifests/storage.yaml) instead of static
+# local PVs; cross-node anti-affinity; credentials materialised by ESO from AWS
+# Secrets Manager (manifests/db-secrets.yaml).
+# ---------------------------------------------------------------------------
+
+fullnameOverride: keycloak-db
+
+type: postgresql
+
+version:
+  postgresql: "18"
+
+mode: standalone
+
+cluster:
+  # HA: 1 primary + 1 replica (reader). Dynamic gp3 PVCs; anti-affinity spreads
+  # the instances across nodes/AZs.
+  instances: 2
+
+  imageName: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/postgresql:18.4"
+  imagePullPolicy: IfNotPresent
+
+  storage:
+    size: 20Gi
+    storageClass: keycloak-db-gp3-retain
+
+  # Break-glass local DBA: superuser ENABLED with a native-secret password
+  # (keycloak-db-superuser). The root store's independent local auth.
+  enableSuperuserAccess: true
+  superuserSecret: keycloak-db-superuser
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "2"
+      memory: "1Gi"
+
+  # Multi-node/multi-AZ: spread the CNPG instances across hostnames for real HA.
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+
+  enablePDB: true
+
+  monitoring:
+    enabled: false
+
+  postgresql:
+    # LOCAL AUTH via SCRAM-SHA-256. mTLS between Keycloak and Postgres is a
+    # documented FUTURE hardening step.
+    pg_hba:
+      - host  all all all scram-sha-256
+      - local all all     peer
+
+  # Bootstrap the `keycloak` database owned by the `keycloak` role. The owner
+  # password is materialised by ESO (keycloak-db-app) and the SAME secret is
+  # consumed by the Keycloak CR for its JDBC connection.
+  initdb:
+    database: keycloak
+    owner: keycloak
+    secret:
+      name: keycloak-db-app
+
+  # ---------------------------------------------------------------------------
+  # FUTURE — continuous WAL archiving to a locked-down S3 bucket (the root-of-
+  # trust must be recoverable independently). Provision the bucket + an IAM role
+  # via Terraform, then wire a Barman object store here. Placeholder only.
+  # ---------------------------------------------------------------------------
+  # backup:
+  #   barmanObjectStore:
+  #     destinationPath: "s3://devenv-prod-keycloak-wal-archive/"
+  #     s3Credentials:
+  #       inheritFromIAMRole: true
+  #   retentionPolicy: "30d"
+
+backups:
+  enabled: false

@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# PostgreSQL — GitOps prerequisite bundle (Argo CD sync-wave "-3").
+#
+# Applied by the `prod-postgres` ApplicationSet's `postgres-prereq` component
+# BEFORE the operator (wave 0). Creates the operator system namespace; the Argo
+# CD application-controller is granted namespaced admin here by argocd-rbac.yaml.
+# The CNPG operator is cluster-wide: application-owned Postgres clusters live in
+# their OWN namespaces (keycloak, argo-workflows-system, kagent-system), so
+# there is no shared `postgres` namespace.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cnpg-system
+  labels:
+    kubernetes.io/metadata.name: cnpg-system
+    app.kubernetes.io/part-of: postgres-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

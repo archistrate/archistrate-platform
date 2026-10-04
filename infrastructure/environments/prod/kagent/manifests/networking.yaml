@@ -1,0 +1,68 @@
+# ---------------------------------------------------------------------------
+# kagent network exposure (raw manifest, prod / EKS).
+#
+# HTTPRoute forwarding the shared kgateway HTTPS listener to the bundled
+# oauth2-proxy (Keycloak SSO), which in turn proxies the kagent UI. Both live in
+# kagent-system (control plane), so this route lives there too (same namespace
+# as the backend Service) — no ReferenceGrant needed. Hostname
+# kagent.example.com matches the oauth2-proxy OIDC_REDIRECT_URL in
+# values.yaml; a Route53 record points it at the gateway's load balancer.
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kagent-route
+  namespace: kagent-system
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - "kagent.example.com"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      # LLM responses (reasoning models, tool loops) can take minutes and the
+      # agents run with stream:false, so the whole reply lands at once. Raise the
+      # route timeout above the gateway default to avoid mid-flight aborts.
+      timeouts:
+        request: "300s"
+        backendRequest: "300s"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: kagent-oauth2-proxy
+          port: 4180
+          weight: 1
+---
+# HTTP -> HTTPS redirect for kagent.example.com (attaches to the gateway :80
+# http listener). 301 permanent to the same host on https.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kagent-http-to-https
+  namespace: kagent-system
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - "kagent.example.com"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

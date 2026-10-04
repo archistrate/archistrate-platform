@@ -1,0 +1,59 @@
+# ---------------------------------------------------------------------------
+# kagent-owned Keycloak OIDC client + its ESO-sourced secret (prod / EKS).
+#
+# kagent owns its OWN SSO client rather than embedding it in Keycloak's realm
+# import. Delivered by the kagent ApplicationSet (prod-kagent-keycloak-client)
+# into the `keycloak` namespace (KeycloakOIDCClient.keycloakCRName references the
+# Keycloak CR there; auth.secretRef is namespace-local).
+#
+# prod differs from kind: the client secret is materialised by ESO from the SAME
+# AWS Secrets Manager entry (`devenv-prod/kagent`, key `oidc-client-secret`) that
+# feeds oauth2-proxy (manifests/external-secrets.yaml) via the shared
+# `aws-secrets-manager` ClusterSecretStore — one source of truth so the two
+# sides always match, with no per-namespace SA/SecretStore plumbing.
+# ---------------------------------------------------------------------------
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: kagent-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: kagent-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        key: devenv-prod/kagent
+        property: oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: kagent
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: kagent
+    enabled: true
+    # Confidential client: secret from the ESO-materialised namespace-local Secret.
+    auth:
+      method: client-secret
+      secretRef:
+        name: kagent-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      - "https://kagent.example.com/oauth2/callback"
+    webOrigins:
+      - "https://kagent.example.com"

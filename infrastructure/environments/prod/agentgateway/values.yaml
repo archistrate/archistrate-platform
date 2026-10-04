@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# agentgateway controller — prod overrides (chart: infrastructure/charts/agentgateway).
+#
+# prod differs from kind: BOTH the controller image and the data-plane proxy
+# image point at the ECR mirror. Image pull auth is node-level (EKS node role ->
+# ECR), so NO imagePullSecrets here.
+#
+# The chart assembles images as `{image.registry}/{repository}:{tag}`:
+#   controller -> .../devenv-prod/agentgateway-controller:v1.5.0
+#   proxy      -> .../devenv-prod/agentgateway:v1.5.0
+# proxy.image.tag MUST be set explicitly: the controller injects the proxy image
+# into each provisioned Gateway via AGW_PROXY_IMAGE_*; an empty tag falls back to
+# the upstream default (bypassing the mirror).
+# ---------------------------------------------------------------------------
+
+# Shared registry default for every image the chart renders (the ECR mirror).
+image:
+  registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod
+  pullPolicy: IfNotPresent
+
+controller:
+  image:
+    repository: agentgateway-controller
+    tag: v1.5.0
+
+# Data plane proxy the controller provisions per Gateway (East/West fabric).
+proxy:
+  image:
+    repository: agentgateway
+    tag: v1.5.0
+
+# Enable once the Prometheus Operator CRDs are installed on the prod cluster
+# (ServiceMonitor + Grafana dashboard). Left off until then so render/apply
+# does not fail on missing CRDs.
+monitoring:
+  enabled: false

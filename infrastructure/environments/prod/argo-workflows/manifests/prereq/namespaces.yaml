@@ -1,0 +1,17 @@
+# ---------------------------------------------------------------------------
+# argo-workflows-system — GitOps prerequisite bundle: namespace (wave "-3").
+#
+# Applied by the `prod-argo-workflows` ApplicationSet's `prereq` component BEFORE
+# the operators (wave 0). Creates the single `argo-workflows-system` namespace
+# that holds Argo Workflows, Argo Events, and the dedicated PostgreSQL Cluster CR
+# (reconciled by the existing CloudNativePG operator in cnpg-system).
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argo-workflows-system
+  labels:
+    kubernetes.io/metadata.name: argo-workflows-system
+    app.kubernetes.io/part-of: argo-workflows-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

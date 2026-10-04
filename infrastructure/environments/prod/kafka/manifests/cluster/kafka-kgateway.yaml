@@ -1,0 +1,105 @@
+# ---------------------------------------------------------------------------
+# Kafka external access through kgateway — TLSRoute + SNI (prod / EKS).
+#
+# Kafka is an opaque TLS stream, so the gateway does TLS *passthrough* and routes
+# by SNI hostname. Each bootstrap/broker SNI has its OWN gateway TLS listener on
+# the SAME port (9095), and each TLSRoute binds to its listener via `sectionName`.
+# The prod kgateway bootstrap provisions those SNI listeners; real DNS records
+# (Route53) for *.example.com point at the gateway's load balancer.
+#
+# Backing ClusterIP Services (Strimzi naming; cluster + node pool both "kafka"):
+#   oauth:  kafka-kafka-oauth-bootstrap / kafka-kafka-oauth-{0,1,2}
+# Applied after the Kafka CR (sync-wave 2) so the Services exist first.
+# ---------------------------------------------------------------------------
+---
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TLSRoute
+metadata:
+  name: kafka-oauth-bootstrap
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: kafka-oauth-bootstrap
+  hostnames:
+    - kafka-oauth.example.com
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: kafka-kafka-oauth-bootstrap
+          port: 9095
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TLSRoute
+metadata:
+  name: kafka-oauth-broker-0
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: kafka-oauth-broker-0
+  hostnames:
+    - kafka-oauth-broker-0.example.com
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: kafka-kafka-oauth-0
+          port: 9095
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TLSRoute
+metadata:
+  name: kafka-oauth-broker-1
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: kafka-oauth-broker-1
+  hostnames:
+    - kafka-oauth-broker-1.example.com
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: kafka-kafka-oauth-1
+          port: 9095
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TLSRoute
+metadata:
+  name: kafka-oauth-broker-2
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: kafka-oauth-broker-2
+  hostnames:
+    - kafka-oauth-broker-2.example.com
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: kafka-kafka-oauth-2
+          port: 9095
+          weight: 1

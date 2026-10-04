@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------------------
+# kagent DATABASE storage (CloudNativePG) — prod (EKS).
+#
+# Unlike kind (static local PVs pinned to workers), prod uses a dedicated gp3
+# StorageClass (AWS EBS CSI) with Retain reclaim policy and WaitForFirstConsumer,
+# so CloudNativePG provisions a PVC per instance dynamically and the two HA
+# instances spread across AZs. Referenced by db-cluster-values.yaml storageClass.
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: kagent-db-gp3-retain
+  annotations:
+    storageclass.kubernetes.io/description: >
+      Dedicated StorageClass for the kagent CloudNativePG database (prod).
+      gp3 EBS, Retain policy — PV data survives PVC deletion.
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+  encrypted: "true"

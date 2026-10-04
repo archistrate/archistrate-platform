@@ -1,0 +1,23 @@
+# Three nodes, each carrying both KRaft controller and broker roles (odd
+# controller quorum = fault-tolerant; 3 brokers). prod uses dynamically-
+# provisioned gp3 volumes (strimzi-kafka-gp3-retain) instead of kind's static
+# local PVs, so the brokers spread across AZs with the EBS CSI driver.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: kafka
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  replicas: 3
+  roles:
+    - controller
+    - broker
+  storage:
+    type: persistent-claim
+    size: 100Gi
+    class: strimzi-kafka-gp3-retain
+    deleteClaim: false
+    kraftMetadata: shared

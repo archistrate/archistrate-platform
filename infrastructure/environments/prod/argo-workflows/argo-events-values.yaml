@@ -1,0 +1,56 @@
+# ---------------------------------------------------------------------------
+# Argo Events chart values — prod (EKS).
+#
+# Chart:  infrastructure/charts/argo-events (argoproj/argo-events 2.4.24,
+#         appVersion v1.9.11).
+# Only OVERRIDES belong here; chart defaults ship with the vendored chart. prod
+# differs from kind only by repointing the shared controller image and the
+# JetStream image set (used by manifests/eventbus.yaml) at the ECR mirror.
+# ---------------------------------------------------------------------------
+
+global:
+  image:
+    repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/argo-events
+    tag: "v1.9.11"
+
+configs:
+  jetstream:
+    # Supported versions of JetStream eventbus. Only the entries referenced by
+    # manifests/eventbus.yaml (2.10.10) and the `latest` alias are mirrored;
+    # leave the unused upstream defaults untouched.
+    versions:
+      - version: latest
+        natsImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/nats:2.10.10
+        metricsExporterImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/prometheus-nats-exporter:0.14.0
+        configReloaderImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/nats-server-config-reloader:0.14.0
+        startCommand: /nats-server
+      # 2.10.10 — the version used by manifests/eventbus.yaml (mirror images).
+      - version: 2.10.10
+        natsImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/nats:2.10.10
+        metricsExporterImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/prometheus-nats-exporter:0.14.0
+        configReloaderImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/nats-server-config-reloader:0.14.0
+        startCommand: /nats-server
+
+controller:
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations: []
+  affinity: {}
+  metrics:
+    enabled: true
+    serviceMonitor:
+      # Enable once the Prometheus Operator CRDs are installed on prod.
+      enabled: false
+
+webhook:
+  # -- Enable admission webhook. Applies only for cluster-wide installation
+  enabled: false
+  nodeSelector:
+    kubernetes.io/os: linux
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 250m
+      memory: 256Mi

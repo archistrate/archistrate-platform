@@ -1,0 +1,37 @@
+# ---------------------------------------------------------------------------
+# Argo CD controller RBAC for the argo-workflows platform namespace (prod).
+# GitOps prerequisite (sync-wave "-2"): grants the Argo CD
+# application-controller ServiceAccount (argocd namespace) full control of
+# namespaced resources in `argo-workflows-system` so Argo CD can GitOps-manage
+# Argo Workflows, Argo Events, and the PostgreSQL Cluster CR there. Cluster-
+# scoped kinds (CRDs, ClusterRoles the operator charts create) are covered by the
+# bootstrap chart's ClusterRole.
+# ---------------------------------------------------------------------------
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: argo-workflows-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: argo-workflows-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-appcontroller-ns
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd
