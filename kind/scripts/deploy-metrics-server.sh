@@ -21,7 +21,17 @@ fi
 
 METRICS_SERVER_VERSION="${METRICS_SERVER_VERSION:-v0.7.2}"
 METRICS_SERVER_NAMESPACE="kube-system"
+METRICS_SERVER_TIMEOUT="${METRICS_SERVER_TIMEOUT:-300s}"
 METRICS_SERVER_MANIFEST="https://github.com/kubernetes-sigs/metrics-server/releases/download/${METRICS_SERVER_VERSION}/components.yaml"
+
+show_diagnostics() {
+    echo "Error: metrics-server did not become available within ${METRICS_SERVER_TIMEOUT}." >&2
+    kubectl --request-timeout=15s describe deployment metrics-server -n "$METRICS_SERVER_NAMESPACE" || true
+    kubectl --request-timeout=15s describe pods -l k8s-app=metrics-server -n "$METRICS_SERVER_NAMESPACE" || true
+    kubectl --request-timeout=15s logs -l k8s-app=metrics-server -n "$METRICS_SERVER_NAMESPACE" \
+        --all-containers=true --tail=60 --prefix=true --ignore-errors=true || true
+    kubectl --request-timeout=15s describe apiservice v1beta1.metrics.k8s.io || true
+}
 
 # --- Install metrics-server ---
 # Installs into kube-system (the manifest hard-codes that namespace).
@@ -42,13 +52,17 @@ kubectl patch deployment metrics-server \
 
 # --- Wait for pods + rollout ---
 echo "Waiting for metrics-server rollout to complete..."
-kubectl rollout status deployment/metrics-server -n "$METRICS_SERVER_NAMESPACE" --timeout=180s
+if ! kubectl rollout status deployment/metrics-server -n "$METRICS_SERVER_NAMESPACE" --timeout="$METRICS_SERVER_TIMEOUT"; then
+    show_diagnostics
+    exit 1
+fi
 
-echo "Waiting for metrics-server pods to be Ready..."
-kubectl wait --for=condition=Ready pods \
-    -l k8s-app=metrics-server \
-    -n "$METRICS_SERVER_NAMESPACE" \
-    --timeout=180s
+echo "Waiting for the metrics API to be Available..."
+if ! kubectl wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io \
+    --timeout="$METRICS_SERVER_TIMEOUT"; then
+    show_diagnostics
+    exit 1
+fi
 
 echo ""
 echo "=== metrics-server deployed successfully ==="
