@@ -321,6 +321,13 @@ every other authenticated user is read-only (same model as Argo CD's
 > `'argo-workflows-admin' in (get($env, 'groups') ?? [])`, not
 > `'argo-workflows-admin' in groups`, so non-admins fall through to the
 > read-only SA.
+>
+> **Namespaced server.** The SSO SAs are bound with `RoleBinding`s in
+> `argo-workflows-system` only (the sole `controller.workflowNamespaces` entry).
+> argo-server runs with `--namespaced` (`server.extraArgs`) so the UI lists that
+> namespace instead of all namespaces, which would fail with `Permission denied,
+> you are not allowed to list workflows in namespace ""`. If more workflow
+> namespaces are added later, drop the flag and bind the SSO SAs in each one.
 
 **Per environment.**
 

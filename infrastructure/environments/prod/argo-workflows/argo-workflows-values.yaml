@@ -105,6 +105,10 @@ server:
     repository: devenv-prod/argocli
     tag: "v4.1.0"
   baseHref: /argo-workflows/
+  # Scope the UI/API to argo-workflows-system (the only workflowNamespace); the SSO
+  # SAs are bound per-namespace, so an all-namespaces list is "not allowed".
+  extraArgs:
+    - --namespaced
   resources:
     requests:
       cpu: 100m
