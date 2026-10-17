@@ -14,7 +14,27 @@
 #   * A single HTTP listener on 8080 with `from: All` so routes/backends in other
 #     namespaces (e.g. kagent) attach via ReferenceGrant. JWT validation is
 #     enforced by the attached AgentgatewayPolicy (keycloak-jwt-policy.yaml).
+#   * infrastructure.parametersRef -> agentgateway-proxy (below): binds the
+#     proxy's admin/UI server (:15000) on the pod IP instead of localhost so the
+#     read-only UI can be published at https://agentgateway.example.com
+#     (ui.yaml).
 # ---------------------------------------------------------------------------
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata:
+  name: agentgateway-proxy
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentgateway-platform
+spec:
+  env:
+    # Default is localhost:15000 (port-forward only). The admin server also hosts
+    # /quitquitquit, /logging and pprof; ui.yaml only routes the UI's read paths.
+    - name: ADMIN_ADDR
+      value: "0.0.0.0:15000"
+    - name: UI_READ_ONLY
+      value: "true"
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -24,6 +44,11 @@ metadata:
     app.kubernetes.io/part-of: agentgateway-platform
 spec:
   gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef:
+      group: agentgateway.dev
+      kind: AgentgatewayParameters
+      name: agentgateway-proxy
   listeners:
     - name: http
       protocol: HTTP

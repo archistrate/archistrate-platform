@@ -62,3 +62,38 @@ spec:
       # client-credentials (M2M / A2A egress); DIRECT_GRANT for CLI token tests.
       - SERVICE_ACCOUNT
       - DIRECT_GRANT
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: agentgateway-ui-oidc-client
+  namespace: keycloak
+type: Opaque
+stringData:
+  # LOCAL DEV secret — must match ui-secrets.yaml.
+  client-secret: change-me-agentgateway-ui-oidc-client-secret
+---
+# Separate browser-SSO client for the UI's oauth2-proxy (ui.yaml), so the M2M
+# `agentgateway` identity above never gains an interactive login flow.
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  name: agentgateway-ui
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: agentgateway UI
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: agentgateway-ui-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      - "https://agentgateway.local/oauth2/callback"
+    webOrigins:
+      - "https://agentgateway.local"

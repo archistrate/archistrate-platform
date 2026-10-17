@@ -1,0 +1,274 @@
+# ---------------------------------------------------------------------------
+# agentgateway UI — published at https://agentgateway.dev.example.com (dev / EKS), behind
+# Keycloak sign-in.
+#
+# The UI is served by the PROXY's admin server on :15000 (/ui), not by the
+# controller. In Kubernetes mode it is read-only: it shows the config the
+# controller pushed over xDS (Gateways, routes, backends, policies). gateway.yaml
+# binds the admin server on the pod IP (ADMIN_ADDR) via AgentgatewayParameters.
+#
+# Request path:
+#   browser -> kgateway `distributed-gateway` (TLS) -> oauth2-proxy (Keycloak
+#   OIDC, `agentgateway-ui` client) -> agentgateway-ui Service :15000.
+# NOT through the East/West agentgateway listener, which requires a Keycloak JWT
+# on every request. The admin server also hosts /quitquitquit, /logging, /memory
+# and /debug/*, so the edge route allow-lists ONLY /oauth2/* and the UI's read
+# paths; everything else on this host 404s at the edge, even when signed in.
+# In-cluster, a NetworkPolicy limits :15000 on the proxy pods to oauth2-proxy.
+#
+# The `agentgateway-ui` Keycloak client is owned by this product
+# (keycloak-client.yaml); oauth2-proxy creds live in ui-secrets.yaml (wave 0).
+# Any authenticated platform-realm user may view the UI (email-domain "*").
+#
+# Host setup: covered by the existing *.dev.example.com Route53 record + CA-signed
+# edge certificate — no per-host DNS/TLS change.
+# ---------------------------------------------------------------------------
+---
+# Dedicated ClusterIP Service for the admin/UI port so it is NOT added to the
+# controller-provisioned East/West `agentgateway` Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentgateway-ui
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentgateway-platform
+spec:
+  type: ClusterIP
+  selector:
+    # Standard Gateway API label the controller stamps on the proxy pods.
+    gateway.networking.k8s.io/gateway-name: agentgateway
+  ports:
+    - name: http-ui
+      protocol: TCP
+      port: 15000
+      targetPort: 15000
+---
+# Only oauth2-proxy may reach the admin/UI port; ADMIN_ADDR binds it on the pod IP
+# (gateway.yaml). Listener ports are dynamic, so every other port stays open.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agentgateway-ui-admin
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentgateway-platform
+spec:
+  podSelector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: agentgateway
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 1
+          endPort: 14999
+        - protocol: TCP
+          port: 15001
+          endPort: 65535
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agentgateway-ui-oauth2-proxy
+      ports:
+        - protocol: TCP
+          port: 15000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentgateway-ui-oauth2-proxy
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/name: agentgateway-ui-oauth2-proxy
+    app.kubernetes.io/part-of: agentgateway-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agentgateway-ui-oauth2-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agentgateway-ui-oauth2-proxy
+        app.kubernetes.io/part-of: agentgateway-platform
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: oauth2-proxy
+          # Mirrored oauth2-proxy (images/agentgateway/images.yaml).
+          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/oauth2-proxy:v7.6.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: OAUTH2_PROXY_PROVIDER
+              value: oidc
+            - name: OAUTH2_PROXY_OIDC_ISSUER_URL
+              value: https://iam.dev.example.com/realms/platform
+            - name: OAUTH2_PROXY_REDIRECT_URL
+              value: https://agentgateway.dev.example.com/oauth2/callback
+            - name: OAUTH2_PROXY_UPSTREAMS
+              value: http://agentgateway-ui:15000/
+            - name: OAUTH2_PROXY_HTTP_ADDRESS
+              value: 0.0.0.0:4180
+            - name: OAUTH2_PROXY_EMAIL_DOMAINS
+              value: "*"
+            - name: OAUTH2_PROXY_SCOPE
+              value: openid profile email
+            - name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD
+              value: S256
+            - name: OAUTH2_PROXY_COOKIE_SECURE
+              value: "true"
+            - name: OAUTH2_PROXY_REVERSE_PROXY
+              value: "true"
+            - name: OAUTH2_PROXY_SKIP_PROVIDER_BUTTON
+              value: "true"
+            - name: OAUTH2_PROXY_SILENCE_PING_LOGGING
+              value: "true"
+            - name: OAUTH2_PROXY_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: agentgateway-ui-oauth2-proxy
+                  key: client-id
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: agentgateway-ui-oauth2-proxy
+                  key: client-secret
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: agentgateway-ui-oauth2-proxy
+                  key: cookie-secret
+          ports:
+            - name: http
+              containerPort: 4180
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentgateway-ui-oauth2-proxy
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentgateway-platform
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: agentgateway-ui-oauth2-proxy
+  ports:
+    - name: http
+      protocol: TCP
+      port: 4180
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agentgateway-ui
+  namespace: agentgateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - agentgateway.dev.example.com
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /ui/
+            statusCode: 302
+    # oauth2-proxy endpoints + the UI assets and read APIs. Admin/debug paths are intentionally absent.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oauth2
+        - path:
+            type: PathPrefix
+            value: /ui
+          method: GET
+        - path:
+            type: PathPrefix
+            value: /api
+          method: GET
+        - path:
+            type: Exact
+            value: /config_dump
+          method: GET
+        - path:
+            type: Exact
+            value: /api/cel
+          method: POST
+        - path:
+            type: PathPrefix
+            value: /api/logs
+          method: POST
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: agentgateway-ui-oauth2-proxy
+          port: 4180
+          weight: 1
+---
+# HTTP -> HTTPS redirect for agentgateway.dev.example.com (gateway :80 http listener).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agentgateway-ui-http-to-https
+  namespace: agentgateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - agentgateway.dev.example.com
+  rules:
+    # Explicit default match — the CRD defaults it when omitted, causing a permanent Argo CD diff.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

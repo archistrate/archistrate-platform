@@ -62,7 +62,7 @@ Because ESO uses one **ClusterSecretStore**, prod drops all the per-namespace
    | `devenv-prod/keycloak` | `db-username`, `db-password`, `db-superuser-username`, `db-superuser-password`, `admin-username`, `admin-password`, `operator-client-id`, `operator-client-secret` |
    | `devenv-prod/kafka` | `client-secret` |
    | `devenv-prod/kagent` | `OPENAI_API_KEY`, `oidc-client-secret`, `oidc-cookie-secret` |
-   | `devenv-prod/agentgateway` | `client-secret` |
+   | `devenv-prod/agentgateway` | `client-secret`, `ui-oidc-client-secret` (UI SSO — feeds both the `agentgateway-ui` Keycloak client and the oauth2-proxy), `ui-cookie-secret` (16/24/32 bytes) |
    | `devenv-prod/argo-workflows` | `oidc-client-secret` (Argo Workflows UI SSO — feeds both the Keycloak client and `argo-server-sso`), `webhook-token` (bearer token for the public Argo Events webhook) |
 
    Example:

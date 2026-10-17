@@ -9,8 +9,10 @@
 # RollingSync ordering:
 #   -2 prereq (namespaces + Argo CD RBAC)
 #    0 agentgateway.dev CRDs + the Keycloak OIDC client (ESO from AWS SM)
+#      + the UI oauth2-proxy credentials (ui-secrets.yaml)
 #    1 controller (needs its CRDs Established first)
 #    2 East/West data plane: the Gateway CR + the Keycloak JWT AgentgatewayPolicy
+#      + the read-only UI behind Keycloak SSO (oauth2-proxy + edge HTTPRoutes, ui.yaml)
 #
 # Single privileged `dev` project: agentgateway legitimately creates cluster-
 # scoped resources (its CRDs, the controller ClusterRole, the GatewayClass).
@@ -70,6 +72,17 @@ spec:
             type: path
             path: infrastructure/environments/dev/agentgateway/manifests
             directoryInclude: keycloak-client.yaml
+          - name: dev-agentgateway-ui-secrets
+            namespace: agentgateway
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/agentgateway/manifests
+            directoryInclude: ui-secrets.yaml
           - name: dev-agentgateway-controller
             namespace: agentgateway-system
             wave: "1"
@@ -104,6 +117,17 @@ spec:
             type: path
             path: infrastructure/environments/dev/agentgateway/manifests
             directoryInclude: keycloak-jwt-policy.yaml
+          - name: dev-agentgateway-ui
+            namespace: agentgateway
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/agentgateway/manifests
+            directoryInclude: ui.yaml
   template:
     metadata:
       name: dev-agentgateway-placeholder

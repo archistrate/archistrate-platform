@@ -57,3 +57,49 @@ spec:
       # client-credentials (M2M / A2A egress); DIRECT_GRANT for CLI token tests.
       - SERVICE_ACCOUNT
       - DIRECT_GRANT
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agentgateway-ui-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: agentgateway-ui-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    # Same property feeds the oauth2-proxy secret (ui-secrets.yaml).
+    - secretKey: client-secret
+      remoteRef:
+        key: devenv-prod/agentgateway
+        property: ui-oidc-client-secret
+---
+# Separate browser-SSO client for the UI's oauth2-proxy (ui.yaml), so the M2M
+# `agentgateway` identity above never gains an interactive login flow.
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  name: agentgateway-ui
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: agentgateway UI
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: agentgateway-ui-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      - "https://agentgateway.example.com/oauth2/callback"
+    webOrigins:
+      - "https://agentgateway.example.com"

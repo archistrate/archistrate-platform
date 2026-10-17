@@ -26,8 +26,10 @@ resource "aws_eks_addon" "vpc_cni" {
   cluster_name  = var.cluster_name
   addon_name    = "vpc-cni"
   addon_version = lookup(var.addon_versions, "vpc-cni", null)
-  tags          = var.tags
-  depends_on    = [aws_eks_addon.pod_identity_agent]
+  # Without this, VPC CNI ignores NetworkPolicy objects.
+  configuration_values = jsonencode({ enableNetworkPolicy = "true" })
+  tags                 = var.tags
+  depends_on           = [aws_eks_addon.pod_identity_agent]
 }
 
 resource "aws_eks_addon" "coredns" {

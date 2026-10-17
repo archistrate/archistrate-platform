@@ -16,9 +16,11 @@
 # RollingSync ordering:
 #   -2 prereq (namespaces + Argo CD RBAC)
 #    0 agentgateway.dev CRDs + the Keycloak OIDC client (identity registration)
+#      + the UI oauth2-proxy credentials (ui-secrets.yaml)
 #    1 controller (needs its CRDs Established first)
 #    2 East/West data plane: the Gateway CR + the Keycloak JWT AgentgatewayPolicy
 #      (need the controller + GatewayClass reconciling)
+#      + the read-only UI behind Keycloak SSO (oauth2-proxy + edge HTTPRoutes, ui.yaml)
 #
 # Single privileged `kind` project: agentgateway legitimately creates cluster-
 # scoped resources (its CRDs, the controller ClusterRole/ClusterRoleBinding, the
@@ -79,6 +81,17 @@ spec:
             type: path
             path: infrastructure/environments/kind/agentgateway/manifests
             directoryInclude: keycloak-client.yaml
+          - name: kind-agentgateway-ui-secrets
+            namespace: agentgateway
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentgateway/manifests
+            directoryInclude: ui-secrets.yaml
           - name: kind-agentgateway-controller
             namespace: agentgateway-system
             wave: "1"
@@ -113,6 +126,17 @@ spec:
             type: path
             path: infrastructure/environments/kind/agentgateway/manifests
             directoryInclude: keycloak-jwt-policy.yaml
+          - name: kind-agentgateway-ui
+            namespace: agentgateway
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentgateway/manifests
+            directoryInclude: ui.yaml
   template:
     metadata:
       name: kind-agentgateway-placeholder
