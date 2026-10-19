@@ -72,3 +72,70 @@ spec:
           requestRedirect:
             scheme: https
             statusCode: 301
+---
+# Only kagent's oauth2-proxy may reach the UI (its nginx forwards to the controller).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kagent-ui-ingress
+  namespace: kagent-system
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kagent
+      app.kubernetes.io/component: ui
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: oauth2-proxy
+              app.kubernetes.io/instance: kagent
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# The controller trusts unverified JWTs (trusted-proxy), so only these may call it:
+# agentgateway (verified browser /api), the UI (server-side calls), and agents.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kagent-controller-ingress
+  namespace: kagent-system
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kagent
+      app.kubernetes.io/component: controller
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agentgateway
+          podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: agentgateway
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kagent
+              app.kubernetes.io/component: ui
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - kagent
+                  - kagent-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: kagent
+      ports:
+        - protocol: TCP
+          port: 8083

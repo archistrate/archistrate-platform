@@ -7,6 +7,7 @@
 #    0 CRDs, storage, secrets, modelconfig, prompts, pull secrets, oauth2 SSO
 #    1 dedicated CloudNativePG database (kagent-db, 2 HA replicas)
 #    2 controller/UI/oauth2-proxy + UI HTTPRoute (depend on the DB being Healthy)
+#      + controller API route via agentgateway (strict JWT; needs the agentgateway tier)
 #
 # Wave 0 includes kagent-secrets (the ExternalSecret); it is Healthy only when
 # ESO has materialised kagent-openai, so the controller won't start until ESO
@@ -170,6 +171,17 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: networking.yaml
+          - name: kind-kagent-controller-gateway
+            namespace: kagent-system
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: controller-gateway.yaml
   template:
     metadata:
       name: kind-kagent-placeholder

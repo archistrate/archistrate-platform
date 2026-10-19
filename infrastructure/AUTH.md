@@ -1,0 +1,590 @@
+# Authentication & authorization — how the platform does auth
+
+How every component in this repo proves **who** is calling (authentication) and
+decides **what** they may do (authorization), for both **humans** (SSO) and
+**machines** (M2M). Companion to [ADDING-A-PRODUCT.md](ADDING-A-PRODUCT.md).
+
+> **Living document.** When you add a product, add a row to the
+> [summary table](#1-summary-table--every-component-that-does-auth), a section
+> under the matching pattern, and a diagram if it introduces a new flow. See
+> [§9 Adding a product](#9-adding-a-product--auth-checklist).
+
+---
+
+## 0. Vocabulary (read once)
+
+| Term | Meaning here |
+| --- | --- |
+| **IdP** | Keycloak, realm **`platform`**. The single identity provider for humans and machines. |
+| **Client** | An application *registered* with Keycloak (has a `client_id` + secret). Clients are **owned by the product** (`KeycloakOIDCClient` in `<product>/manifests/keycloak-client.yaml`), except the bootstrap `argocd` client in the realm import. |
+| **User** | A human identity in the realm. Users, **groups** and **realm roles** are realm-level (`keycloak/manifests/realm-import.yaml`), never per-client. |
+| **Authorization code flow** (`STANDARD`) | Browser SSO: redirect to Keycloak login → code → tokens. |
+| **Client credentials** (`SERVICE_ACCOUNT`) | M2M: a client exchanges its own id+secret for an access token. No human. |
+| **Direct grant** (`DIRECT_GRANT`) | Username/password → token. Only enabled on M2M test clients for CLI token tests. |
+| **JWKS validation** | A resource server verifies a JWT's signature locally with Keycloak's public keys (`/protocol/openid-connect/certs`) and checks `iss` — no call to Keycloak per request. |
+| **`groups` claim** | Two sources: Argo CD's client has a **group-membership mapper** (group names). Product clients can't declare mappers, so they request the built-in **`microprofile-jwt`** scope, whose `groups` claim carries **realm roles** (made visible via `scopeMappings`). |
+| **Split-horizon `iam.local`** | Tokens carry `iss = https://iam.local/realms/platform` (Keycloak's public URL). On the host `/etc/hosts` → kgateway; in-cluster a CoreDNS rewrite → kgateway Service ([kind/scripts/deploy-kgateway.sh](../kind/scripts/deploy-kgateway.sh)). JWKS fetches use the in-cluster `keycloak-service:8080` directly. |
+
+---
+
+## 0.1 Keycloak as the identity provider — and how it differs from a domain controller
+
+### What Keycloak is here
+
+Keycloak plays two roles at once:
+
+- **Identity provider (IdP)** — it holds (or federates) the user accounts, runs
+  the login page, verifies credentials, and keeps the user's **SSO session**.
+- **OpenID Connect provider / OAuth 2.0 authorization server** — after login it
+  issues **signed tokens** (ID token, access token, refresh token) to registered
+  **clients**. Applications never see a password; they trust Keycloak's
+  signature (JWKS) and the `iss` claim, and read identity and roles from claims
+  (`sub`, `email`, `groups`, `azp`, …).
+
+Apps therefore delegate *authentication* entirely to Keycloak and only do
+*authorization* themselves, based on token claims (§3, §4).
+
+### Keycloak vs a domain controller
+
+A **domain controller** (Active Directory Domain Services, or an LDAP + Kerberos
+server like FreeIPA) is a **directory service** for a network/intranet. Keycloak
+is a **web/API token service**. They solve overlapping but different problems:
+
+| | Domain controller (AD DS / LDAP + Kerberos) | Keycloak (this platform) |
+| --- | --- | --- |
+| Primary job | Directory of users, groups, **computers**, policies for an organisation's network | Single sign-on and token issuance for **web apps and APIs** |
+| Protocols | Kerberos / NTLM tickets, LDAP queries/binds | OIDC, OAuth 2.0, SAML 2.0 (HTTPS + JWT) |
+| Who authenticates | Users **and domain-joined machines/services** on the LAN | Users in a browser/CLI, and **OAuth clients** (M2M) |
+| Credential proof sent to apps | Kerberos ticket, or the app does an LDAP bind with the user's password | Signed JWT — the app never handles the password |
+| Authorization data | Group memberships in the directory (LDAP attributes), Group Policy | Claims in the token (`groups`, realm roles, scopes) mapped by Keycloak |
+| Scope of trust | Inside the domain / forest | Any app that trusts the realm's issuer + JWKS (works across clusters, clouds, the internet) |
+| Machine identity | Computer accounts, service accounts with SPNs | OAuth clients with `client_credentials`; workloads also use K8s ServiceAccounts / EKS Pod Identity |
+| Device management | Group Policy, domain join | None — not a device/endpoint manager |
+
+They are **complementary**: in an enterprise, Keycloak often sits *in front of*
+a domain controller, presenting its users to modern apps as OIDC tokens.
+
+### How we do user authentication instead
+
+We run **no domain controller and no LDAP**. The **`platform` realm's own user
+store** is the system of record:
+
+- **Accounts** live in Keycloak's database (the CNPG `keycloak-db` cluster).
+  Passwords are stored hashed by Keycloak (argon2 by default in Keycloak 26) —
+  no app ever stores or sees them.
+- **Groups and realm roles** live in the realm and drive authorization
+  (`argocd-admins`, `argo-workflows-admins`, `agentgateway-ui-users`, …).
+- **Provisioning**: kind seeds test users via the realm import; otherwise users
+  are created in the Admin Console (`https://iam.local/admin`) or with `kcadm`
+  ([platforms/keycloak/README.md](../platforms/keycloak/README.md)).
+- **Login + SSO**: Keycloak hosts the login page and sets an SSO session cookie
+  on its own host. The first app redirects you to log in; every other app that
+  redirects to Keycloak afterwards gets a token **without a second prompt**.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A1 as App 1 (e.g. Argo CD)
+  participant K as Keycloak (iam.local)
+  participant DB as keycloak-db (users, hashed passwords)
+  participant A2 as App 2 (e.g. agentgateway UI)
+  U->>A1: open app
+  A1-->>U: redirect to Keycloak (client A1)
+  U->>K: username + password
+  K->>DB: verify password hash, load groups/roles
+  K-->>U: SSO session cookie on iam.local + code for A1
+  U->>A1: code, A1 exchanges it for tokens
+  U->>A2: open second app
+  A2-->>U: redirect to Keycloak (client A2)
+  U->>K: request carries SSO cookie
+  K-->>U: code for A2 immediately (no login prompt)
+  U->>A2: code, A2 exchanges it for tokens
+```
+
+### Where a domain controller or corporate IdP would plug in
+
+If user accounts should come from an existing directory or corporate IdP, Keycloak
+stays the **only issuer the apps trust** — nothing in the products changes.
+Keycloak supports two integration styles:
+
+```mermaid
+flowchart LR
+  subgraph today [Today - local users]
+    U1[User] --> K1[Keycloak login] --> S1[(Keycloak DB)]
+  end
+  subgraph fed [Option A - User Federation]
+    U2[User] --> K2[Keycloak login] -- LDAP bind / Kerberos --> DC[(Active Directory / LDAP)]
+  end
+  subgraph broker [Option B - Identity Brokering]
+    U3[User] --> K3[Keycloak] -- redirect OIDC / SAML --> IDP[Entra ID / Okta / Google]
+  end
+  K1 --> T[Signed OIDC tokens to apps]
+  K2 --> T
+  K3 --> T
+```
+
+| Option | How it works | When to use |
+| --- | --- | --- |
+| **Local users** (current) | Accounts + passwords in Keycloak's DB | kind, small teams, break-glass accounts |
+| **User Federation (LDAP/AD)** | Keycloak validates the password against AD/LDAP (bind or Kerberos/SPNEGO) and imports/syncs the user and group membership | You already run a domain controller and want AD groups to drive app roles |
+| **Identity Brokering (OIDC/SAML)** | Keycloak redirects to the corporate IdP, receives its assertion, links/creates a local user, and maps upstream groups/claims to realm groups/roles | Cloud IdPs (Entra ID, Okta, Google); the planned path for dev/prod real users |
+
+In every option, the apps' configuration (§3, §4) is unchanged: they still
+redirect to Keycloak and authorize on the same realm groups/roles.
+
+---
+
+## 1. Summary table — every component that does auth
+
+| Component | Who → what | AuthN mechanism | Credential / secret source (kind → dev/prod) | AuthZ decided by | Keycloak client (flows) |
+| --- | --- | --- | --- | --- | --- |
+| **Keycloak** (admin) | Admin → Keycloak console / `kcadm` | Username/password, master realm | `keycloak-bootstrap-admin` via ESO (`keycloak-local-vault` → AWS SM `devenv-<env>/keycloak`) | Master-realm admin (break-glass) | — |
+| **Keycloak operator** | Operator → Keycloak Admin API (`client-admin-api:v2`) | Client credentials, master realm | `keycloak-admin` (`operator-client-id/secret`) via ESO | Master-realm service account | `keycloak-operator` (master realm) |
+| **Keycloak → Postgres** | Keycloak JDBC → CNPG `keycloak-db` | SCRAM-SHA-256 (`pg_hba host all all all scram-sha-256`), no TLS yet | `keycloak-db-app` via ESO | DB owner role + **NetworkPolicy** (only Keycloak/CNPG pods reach :5432) | — |
+| **Argo CD** (UI/CLI) | Human → argocd-server | OIDC auth code (native in Argo CD) | `oidc.keycloak.clientSecret` in `argocd-secret` (inline values on kind; AWS SM in dev/prod) | `policy.csv`: group `argocd-admins` → `role:admin`; default `role:readonly` | `argocd` (realm import, STANDARD + group mapper) |
+| **Argo CD** break-glass | Human → argocd-server | Local `admin` password | `argocd-initial-admin-secret` (generated) | Built-in admin | — |
+| **Argo CD** → Git | repo-server → GitHub | HTTPS token | Repo credential Secret created by `deploy-argo-cd.sh` from `ARGOCD_REPO_TOKEN` | GitHub token scope | — |
+| **Argo CD** → cluster | application-controller → K8s API | ServiceAccount token | K8s | Per-product namespaced `Role` (prereq `argocd-rbac.yaml`) + narrow bootstrap `ClusterRole` + **AppProjects** | — |
+| **Argo Workflows** (UI/API) | Human → argo-server | OIDC auth code (native SSO) **or** `client` mode (K8s bearer token, break-glass) | `argo-server-sso` (inline on kind; ESO `devenv-<env>/argo-workflows` `oidc-client-secret`) | `rbac-rule` annotations on ServiceAccounts: realm role `argo-workflows-admin` → admin SA; everyone else → read-only SA | `argo-workflows` (STANDARD, `microprofile-jwt`) |
+| **Argo Workflows** → S3 (dev/prod) | controller/server → S3 | **EKS Pod Identity** (`useSDKCreds: true`) | Terraform `pod-identity-role` associations | IAM policy on the bucket | — |
+| **Argo Events** webhook | External caller → `events.<host>/trigger` | Static **bearer token** (`authSecret`) | `argo-events-webhook-auth` (inline on kind; AWS SM `webhook-token`) | Possession of token | — |
+| **kagent** (UI) | Human → oauth2-proxy → kagent UI | OIDC auth code at **oauth2-proxy** | `kagent-oauth2-proxy` via ESO (`kagent-local-vault` → AWS SM `devenv-<env>/kagent`) | Proxy `allowed-group: kagent-user` (group `kagent-users`); **NetworkPolicy**: UI reachable only from oauth2-proxy | `kagent` (STANDARD, `microprofile-jwt`) |
+| **kagent** controller API | Browser `/api/` → oauth2-proxy → **agentgateway** → controller | Session JWT forwarded by oauth2-proxy, **verified by agentgateway** (Strict, JWKS) | Same session (refreshed every 4m) | agentgateway route policy: CEL `'kagent-user' in jwt.groups`; `X-Agent-Name`/`X-User-Id` stripped; controller `trusted-proxy` | `kagent` |
+| **kagent** agents / UI server → controller | Agent pods, UI SSR → `kagent-controller:8083` | Forwarded user JWT, **not verified** (`trusted-proxy`) | Propagated from the user's request | **NetworkPolicy** `kagent-controller-ingress` (agentgateway, UI, kagent-managed agents only) | — |
+| **kagent** → LLM | agents → OpenAI | API key | `kagent-openai` (`OPENAI_API_KEY`) via ESO | Provider account | — |
+| **kagent** → Postgres | controller → CNPG `kagent-db` | SCRAM-SHA-256 | CNPG-generated `kagent-db-app` (URI file) | DB owner role | — |
+| **agentgateway** UI | Human → oauth2-proxy → proxy admin `:15000/ui` | OIDC auth code at **oauth2-proxy** (PKCE) | `agentgateway-ui-oauth2-proxy` (inline on kind; ESO `ui-oidc-client-secret`/`ui-cookie-secret`) | Proxy `allowed-groups: agentgateway-ui-viewer` (realm role via group `agentgateway-ui-users`); edge path allow-list; **NetworkPolicy** on :15000; UI read-only | `agentgateway-ui` (STANDARD, `microprofile-jwt`) |
+| **agentgateway** East/West | Agent / MCP / A2A caller → `agentgateway:8080` | **JWT bearer**, validated via JWKS (`mode: Strict`) | Caller's Keycloak token | `AgentgatewayPolicy` (valid realm token; CEL `authorization` rules ready but commented) | `agentgateway` (SERVICE_ACCOUNT, DIRECT_GRANT) for its own M2M identity |
+| **Kafka** external | App → kgateway (TLS passthrough) → broker `oauth` listener :9095 | **SASL/OAUTHBEARER**; token from **client credentials**; broker validates via JWKS + `iss` | `kafka-app-oidc-client` (inline on kind; ESO `devenv-<env>/kafka`) | Strimzi **simple ACLs** on `KafkaUser` named after the client (`principal = azp`) | `kafka-app` (SERVICE_ACCOUNT, DIRECT_GRANT) |
+| **Kafka** internal | — | **No client listeners inside the cluster** (unauthenticated `plain`/`tls` removed); the `oauth` listener only accepts kgateway (`networkPolicyPeers`) | — | Add an OAuth or mTLS internal listener when an in-cluster app needs Kafka | — |
+| **Kafka** inter-broker / operators | Brokers, Strimzi operators | mTLS (Strimzi-managed internal listener + cluster CA) | Strimzi-generated certs | Strimzi super users | — |
+| **External Secrets** | ESO → secret backend | kind: K8s ServiceAccount token (`kubernetes` provider). dev/prod: **EKS Pod Identity** | — | kind: `Role` granting `get` on the `*-local-vault` Secret only. dev/prod: IAM on `devenv-<env>/*` | — |
+| **kgateway** (edge) | Browser/CLI → `*.local` / `*.<env>.example.com` | TLS server auth only (self-signed on kind; CA-signed in dev/prod); TLS **passthrough** for Kafka | `distributed-tls` Secret (kind) | None at the edge — auth is per app behind it | — |
+| **Image pulls** | kubelet → GHCR / ECR | Node-level registry auth | kind: kubelet `config.json`; EKS: node IAM role (ECR read-only) | Registry permissions | — |
+| **CI** | GitHub Actions → AWS / GHCR | **GitHub OIDC** → `AWS_TERRAFORM_ROLE_ARN`; `GITHUB_TOKEN` → GHCR | GitHub | IAM role trust policy; `packages: write` | — |
+| **AWS controllers** (dev/prod) | ESO, EBS CSI, LB controller, cluster-autoscaler, external-dns, Argo Workflows | EKS Pod Identity | Terraform `modules/platform/main.tf` | Least-privilege IAM per ServiceAccount | — |
+| **mock-oauth** (kind only) | Test tokens → any JWT consumer | Static RS256 keypair, JWKS served by kgateway | `mock-oauth/signing.key` + `mint-token.sh` | Whatever the consumer checks | — (no IdP) |
+
+---
+
+## 2. The big picture
+
+```mermaid
+flowchart LR
+  subgraph Humans
+    B[Browser / CLI]
+  end
+  subgraph Machines
+    APP[Kafka app]
+    AG[Agents / MCP / A2A]
+    EXT[Webhook caller]
+  end
+
+  B -- TLS --> GW[kgateway<br/>distributed-gateway]
+  APP -- TLS passthrough SNI --> GW
+  EXT -- TLS + bearer --> GW
+
+  GW --> ACD[Argo CD<br/>native OIDC]
+  GW --> AWF[Argo Workflows<br/>native OIDC]
+  GW --> KOP[oauth2-proxy] --> KUI[kagent UI]
+  KOP -- /api + JWT --> EW
+  EW --> KCTL[kagent controller]
+  GW --> AOP[oauth2-proxy] --> AUI[agentgateway UI :15000]
+  GW --> KC[Keycloak<br/>realm platform]
+  GW --> KB[Kafka oauth listener]
+  GW --> EV[Argo Events webhook]
+
+  AG -- JWT --> EW[agentgateway East/West :8080]
+
+  ACD -. OIDC .-> KC
+  AWF -. OIDC .-> KC
+  KOP -. OIDC .-> KC
+  AOP -. OIDC .-> KC
+  KB -. JWKS .-> KC
+  EW -. JWKS .-> KC
+  APP -. client credentials .-> KC
+  AG -. client credentials .-> KC
+```
+
+Principles:
+
+1. **One IdP** (Keycloak `platform` realm). Bootstrap identity (realm, `argocd`
+   client, groups/roles, kind test users) is in the realm import; **each product
+   owns its client** as a `KeycloakOIDCClient` in its own ApplicationSet.
+2. **TLS terminates at kgateway** (except Kafka = passthrough). Behind the edge,
+   traffic is plain HTTP/TCP; **there is no mTLS / mesh**, so in-cluster
+   reachability is controlled with **NetworkPolicies** where it matters.
+3. **Humans** authenticate either natively in the app (Argo CD, Argo Workflows)
+   or via an **oauth2-proxy** in front of apps that can't (kagent, agentgateway UI).
+4. **Machines** use **client credentials** tokens validated **locally via JWKS**
+   (Kafka, agentgateway), or platform identities (K8s ServiceAccounts, EKS Pod
+   Identity) — never static cloud keys.
+5. **Break-glass** paths exist for anything that depends on Keycloak (Argo CD
+   local admin, Argo Workflows `client` mode, Keycloak bootstrap admin).
+
+---
+
+## 3. Human SSO patterns
+
+### 3.1 Native OIDC with a group mapper — Argo CD
+
+Argo CD speaks OIDC itself. Its client is the only one in the realm import
+because Argo CD manages Keycloak (bootstrap, chicken-and-egg).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant GW as kgateway (TLS)
+  participant A as argocd-server
+  participant K as Keycloak (platform)
+  U->>GW: https://cd.argo.local
+  GW->>A: HTTP
+  A-->>U: 302 to Keycloak authorize (client argocd)
+  U->>K: login (username/password)
+  K-->>U: 302 back with code
+  U->>A: /auth/callback?code=...
+  A->>K: exchange code + client secret (in-cluster via CoreDNS rewrite)
+  K-->>A: ID token with groups claim (group-membership mapper)
+  A->>A: policy.csv - g, argocd-admins, role:admin else role:readonly
+  A-->>U: session
+```
+
+| | Setting | File |
+| --- | --- | --- |
+| AuthN | `oidc.config` issuer/clientID/`requestedIDTokenClaims.groups` | [kind/bootstrap/values.yaml](environments/kind/bootstrap/values.yaml) |
+| AuthZ | `policy.default: role:readonly`, `g, argocd-admins, role:admin`, `scopes: [groups]` | same |
+| Client | `argocd` + `groups` mapper (group names, `full.path: false`) | [kind/keycloak/manifests/realm-import.yaml](environments/kind/keycloak/manifests/realm-import.yaml) |
+| Break-glass | `admin.enabled: true` → `argocd-initial-admin-secret` | bootstrap values |
+
+### 3.2 Native OIDC with realm roles — Argo Workflows
+
+Product-owned client → no mapper possible → requests **`microprofile-jwt`**, whose
+`groups` claim lists **realm roles**. argo-server maps the claim to a Kubernetes
+ServiceAccount whose RBAC is then used for API calls.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant GW as kgateway
+  participant S as argo-server
+  participant K as Keycloak
+  participant API as Kubernetes API
+  U->>GW: https://workflows.argo.local/argo-workflows
+  GW->>S: strip prefix, HTTP
+  S-->>U: 302 authorize (client argo-workflows, scopes incl. microprofile-jwt)
+  U->>K: login
+  K-->>U: code
+  U->>S: /oauth2/callback
+  S->>K: code + client secret
+  K-->>S: ID token, groups = realm roles
+  S->>S: rbac-rule - argo-workflows-admin in groups ? sso-admin SA : sso-readonly SA
+  U->>S: list/submit workflows
+  S->>API: act as the chosen ServiceAccount
+```
+
+| | Setting | File |
+| --- | --- | --- |
+| AuthN | `authModes: [client, sso]`, `sso.scopes` incl. `microprofile-jwt`, `customGroupClaimName: groups` | [kind/argo-workflows/argo-workflows-values.yaml](environments/kind/argo-workflows/argo-workflows-values.yaml) |
+| AuthZ | `argo-workflows-sso-admin` (`'argo-workflows-admin' in groups`, precedence 1) / `argo-workflows-sso-readonly` (`true`, precedence 0) + RoleBindings | [kind/argo-workflows/manifests/sso.yaml](environments/kind/argo-workflows/manifests/sso.yaml) |
+| Client | `argo-workflows` (STANDARD) | [kind/argo-workflows/manifests/keycloak-client.yaml](environments/kind/argo-workflows/manifests/keycloak-client.yaml) |
+| Realm | role `argo-workflows-admin`, group `argo-workflows-admins`, `scopeMappings` | realm-import.yaml |
+| Break-glass | `client` mode: paste a K8s bearer token | values |
+
+### 3.3 oauth2-proxy in front of the app — kagent and agentgateway UI
+
+For apps without (usable) OIDC, an **oauth2-proxy** does the login and only
+forwards authenticated requests. Same flow, different authorization:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant GW as kgateway
+  participant P as oauth2-proxy
+  participant K as Keycloak
+  participant APP as Upstream (kagent UI / agentgateway :15000)
+  U->>GW: https://kagent.local or https://agentgateway.local
+  GW->>P: allowed paths only (agentgateway)
+  P-->>U: no cookie, 302 to Keycloak authorize
+  U->>K: login
+  K-->>U: code
+  U->>P: /oauth2/callback
+  P->>K: code + client secret (+ PKCE verifier for agentgateway)
+  K-->>P: tokens
+  P->>P: authorize - kagent requires role kagent-user, agentgateway requires agentgateway-ui-viewer
+  P-->>U: encrypted session cookie
+  U->>P: request with cookie
+  P->>APP: proxied request (kagent /api goes via agentgateway, see 3.4)
+```
+
+| | **kagent** | **agentgateway UI** |
+| --- | --- | --- |
+| Proxy | kagent chart's bundled oauth2-proxy subchart, `kagent-system` | raw Deployment `agentgateway-ui-oauth2-proxy`, `agentgateway` ns |
+| Client | `kagent` (STANDARD) | `agentgateway-ui` (STANDARD) — separate from the M2M `agentgateway` client |
+| Scopes | `openid profile email microprofile-jwt` | `openid profile email microprofile-jwt` |
+| Who may log in | realm role **`kagent-user`** (group `kagent-users`) via `allowed-group` | realm role **`agentgateway-ui-viewer`** (group `agentgateway-ui-users`) via `OAUTH2_PROXY_ALLOWED_GROUPS` |
+| Upstream trust | UI: **NetworkPolicy** (only oauth2-proxy). Controller API: via agentgateway (§3.4) | upstream has no auth; protected by edge **path allow-list** + **NetworkPolicy** (only oauth2-proxy may reach :15000) |
+| Token freshness | `cookie-refresh: 4m` (agentgateway rejects expired JWTs) | not needed (upstream doesn't validate) |
+| Secrets | `kagent-oauth2-proxy` via ESO from `kagent-local-vault` (seeded by `deploy-kagent.sh`) | kind: inline `ui-secrets.yaml`; dev/prod: ESO |
+| Files | [kind/kagent/values.yaml](environments/kind/kagent/values.yaml), [kind/kagent/manifests](environments/kind/kagent/manifests) | [kind/agentgateway/manifests/ui.yaml](environments/kind/agentgateway/manifests/ui.yaml), [ui-secrets.yaml](environments/kind/agentgateway/manifests/ui-secrets.yaml) |
+
+### 3.4 kagent controller API behind agentgateway
+
+kagent's controller only offers `trusted-proxy` mode: it **decodes the forwarded
+JWT without checking its signature or expiry**. So the browser's API calls are
+routed through agentgateway, which does verify them, and NetworkPolicies stop
+anything else from reaching the controller around it.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser (session cookie)
+  participant P as kagent oauth2-proxy
+  participant G as agentgateway East/West :8080
+  participant K as Keycloak JWKS
+  participant C as kagent controller :8083
+  B->>P: /api/... with cookie
+  P->>P: refresh tokens if older than 4m
+  P->>G: /api/... + Authorization Bearer ID token
+  G->>K: JWKS (cached)
+  G->>G: Strict JWT - signature, iss, exp
+  G->>G: route policy - 'kagent-user' in jwt.groups
+  G->>G: strip X-Agent-Name and X-User-Id
+  G->>C: forward
+  C->>C: trusted-proxy - identity = token sub
+```
+
+| | Setting | File |
+| --- | --- | --- |
+| Routing | oauth2-proxy `UPSTREAM_URL`: `/` → UI, `/api/` → agentgateway, `/api/agentharnesses/` → UI (skip-auth path, no token) | [kind/kagent/values.yaml](environments/kind/kagent/values.yaml) |
+| Route + authz | `HTTPRoute kagent-controller-api` on Gateway `agentgateway`; `AgentgatewayPolicy kagent-controller-api` (CEL) | [kind/kagent/manifests/controller-gateway.yaml](environments/kind/kagent/manifests/controller-gateway.yaml) |
+| AuthN | Gateway-level `keycloak-jwt` (Strict) | [agentgateway keycloak-jwt-policy.yaml](environments/kind/agentgateway/manifests/keycloak-jwt-policy.yaml) |
+| Containment | `kagent-ui-ingress`, `kagent-controller-ingress` NetworkPolicies | [kind/kagent/manifests/networking.yaml](environments/kind/kagent/manifests/networking.yaml) |
+
+> **Remaining trust boundary:** agent pods and the UI's server-side calls still
+> reach the controller directly with unverified tokens (NetworkPolicy limits who
+> can). Switch to controller-side validation when kagent ships it — see
+> [platforms/kagent/README.md](../platforms/kagent/README.md).
+
+---
+
+## 4. Machine-to-machine (M2M) patterns
+
+### 4.1 Kafka — client credentials + SASL/OAUTHBEARER
+
+The app is a Keycloak **client** (`kafka-app`), not a user. It fetches a token
+with client credentials and presents it on the Kafka SASL handshake. The broker
+validates locally (JWKS + `iss`); the token's **`azp`** (client_id) becomes the
+Kafka principal, and a `KafkaUser` of the same name holds its ACLs.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Kafka client app
+  participant K as Keycloak
+  participant GW as kgateway (TLS passthrough, SNI)
+  participant B as Broker oauth listener :9095
+  C->>K: POST token - grant_type=client_credentials, client kafka-app
+  K-->>C: access token (iss=https://iam.local/realms/platform, azp=kafka-app)
+  C->>GW: TLS ClientHello SNI kafka-oauth.local
+  GW->>B: raw TLS stream (not terminated)
+  C->>B: SASL OAUTHBEARER token
+  B->>K: GET JWKS (cached, in-cluster keycloak-service:8080)
+  B->>B: verify RS256 + iss, principal = User:kafka-app (azp)
+  B->>B: simple ACLs from KafkaUser kafka-app
+  B-->>C: authenticated session, re-auth required at token expiry
+```
+
+| | Setting | File |
+| --- | --- | --- |
+| Listener | `oauth` :9095, `tls: true`, `authentication.type: custom`, `sasl.enabled.mechanisms: OAUTHBEARER`, `oauth.username.claim="azp"`, `oauth.check.audience="false"`, re-auth 1h | [kind/kafka/manifests/cluster/kafka-cluster.yaml](environments/kind/kafka/manifests/cluster/kafka-cluster.yaml) |
+| AuthZ | `authorization.type: simple`; `KafkaUser kafka-app` ACL-only (no `authentication` block → no Strimzi credential) — Read/Write/Describe `app-events`, Read/Describe group prefix `app-` | [kafka-user.yaml](environments/kind/kafka/manifests/cluster/kafka-user.yaml) |
+| Client | `kafka-app` (SERVICE_ACCOUNT, DIRECT_GRANT) | [kind/kafka/manifests/keycloak-client.yaml](environments/kind/kafka/manifests/keycloak-client.yaml) |
+| Edge | `TLSRoute` per bootstrap/broker SNI, passthrough; listener `networkPolicyPeers` admit only `kgateway-system` | [kafka-kgateway.yaml](environments/kind/kafka/manifests/cluster/kafka-kgateway.yaml) |
+| Internal listeners | **None for clients.** The old unauthenticated `plain` :9092 / `tls` :9093 were removed; brokers, controllers and Strimzi operators use Strimzi's mTLS listeners :9090/:9091 | kafka-cluster.yaml |
+| Smoke test | Client credentials → produce/consume 3 messages through kgateway (`GATEWAY_IP=` for a remote kind host) | [kind/kafka/oauth-smoke-test.sh](environments/kind/kafka/oauth-smoke-test.sh) |
+
+### 4.2 agentgateway East/West — JWT on every request
+
+The East/West gateway is its own zero-trust boundary: every request must carry a
+valid Keycloak JWT, whether propagated from a user session or minted by a
+machine with client credentials.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as Agent / MCP client / A2A peer
+  participant K as Keycloak
+  participant G as agentgateway proxy :8080
+  participant U as Upstream (agent, MCP server, LLM)
+  A->>K: client_credentials (or propagated user token)
+  K-->>A: JWT (iss=https://iam.local/realms/platform)
+  A->>G: request + Authorization Bearer JWT
+  G->>K: GET JWKS (cached 5m, in-cluster HTTP)
+  G->>G: AgentgatewayPolicy jwtAuthentication mode Strict - verify sig + iss
+  G->>G: optional CEL authorization on claims (prepared, commented)
+  G->>U: forward
+```
+
+| | Setting | File |
+| --- | --- | --- |
+| AuthN | `AgentgatewayPolicy keycloak-jwt` → Gateway `agentgateway`; `mode: Strict`; `mcp.provider: Keycloak` (MCP OAuth discovery); `audiences` unset on kind | [kind/agentgateway/manifests/keycloak-jwt-policy.yaml](environments/kind/agentgateway/manifests/keycloak-jwt-policy.yaml) |
+| AuthZ | Any valid realm token by default; per-route `AgentgatewayPolicy` CEL rules add role checks (e.g. `kagent-controller-api` requires `kagent-user`) | same, [kagent controller-gateway.yaml](environments/kind/kagent/manifests/controller-gateway.yaml) |
+| Own identity | `agentgateway` client (SERVICE_ACCOUNT, DIRECT_GRANT) for future egress / token exchange | [keycloak-client.yaml](environments/kind/agentgateway/manifests/keycloak-client.yaml) |
+| Admin plane | `:15000` bound on pod IP for the UI; **NetworkPolicy** `agentgateway-ui-admin` allows only oauth2-proxy | [ui.yaml](environments/kind/agentgateway/manifests/ui.yaml), [gateway.yaml](environments/kind/agentgateway/manifests/gateway.yaml) |
+
+### 4.3 Static secrets (no IdP)
+
+| Caller → target | Mechanism | Secret |
+| --- | --- | --- |
+| Webhook caller → Argo Events `/trigger` | `Authorization: Bearer <token>` checked by EventSource `authSecret` | `argo-events-webhook-auth` ([webhook-eventsource.yaml](environments/kind/argo-workflows/manifests/webhook-eventsource.yaml)) |
+| kagent agents → OpenAI | API key on `ModelConfig.apiKeySecret` | `kagent-openai` ([modelconfig.yaml](environments/kind/kagent/manifests/modelconfig.yaml)) |
+
+---
+
+## 5. Platform & infrastructure auth
+
+### 5.1 Keycloak operator ↔ Keycloak
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant O as Keycloak operator
+  participant K as Keycloak (master realm)
+  participant P as Keycloak (platform realm)
+  O->>K: client_credentials - keycloak-operator (spec.bootstrapAdmin.service)
+  K-->>O: admin token
+  O->>P: client-admin-api v2 - create/update KeycloakOIDCClient clients
+  Note over O,P: KeycloakRealmImport runs once - skips an existing realm
+```
+
+- `spec.bootstrapAdmin.user.secret: keycloak-bootstrap-admin` (human break-glass)
+  and `spec.bootstrapAdmin.service.secret: keycloak-admin` (operator service
+  account), both ESO-materialised —
+  [keycloak-instance.yaml](environments/kind/keycloak/manifests/keycloak-instance.yaml),
+  [db-secrets.yaml](environments/kind/keycloak/manifests/db-secrets.yaml).
+- Realm import is **bootstrap only** — see
+  [platforms/keycloak/README.md "Updating an existing realm"](../platforms/keycloak/README.md).
+
+### 5.2 Databases (CloudNativePG)
+
+| Database | Auth | Secret | Network |
+| --- | --- | --- | --- |
+| `keycloak-db` | SCRAM-SHA-256, `pg_hba host all all all scram-sha-256` (no TLS yet; `hostssl` + client certs planned) | `keycloak-db-app` (ESO); `keycloak-db-superuser` break-glass DBA | **NetworkPolicy** `allow-only-keycloak-to-postgres` |
+| `kagent-db` | SCRAM-SHA-256 | CNPG-generated `kagent-db-app` (mounted as URI file) | — |
+| Argo Workflows DB | CNPG app owner `argo_workflows`, superuser disabled | CNPG-generated | — |
+
+### 5.3 External Secrets — how secrets reach the cluster
+
+```mermaid
+flowchart LR
+  subgraph kind [kind]
+    V[("product-local-vault Secret<br/>seeded by scripts/bootstrap/deploy-*.sh")]
+    SS[SecretStore kubernetes provider<br/>per namespace]
+    SA[ServiceAccount + Role<br/>get on the vault Secret only]
+    SS -- SA token --> V
+    SA --- SS
+  end
+  subgraph devprod [dev / prod]
+    CSS[ClusterSecretStore aws-secrets-manager]
+    PI[EKS Pod Identity<br/>external-secrets SA]
+    SM[(AWS Secrets Manager<br/>devenv-env/product)]
+    CSS -- Pod Identity creds --> SM
+    PI --- CSS
+  end
+  ES[ExternalSecret in product ns] --> SS
+  ES --> CSS
+  ES --> K8S[Kubernetes Secret consumed by app]
+```
+
+Some kind products skip ESO and use an inline **local-dev Secret pair** (Kafka,
+agentgateway, Argo Workflows) when there is no shared vault entry to keep in sync.
+
+### 5.4 Kubernetes & cloud identity
+
+| Identity | Mechanism | Where |
+| --- | --- | --- |
+| Argo CD controller | Namespace-scoped install (`createClusterRoles: false`); per-product `Role` in each prereq bundle; narrow bootstrap `ClusterRole` for CRDs/webhooks/namespaces/PVs | `environments/<env>/<product>/manifests/prereq/argocd-rbac.yaml`, [bootstrap/templates/cluster-rbac.yaml](bootstrap/templates/cluster-rbac.yaml) |
+| Argo CD projects | AppProject `<env>` (destination allow-list); scoped `keycloak-tenant` with empty `clusterResourceWhitelist` | [environments/kind/bootstrap/values.yaml](environments/kind/bootstrap/values.yaml) |
+| AWS controllers | EKS Pod Identity, one IAM role per ServiceAccount (ESO, EBS CSI, LB controller, cluster-autoscaler, external-dns, `argo-workflows`, `argo-workflows-server`) | [terraform/modules/platform/main.tf](terraform/modules/platform/main.tf) |
+| Image pulls | Node-level (kind kubelet `config.json` → GHCR; EKS node role → ECR). No `imagePullSecrets`. | `kind/scripts/deploy-kind.sh`, Terraform node groups |
+| CI → AWS | GitHub Actions OIDC (`id-token: write`) → `vars.AWS_TERRAFORM_ROLE_ARN` | [.github/workflows/terraform-plan.yml](../.github/workflows/terraform-plan.yml) |
+| CI → GHCR | `GITHUB_TOKEN` (`packages: write`); PRs via `MIRROR_IMAGES_PR_TOKEN` | [.github/workflows/mirror-images.yml](../.github/workflows/mirror-images.yml) |
+
+### 5.5 Network-level controls
+
+There is **no service mesh / mTLS**; TLS ends at kgateway. Where an in-cluster
+endpoint is sensitive, a NetworkPolicy limits who can connect:
+
+| Policy | Protects | Allows |
+| --- | --- | --- |
+| `allow-only-keycloak-to-postgres` (`keycloak`) | Keycloak DB :5432/:8000 | Keycloak pods, CNPG replicas, `cnpg-system` |
+| `agentgateway-ui-admin` (`agentgateway`) | agentgateway admin :15000 | oauth2-proxy only; all other ports open |
+| `kagent-ui-ingress` (`kagent-system`) | kagent UI :8080 | kagent oauth2-proxy only |
+| `kagent-controller-ingress` (`kagent-system`) | kagent controller :8083 | agentgateway proxy, kagent UI, kagent-managed agent pods |
+| `kafka-network-policy-kafka` (Strimzi-generated, `kafka`) | Kafka brokers | :9090/:9091 Strimzi components only; :9095 `kgateway-system` only (`networkPolicyPeers`) |
+
+Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
+`enableNetworkPolicy` ([terraform/modules/eks-addons/main.tf](terraform/modules/eks-addons/main.tf)).
+
+---
+
+## 6. kind vs dev/prod
+
+| Concern | kind | dev / prod |
+| --- | --- | --- |
+| Issuer | `https://iam.local/realms/platform` | `https://iam.dev.example.com/...` / `https://iam.example.com/...` |
+| Edge TLS | self-signed (`deploy-kgateway.sh`), apps set `insecure/skip-verify` for the issuer | CA-signed; no skip-verify |
+| In-cluster issuer resolution | CoreDNS rewrite `iam.local` → kgateway | real DNS |
+| Client / proxy secrets | inline `change-me-*` or ESO over `*-local-vault` | ESO from AWS Secrets Manager `devenv-<env>/<product>` |
+| Users | seeded `argocd-admin` (also in `kagent-users`), `agentgateway-user` | none seeded — federate a corporate IdP into groups |
+| JWKS fetch | in-cluster `keycloak-service:8080` (HTTP) | same (public JWKS optional once CA trusted) |
+| Cloud identity | n/a | EKS Pod Identity |
+| NetworkPolicy enforcement | kindnet | VPC CNI with `enableNetworkPolicy` |
+
+---
+
+## 7. Known gaps / hardening backlog
+
+- No mTLS in-cluster; Keycloak ↔ Postgres is SCRAM without TLS.
+- kagent controller still decodes JWTs without verifying them; agents and the
+  UI's server-side calls reach it directly (contained by NetworkPolicy). Adopt
+  upstream controller-side validation when available.
+- agentgateway East/West: `audiences` unset; CEL authorization only on the
+  kagent controller route so far.
+- Realm import is bootstrap-only — realm changes on existing clusters need `kcadm`
+  (or a future keycloak-config-cli hook).
+- kind secrets are committed placeholders (`change-me-*`) by design.
+
+---
+
+## 8. Mock OAuth (kind only)
+
+[environments/kind/mock-oauth](environments/kind/mock-oauth/README.md) serves a
+static JWKS from kgateway and mints RS256 test tokens with `mint-token.sh`, for
+exercising JWT validation without Keycloak. Not used in dev/prod.
+
+---
+
+## 9. Adding a product — auth checklist
+
+1. **Classify** each caller: human (SSO) or machine (M2M), and whether the app
+   can do OIDC natively.
+2. **Client**: ship a product-owned `KeycloakOIDCClient` in
+   `<product>/manifests/keycloak-client.yaml` (STANDARD for browsers,
+   SERVICE_ACCOUNT for M2M). Never add product clients to the realm import.
+3. **Roles/groups**: if the app authorizes on roles, add a realm role + group +
+   `microprofile-jwt` scope mapping to every env's realm import **and** apply it
+   once with `kcadm` on existing realms.
+4. **Secret**: shared between Keycloak and an in-cluster consumer → one source
+   (ESO; inline pair on kind is acceptable). dev/prod always ESO/AWS SM.
+5. **No native OIDC?** put an oauth2-proxy in front (§3.3), restrict with
+   `allowed-groups`, and make sure the upstream isn't reachable around the proxy.
+6. **Resource server?** validate JWTs via in-cluster JWKS and the public `iss`.
+7. **Cloud access?** EKS Pod Identity role in Terraform — no static keys.
+8. **Document it here**: add a [summary table](#1-summary-table--every-component-that-does-auth)
+   row, a pattern subsection or a "differences" row, and a mermaid diagram if
+   the flow is new.

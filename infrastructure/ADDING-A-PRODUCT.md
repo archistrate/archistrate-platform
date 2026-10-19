@@ -23,7 +23,8 @@ exact file, a template, and the gotchas.
   authorization) and, in dev/prod, an **S3 artifact repository via EKS Pod
   Identity**. See [platforms/argo-workflows/README.md](../platforms/argo-workflows/README.md).
 
-Related docs: [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
+Related docs: [AUTH.md](AUTH.md) (authentication/authorization across all
+products — update it when you add one), [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
 bootstrap chart — PRIMARY path), [UPGRADING.md](UPGRADING.md)
 (canonical chart/image upgrade DevOps process), [platforms/postgres/docs/README.md](../platforms/postgres/docs/README.md)
 (GitOps upgrade flow), [releases/README.md](releases/README.md) (legacy app-of-apps),

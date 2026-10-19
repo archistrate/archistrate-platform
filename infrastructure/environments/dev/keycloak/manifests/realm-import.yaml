@@ -1,9 +1,18 @@
 # ---------------------------------------------------------------------------
-# Keycloak realm import — Argo CD SSO client (dev / EKS).
+# Keycloak realm import — `platform` realm bootstrap (dev / EKS).
 #
-# Creates the `platform` realm with a confidential `argocd` OIDC client and an
-# `argocd-admins` group used by Argo CD RBAC (group -> role:admin). The operator
-# applies this via a one-shot import Job against the RUNNING instance.
+# Creates the `platform` realm with the bootstrap `argocd` OIDC client and the
+# realm-level identity products authorize on: groups `argocd-admins`,
+# `argo-workflows-admins`, `agentgateway-ui-users`, `kagent-users` and their
+# realm roles (exposed via the microprofile-jwt `groups` claim). Product OIDC
+# clients are NOT here — each product ships its own KeycloakOIDCClient.
+# No seeded users: map real users into the groups (e.g. via a federated IdP).
+# The operator applies this via a one-shot import Job against the RUNNING instance.
+#
+# BOOTSTRAP ONLY: the import skips a realm that already exists, so a change here
+# syncs in Argo CD but never reaches a live realm. Fresh clusters get everything
+# below; apply additions to an existing realm once with kcadm
+# (platforms/keycloak/README.md "Updating an existing realm").
 #
 # SECURITY (dev/prod): the client `secret` below is a PLACEHOLDER. Before a real
 # deployment, provision the client with the `KeycloakOIDCClient` CRD using
@@ -55,17 +64,31 @@ spec:
       realm:
         - name: argo-workflows-admin
           description: Admin in the Argo Workflows UI (SSO RBAC).
+        # Checked by the agentgateway UI oauth2-proxy (allowed-groups).
+        - name: agentgateway-ui-viewer
+          description: May sign in to the read-only agentgateway UI.
+        # Checked by kagent's oauth2-proxy and the agentgateway route to the controller.
+        - name: kagent-user
+          description: May sign in to kagent and call its controller API.
     groups:
       - name: argocd-admins
       - name: argo-workflows-admins
         realmRoles:
           - argo-workflows-admin
+      - name: agentgateway-ui-users
+        realmRoles:
+          - agentgateway-ui-viewer
+      - name: kagent-users
+        realmRoles:
+          - kagent-user
     # Operator-created clients have fullScopeAllowed=false, so a role only reaches
     # the token if a scope maps it; without this `groups` is omitted entirely.
     scopeMappings:
       - clientScope: microprofile-jwt
         roles:
           - argo-workflows-admin
+          - agentgateway-ui-viewer
+          - kagent-user
     # NOTE (dev/prod): prefer federating real admins from a corporate IdP into
     # the `argocd-admins` group over seeding a static-password user. A seeded
     # break-glass user, if kept, must have its password sourced from AWS Secrets

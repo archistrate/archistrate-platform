@@ -154,15 +154,31 @@ kagent authenticates users through the shared Keycloak `platform` realm (the sam
 issuer Argo CD uses), using the chart's bundled **oauth2-proxy** subchart.
 
 - **oauth2-proxy** (`kagent-system`) validates the Keycloak login and forwards
-  the JWT on the `Authorization` header; the **controller** trusts it via
-  `controller.auth.mode: trusted-proxy`.
+  the JWT on the `Authorization` header; the **controller** runs in
+  `controller.auth.mode: trusted-proxy`, which **decodes that JWT without
+  verifying its signature or expiry**.
+- **Who may sign in** — only users with realm role `kagent-user` (group
+  `kagent-users`, in the realm import). oauth2-proxy requests
+  `openid profile email microprofile-jwt` (realm roles arrive in `groups`) and
+  sets `allowed-group: kagent-user`. `cookie-refresh: 4m` keeps the forwarded
+  token fresh (Keycloak's default token lifetime is 5m).
+- **Controller API behind agentgateway** — oauth2-proxy sends `/api/` to the
+  agentgateway East/West Gateway instead of the UI nginx. agentgateway verifies
+  the JWT (Gateway-level Strict `AgentgatewayPolicy`), requires `kagent-user`
+  (route `AgentgatewayPolicy`), strips `X-Agent-Name`/`X-User-Id`, then forwards
+  to `kagent-controller:8083`
+  ([controller-gateway.yaml](../../infrastructure/environments/kind/kagent/manifests/controller-gateway.yaml)).
+  `/api/agentharnesses/` stays on the UI path (it is skip-auth, no token).
+- **NetworkPolicies** ([networking.yaml](../../infrastructure/environments/kind/kagent/manifests/networking.yaml)) —
+  the UI accepts traffic only from oauth2-proxy; the controller only from
+  agentgateway, the UI (server-side calls) and kagent-managed agent pods. Agents
+  and the UI still reach the controller directly with unverified tokens; that is
+  the remaining trust boundary until upstream support below.
 - **Client** — kagent **owns its own** confidential `kagent` client as a
   [`KeycloakOIDCClient` CR](../../infrastructure/environments/kind/kagent/manifests/keycloak-client.yaml)
   delivered by the kagent tier (into the `keycloak` namespace, where the
   Keycloak CR + its secretRef must live), **not** embedded in the keycloak realm
-  import. `metadata.name` is the clientId. The requested scope is
-  `openid profile email` (no `groups` — the CRD can't declare a group mapper and
-  kagent does no group-based authz).
+  import. `metadata.name` is the clientId.
 - **Secrets (ESO, one source of truth)** — the client secret and oauth2-proxy
   cookie secret are generated once into the kagent vault (`kagent-local-vault`,
   seeded by [deploy-kagent.sh](../../scripts/bootstrap/deploy-kagent.sh)) and
@@ -183,6 +199,15 @@ issuer Argo CD uses), using the chart's bundled **oauth2-proxy** subchart.
 > Secret and the generated client/cookie secrets never leave the cluster. In
 > dev/prod, point the ESO SecretStore at a real vault (Azure Key Vault / AWS SM)
 > — the ExternalSecrets and consumers stay unchanged.
+
+> **TODO — adopt upstream controller-side JWT validation.** kagent (0.9.10)
+> offers only `unsecure` and `trusted-proxy` auth modes, so the controller itself
+> never verifies a token; agentgateway + NetworkPolicies compensate. When kagent
+> ships a mode that validates JWTs against the issuer/JWKS (signature, expiry,
+> audience), switch `controller.auth.mode` to it, then reconsider the
+> agentgateway hop (`controller-gateway.yaml`, the oauth2-proxy `/api/` upstream)
+> and relax the controller NetworkPolicy. Track kagent's
+> `docs/architecture/oidc-proxy-authentication.md` and release notes.
 
 ### Secret management: how prod-like is this?
 

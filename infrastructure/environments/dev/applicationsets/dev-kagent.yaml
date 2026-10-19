@@ -7,6 +7,7 @@
 #      keycloak client
 #    1 dedicated CloudNativePG database (kagent-db, 2 HA replicas)
 #    2 controller/UI/oauth2-proxy + UI HTTPRoute (depend on the DB being Healthy)
+#      + controller API route via agentgateway (strict JWT; needs the agentgateway tier)
 # ---------------------------------------------------------------------------
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -164,6 +165,17 @@ spec:
             type: path
             path: infrastructure/environments/dev/kagent/manifests
             directoryInclude: networking.yaml
+          - name: dev-kagent-controller-gateway
+            namespace: kagent-system
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/kagent/manifests
+            directoryInclude: controller-gateway.yaml
   template:
     metadata:
       name: dev-kagent-placeholder

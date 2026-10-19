@@ -1,0 +1,69 @@
+# ---------------------------------------------------------------------------
+# kagent controller API behind agentgateway (strict JWT).
+#
+# The kagent controller runs in `trusted-proxy` mode: it decodes the forwarded
+# JWT WITHOUT verifying signature or expiry. So the browser's /api/ calls are
+# sent by kagent's oauth2-proxy to the agentgateway East/West Gateway instead of
+# straight to the UI nginx -> controller. There:
+#   * the Gateway-level AgentgatewayPolicy (agentgateway/manifests/
+#     keycloak-jwt-policy.yaml, mode Strict) verifies the Keycloak JWT;
+#   * the route policy below additionally requires realm role `kagent-user`;
+#   * X-Agent-Name / X-User-Id are stripped (as the UI nginx does) so a user
+#     can't select the controller's agent-impersonation path.
+# NetworkPolicies in networking.yaml stop callers from going around this.
+# Requires the agentgateway tier (CRDs + Gateway); Argo CD retries until it exists.
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kagent-controller-api
+  namespace: kagent-system
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      namespace: agentgateway
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - X-Agent-Name
+              - X-User-Id
+      # Same as the kagent edge route: agents run stream:false, LLM replies are slow.
+      timeouts:
+        request: 300s
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: kagent-controller
+          port: 8083
+          weight: 1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: kagent-controller-api
+  namespace: kagent-system
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: kagent-controller-api
+  traffic:
+    authorization:
+      action: Allow
+      policy:
+        # Realm roles arrive in `groups` via the microprofile-jwt scope.
+        matchExpressions:
+          - "'kagent-user' in jwt.groups"

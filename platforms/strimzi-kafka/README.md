@@ -67,10 +67,14 @@ This is **KRaft**, not ZooKeeper. The cluster-wide replication factors in the
 `kind/scripts/deploy-kind.sh` creates `/opt/strimzi-kafka-data/node-{0,1,2}` as
 bind-mounts in the kind worker (persisted across `kind delete`) before Argo CD
 applies the local PVs. The kubelet uses its mounted registry config to pull the
-mirrored broker image. Internal endpoints:
-`kafka-kafka-bootstrap.kafka.svc.cluster.local:9092` (plaintext) / `:9093`
-(TLS). The external OAuth listener uses SASL/OAUTHBEARER; Strimzi issues no
-client credential Secret — clients present a Keycloak access token instead.
+mirrored broker image. There are **no unauthenticated listeners**: the only
+client listener is the OAuth one (`:9095`, SASL/OAUTHBEARER), reachable only
+from kgateway (`networkPolicyPeers` on Strimzi's generated NetworkPolicy).
+Brokers, controllers and Strimzi operators use Strimzi's internal mTLS listeners
+(`:9090`/`:9091`). If an in-cluster app needs Kafka, add an authenticated
+internal listener (OAuth or `authentication: type: tls`) rather than a plain one.
+Strimzi issues no client credential Secret for OAuth — clients present a
+Keycloak access token instead (see [infrastructure/AUTH.md](../../infrastructure/AUTH.md)).
 
 ## External kind access (kgateway, TLSRoute + SNI)
 

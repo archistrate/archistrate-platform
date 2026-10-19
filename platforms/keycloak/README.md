@@ -303,6 +303,47 @@ Because `KeycloakRealmImport` only creates realms, an already-imported realm
 needs the role + group added once by hand — see
 [platforms/argo-workflows/README.md "SSO"](../argo-workflows/README.md#sso-keycloak-oidc).
 
+## agentgateway UI SSO (product-owned client)
+
+Same shape as Argo Workflows: agentgateway owns the `agentgateway-ui`
+`KeycloakOIDCClient`
+([environments/kind/agentgateway/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/agentgateway/manifests/keycloak-client.yaml)),
+and its oauth2-proxy only admits users whose `microprofile-jwt` `groups` claim
+contains realm role `agentgateway-ui-viewer`. The realm import adds that role,
+group `agentgateway-ui-users`, the scope mapping, and (kind only) the seeded
+`agentgateway-user` / `change-me-agentgateway-user`.
+
+## Updating an existing realm
+
+The realm import is **bootstrap only**: the operator's import Job skips a realm
+that already exists, so edits to `realm-import.yaml` sync in Argo CD but never
+reach a live realm. Fresh clusters get the whole file; for an existing realm,
+apply the same additions once with `kcadm` (all commands are against `platform`):
+
+```bash
+NS=keycloak; POD=keycloak-0
+USER=$(kubectl -n $NS get secret keycloak-bootstrap-admin -o jsonpath='{.data.username}' | base64 -d)
+PASS=$(kubectl -n $NS get secret keycloak-bootstrap-admin -o jsonpath='{.data.password}' | base64 -d)
+KC="kubectl -n $NS exec $POD -- /opt/keycloak/bin/kcadm.sh"
+$KC config credentials --server http://localhost:8080 --realm master --user "$USER" --password "$PASS"
+
+ROLE=agentgateway-ui-viewer; GROUP=agentgateway-ui-users   # adjust per product
+$KC create roles  -r platform -s name=$ROLE
+$KC create groups -r platform -s name=$GROUP
+$KC add-roles     -r platform --gname $GROUP --rolename $ROLE
+# operator-created clients have fullScopeAllowed=false: map the role into microprofile-jwt
+SID=$($KC get client-scopes -r platform --fields id,name | python3 -c 'import sys,json;print(next(s["id"] for s in json.load(sys.stdin) if s["name"]=="microprofile-jwt"))')
+$KC create client-scopes/$SID/scope-mappings/realm -r platform -b "[$($KC get roles/$ROLE -r platform --fields id,name)]"
+
+# kind only: seed a test user and join it to the group
+NEWUSER=agentgateway-user
+$KC create users -r platform -s username=$NEWUSER -s enabled=true -s email=$NEWUSER@example.com -s emailVerified=true
+$KC set-password -r platform --username $NEWUSER --new-password change-me-$NEWUSER
+UID_=$($KC get users -r platform -q username=$NEWUSER --fields id --format csv --noquotes)
+GID=$($KC get groups -r platform -q search=$GROUP --fields id --format csv --noquotes)
+$KC update users/$UID_/groups/$GID -r platform -s realm=platform -s userId=$UID_ -s groupId=$GID -n
+```
+
 ---
 
 ## Local access
@@ -370,5 +411,6 @@ kubectl -n keycloak get keycloak,cluster,statefulset,networkpolicy
 - **Secrets are placeholders** (`change-me-…`). Rotate them and, in dev/prod,
   swap the ESO SecretStore provider to a real vault and provision the OIDC client
   secret via `KeycloakOIDCClient`/vault rather than inline in Git.
-- **Realm import** only works against the **real DB** (not `dev-file`); it
-  re-imports on generation change and does not revert manual Admin Console edits.
+- **Realm import** only works against the **real DB** (not `dev-file`) and is
+  **bootstrap only**: it skips an existing realm, so later edits need `kcadm`
+  (see "Updating an existing realm").

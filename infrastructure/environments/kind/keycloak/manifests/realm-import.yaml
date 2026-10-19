@@ -1,14 +1,20 @@
 # ---------------------------------------------------------------------------
-# Keycloak realm import — Argo CD SSO client.
+# Keycloak realm import — `platform` realm bootstrap (kind).
 #
-# Creates the `platform` realm with a confidential `argocd` OIDC client and an
-# `argocd-admins` group used by Argo CD RBAC (group -> role:admin). The operator
+# Creates the `platform` realm with the bootstrap `argocd` OIDC client and the
+# realm-level identity products authorize on: groups `argocd-admins`,
+# `argo-workflows-admins`, `agentgateway-ui-users`, `kagent-users` and their
+# realm roles (exposed via the microprofile-jwt `groups` claim). Product OIDC
+# clients are NOT here — each product ships its own KeycloakOIDCClient.
+# kind also seeds test users (argocd-admin, agentgateway-user). The operator
 # applies this via a one-shot import Job against the RUNNING instance — this
 # works because we use a real Postgres DB (it does NOT work with db.vendor
 # dev-file, where the import runs against a throwaway H2 file).
 #
-# Re-applying only re-imports on generation change; edits made in the Admin
-# Console to an already-imported realm are NOT reverted unless metadata bumps.
+# BOOTSTRAP ONLY: the import skips a realm that already exists, so a change here
+# syncs in Argo CD but never reaches a live realm. Fresh clusters get everything
+# below; apply additions to an existing realm once with kcadm
+# (platforms/keycloak/README.md "Updating an existing realm").
 #
 # SECURITY NOTE: the client `secret` is inlined here for LOCAL dev convenience.
 # In dev/prod, provision the client with the `KeycloakOIDCClient` CRD using
@@ -65,19 +71,33 @@ spec:
       realm:
         - name: argo-workflows-admin
           description: Admin in the Argo Workflows UI (SSO RBAC).
+        # Checked by the agentgateway UI oauth2-proxy (allowed-groups).
+        - name: agentgateway-ui-viewer
+          description: May sign in to the read-only agentgateway UI.
+        # Checked by kagent's oauth2-proxy and the agentgateway route to the controller.
+        - name: kagent-user
+          description: May sign in to kagent and call its controller API.
     groups:
       - name: argocd-admins
       - name: argo-workflows-admins
         realmRoles:
           - argo-workflows-admin
+      - name: agentgateway-ui-users
+        realmRoles:
+          - agentgateway-ui-viewer
+      - name: kagent-users
+        realmRoles:
+          - kagent-user
     # Operator-created clients have fullScopeAllowed=false, so a role only reaches
     # the token if a scope maps it; without this `groups` is omitted entirely.
     scopeMappings:
       - clientScope: microprofile-jwt
         roles:
           - argo-workflows-admin
-    # Seed a break-glass-adjacent SSO admin for testing the Argo CD / Argo
-    # Workflows login flows.
+          - agentgateway-ui-viewer
+          - kagent-user
+    # Seeded kind test users: Argo CD / Argo Workflows admin, and an agentgateway
+    # UI-only user.
     users:
       - username: argocd-admin
         enabled: true
@@ -88,7 +108,20 @@ spec:
         groups:
           - /argocd-admins
           - /argo-workflows-admins
+          - /kagent-users
         credentials:
           - type: password
             value: change-me-argocd-admin
+            temporary: false
+      - username: agentgateway-user
+        enabled: true
+        email: agentgateway-user@example.com
+        emailVerified: true
+        firstName: Agentgateway
+        lastName: User
+        groups:
+          - /agentgateway-ui-users
+        credentials:
+          - type: password
+            value: change-me-agentgateway-user
             temporary: false

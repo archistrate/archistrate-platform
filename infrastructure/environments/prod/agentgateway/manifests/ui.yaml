@@ -18,7 +18,8 @@
 #
 # The `agentgateway-ui` Keycloak client is owned by this product
 # (keycloak-client.yaml); oauth2-proxy creds live in ui-secrets.yaml (wave 0).
-# Any authenticated platform-realm user may view the UI (email-domain "*").
+# Only users with the `agentgateway-ui-viewer` realm role (group
+# `agentgateway-ui-users`, realm-import.yaml) may sign in.
 #
 # Host setup: covered by the existing *.example.com Route53 record + CA-signed
 # edge certificate — no per-host DNS/TLS change.
@@ -117,8 +118,13 @@ spec:
               value: 0.0.0.0:4180
             - name: OAUTH2_PROXY_EMAIL_DOMAINS
               value: "*"
+            # microprofile-jwt carries realm roles in the `groups` claim.
             - name: OAUTH2_PROXY_SCOPE
-              value: openid profile email
+              value: openid profile email microprofile-jwt
+            - name: OAUTH2_PROXY_OIDC_GROUPS_CLAIM
+              value: groups
+            - name: OAUTH2_PROXY_ALLOWED_GROUPS
+              value: agentgateway-ui-viewer
             - name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD
               value: S256
             - name: OAUTH2_PROXY_COOKIE_SECURE

@@ -218,10 +218,17 @@ oauth2-proxy:
       value: "https://iam.dev.example.com/realms/platform"
     - name: OIDC_REDIRECT_URL
       value: "https://kagent.dev.example.com/oauth2/callback"
+    # /api/ goes via agentgateway (strict JWT + kagent-user check) to the controller;
+    # harness gateway calls are skip-auth (no token), so they keep the UI path.
     - name: UPSTREAM_URL
-      value: "http://kagent-ui:8080"
+      value: "http://kagent-ui:8080/,http://agentgateway.agentgateway.svc.cluster.local:8080/api/,http://kagent-ui:8080/api/agentharnesses/"
   extraArgs:
     # dev uses a CA-signed cert on iam.dev.example.com, so no ssl-insecure-skip-verify.
-    scope: "openid profile email"
+    # microprofile-jwt carries realm roles in `groups`; only kagent-user may sign in.
+    scope: "openid profile email microprofile-jwt"
+    oidc-groups-claim: groups
+    allowed-group: kagent-user
+    # Refresh before Keycloak's 5m token expiry: agentgateway rejects expired JWTs on /api.
+    cookie-refresh: "4m"
     # Match the kagent HTTPRoute request timeout — agents run stream:false.
     upstream-timeout: "300s"

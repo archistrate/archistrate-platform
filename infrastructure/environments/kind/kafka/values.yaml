@@ -5,19 +5,20 @@
 # The chart bundles Kafka CRDs. This deploys only the operator; Kafka clusters
 # are added later as Kafka custom resources in the kafka namespace.
 # ---------------------------------------------------------------------------
-replicas: 3
+# Single replica, no leader election. The kind host (Docker Desktop linuxkit VM)
+# steps its wall clock forward by 20s+ at times; fabric8's LeaderElector times
+# leases with the wall clock, so every jump made the leader exit (thousands of
+# restarts). No lease = nothing for a clock jump to expire.
+replicas: 1
+leaderElection:
+  enable: false
+# Never run two operators at once during a rollout (no lease to arbitrate).
+deploymentStrategy:
+  type: Recreate
 
 # Operator runs in the strimzi-system namespace and watches the kafka namespace.
 watchNamespaces: [kafka]
 watchAnyNamespace: false
-
-extraEnvs:
-  - name: STRIMZI_LEADER_ELECTION_LEASE_DURATION_MS
-    value: "30000"
-  - name: STRIMZI_LEADER_ELECTION_RENEW_DEADLINE_MS
-    value: "20000"
-  - name: STRIMZI_LEADER_ELECTION_RETRY_PERIOD_MS
-    value: "4000"
 
 # The controller image is mirrored through GHCR. These fields form
 # ghcr.io/senglehardt/images/strimzi-kafka-operator:1.1.0.
@@ -26,17 +27,6 @@ image:
   repository: "senglehardt/images"
   name: "strimzi-kafka-operator"
   tag: "1.1.0"
-
-# 3 workers: hard pod anti-affinity so the 3 operator replicas land on
-# different nodes (real HA spreading) instead of co-locating.
-affinity:
-  podAntiAffinity:
-    requiredDuringSchedulingIgnoredDuringExecution:
-      - labelSelector:
-          matchLabels:
-            name: strimzi-cluster-operator
-            strimzi.io/kind: cluster-operator
-        topologyKey: kubernetes.io/hostname
 
 # For AKS
 # priorityClassName: "system-cluster-critical"
@@ -49,8 +39,9 @@ securityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
 
+# minAvailable: 1 on a single replica would block every node drain.
 podDisruptionBudget:
-  enabled: true
+  enabled: false
 
 operatorNetworkPolicy:
   enabled: true

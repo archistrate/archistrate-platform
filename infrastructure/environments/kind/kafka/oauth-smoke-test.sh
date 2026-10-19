@@ -10,11 +10,13 @@
 #
 # Requires: kubectl (kind context), docker, openssl. Run from the host.
 # Usage: ./oauth-smoke-test.sh
+#        GATEWAY_IP=192.168.1.47 ./oauth-smoke-test.sh   # kind running on another machine
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config_kind}"
+GATEWAY_IP="${GATEWAY_IP:-127.0.0.1}"
 WORK="/tmp/kafka-oauth"
 IMAGE="ghcr.io/senglehardt/images/strimzi-kafka:1.1.0-kafka-4.3.0"
 TOPIC="app-events"
@@ -31,7 +33,7 @@ echo "==> Extracting Strimzi cluster CA (broker TLS)..."
 kubectl get secret kafka-cluster-ca-cert -n kafka -o jsonpath='{.data.ca\.crt}' | base64 -d > "$WORK/kafka-ca.crt"
 
 echo "==> Fetching kgateway cert for iam.local (token-endpoint TLS)..."
-openssl s_client -connect iam.local:443 -servername iam.local </dev/null 2>/dev/null \
+openssl s_client -connect "$GATEWAY_IP:443" -servername iam.local </dev/null 2>/dev/null \
   | openssl x509 > "$WORK/gateway.crt"
 
 echo "==> Building PKCS12 truststore ($WORK/truststore.p12) via the Kafka image's keytool..."
@@ -53,14 +55,14 @@ sed -e "s|REPLACE_WITH_kafka-app_CLIENT_SECRET|${CLIENT_SECRET}|" \
     -e "s|/tmp/kafka-oauth/truststore.p12|/work/truststore.p12|g" \
     "$SCRIPT_DIR/client-oauth.properties" > "$WORK/client-oauth.properties"
 
-# --add-host maps the gateway hostnames to loopback inside the container (with
+# --add-host maps the gateway hostnames to GATEWAY_IP inside the container (with
 # --network host, 127.0.0.1 is the host's loopback where kgateway publishes the
 # :9095 and :443 hostPorts).
-HOSTS=(--add-host iam.local:127.0.0.1
-       --add-host kafka-oauth.local:127.0.0.1
-       --add-host kafka-oauth-broker-0.local:127.0.0.1
-       --add-host kafka-oauth-broker-1.local:127.0.0.1
-       --add-host kafka-oauth-broker-2.local:127.0.0.1)
+HOSTS=(--add-host "iam.local:$GATEWAY_IP"
+       --add-host "kafka-oauth.local:$GATEWAY_IP"
+       --add-host "kafka-oauth-broker-0.local:$GATEWAY_IP"
+       --add-host "kafka-oauth-broker-1.local:$GATEWAY_IP"
+       --add-host "kafka-oauth-broker-2.local:$GATEWAY_IP")
 
 echo "==> Producing 3 messages to '$TOPIC'..."
 printf 'oauth-msg-1\noauth-msg-2\noauth-msg-3\n' | \

@@ -11,14 +11,7 @@ spec:
   kafka:
     version: "4.3.0"
     listeners:
-      - name: plain
-        port: 9092
-        type: internal
-        tls: false
-      - name: tls
-        port: 9093
-        type: internal
-        tls: true
+      # No unauthenticated listeners; brokers/operators use Strimzi's built-in mTLS ones (9090/9091).
       # External OAuth listener, exposed via kgateway TLS passthrough + SNI.
       # type: cluster-ip (not loadbalancer) because kind has no LoadBalancer
       # controller — Strimzi would otherwise block waiting for an ingress IP.
@@ -36,6 +29,11 @@ spec:
         port: 9095
         type: cluster-ip
         tls: true
+        # Strimzi's generated NetworkPolicy: only kgateway (TLS passthrough) may connect.
+        networkPolicyPeers:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kgateway-system
         authentication:
           type: custom
           sasl: true
