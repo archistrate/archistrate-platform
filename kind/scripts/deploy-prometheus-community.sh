@@ -44,7 +44,7 @@ helm upgrade --install "$PROMETHEUS_RELEASE" \
     "$PROMETHEUS_REPO_NAME/prometheus" \
     --namespace "$PROMETHEUS_NAMESPACE" \
     --create-namespace \
-    "${VERSION_ARGS[@]}" \
+    ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} \
     --wait \
     --timeout 10m
 
