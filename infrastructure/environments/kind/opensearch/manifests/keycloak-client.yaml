@@ -1,0 +1,95 @@
+# ---------------------------------------------------------------------------
+# opensearch-owned Keycloak OIDC client (OpenSearch Dashboards SSO) + its
+# ESO-sourced secret.
+#
+# OpenSearch owns its OWN client registration (not the shared realm import),
+# delivered by the opensearch ApplicationSet (kind-opensearch-keycloak-client)
+# into the `keycloak` namespace — the only place the Keycloak operator
+# reconciles clients (keycloakCRName + namespace-local auth.secretRef).
+#
+# The client secret comes from the SAME vault entry Dashboards reads
+# (opensearch-local-vault/dashboards-oidc-client-secret in `opensearch`), via a
+# keycloak-namespace SecretStore whose SA is granted read on that vault by
+# ../manifests/external-secrets.yaml — one source of truth, both sides match.
+#
+# AUTHZ: Dashboards requests the built-in optional `microprofile-jwt` scope;
+# its `groups` claim carries the user's REALM ROLES (opensearch-admin,
+# opensearch-user, opensearch-rag-reader, opensearch-rag-writer — defined +
+# scope-mapped in keycloak/manifests/realm-import.yaml). The security plugin
+# reads them as backend roles (roles_key: groups) and roles_mapping.yml maps
+# them to OpenSearch roles.
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets-opensearch-keycloak
+  namespace: keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: opensearch-keycloak-local
+  namespace: keycloak
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: opensearch
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: external-secrets-opensearch-keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: opensearch-dashboards-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: opensearch-keycloak-local
+    kind: SecretStore
+  target:
+    name: opensearch-dashboards-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: opensearch-local-vault
+        property: dashboards-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: opensearch-dashboards
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: OpenSearch Dashboards
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: opensearch-dashboards-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      # Dashboards security plugin OIDC callback (+ post-logout landing page).
+      - "https://opensearch.local/auth/openid/login"
+      - "https://opensearch.local/app/home"
+    webOrigins:
+      - "https://opensearch.local"

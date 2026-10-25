@@ -83,6 +83,32 @@ charts:
     upstreamRepo: "oci://cr.agentgateway.dev/charts"
     upstreamName: "agentgateway"
     version: "v1.5.0"
+  # cert-manager product (CNCF) — cluster-wide X.509 certificate controller +
+  # trust-manager (CA bundle distribution). A shared platform PKI service:
+  # issues the platform internal CA (ClusterIssuer platform-internal-ca) used by
+  # opensearch (operator webhook + node/client certs) and any future TLS
+  # consumer. Both charts bundle their own CRDs (cert-manager: crds.enabled).
+  - name: cert-manager
+    upstreamRepo: "https://charts.jetstack.io"
+    upstreamName: "cert-manager"
+    version: "v1.21.3"
+  - name: trust-manager
+    upstreamRepo: "https://charts.jetstack.io"
+    upstreamName: "trust-manager"
+    version: "v0.25.0"
+  # opensearch product — the OpenSearch Kubernetes Operator (controller + CRDs,
+  # cluster-wide, opensearch-system) and its companion cluster chart, which
+  # templates an OpenSearchCluster CR (+ Dashboards, security/index CRs) per
+  # instance — the CNPG operator + cluster-chart shape. The operator's
+  # validating webhook takes its serving cert from cert-manager (product above).
+  - name: opensearch-operator
+    upstreamRepo: "https://opensearch-project.github.io/opensearch-k8s-operator/"
+    upstreamName: "opensearch-operator"
+    version: "3.0.14"
+  - name: opensearch-cluster
+    upstreamRepo: "https://opensearch-project.github.io/opensearch-k8s-operator/"
+    upstreamName: "opensearch-cluster"
+    version: "3.3.5"
 
 # ---------------------------------------------------------------------------
 # NOTE — Keycloak has NO Helm chart. The Keycloak Operator ships as a single

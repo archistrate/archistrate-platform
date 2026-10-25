@@ -1,0 +1,15 @@
+{
+  "kind": "index_template",
+  "name": "platform-security-auditlog",
+  "body": {
+    "_meta": { "managed_by": "opensearch-config Job (devenv GitOps)" },
+    "index_patterns": ["security-auditlog-*"],
+    "priority": 50,
+    "template": {
+      "settings": {
+        "index.number_of_shards": 1,
+        "index.number_of_replicas": 1
+      }
+    }
+  }
+}

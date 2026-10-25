@@ -1,0 +1,32 @@
+# ---------------------------------------------------------------------------
+# trust-manager (kind) — chart overrides.
+#
+# Distributes the platform internal CA (Secret platform-internal-ca in the
+# trust namespace `cert-manager`) to consumer namespaces as a ConfigMap via the
+# `platform-ca-bundle` Bundle (manifests/pki/trust-bundle.yaml). Its webhook
+# serving cert is issued by cert-manager, so trust-manager syncs AFTER
+# cert-manager (wave 1 vs 0).
+# ---------------------------------------------------------------------------
+replicaCount: 1
+
+image:
+  repository: "ghcr.io/senglehardt/images/trust-manager"
+  tag: "v0.25.0"
+
+# No public-CA package: bundles carry ONLY the platform CA (no useDefaultCAs),
+# so the cert-manager-package-debian init image is neither needed nor mirrored.
+defaultPackage:
+  enabled: false
+
+app:
+  trust:
+    namespace: cert-manager
+  # Prometheus Operator CRDs are not installed on kind.
+  metrics:
+    service:
+      servicemonitor:
+        enabled: false
+
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { memory: 256Mi }

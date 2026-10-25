@@ -1,0 +1,21 @@
+# ---------------------------------------------------------------------------
+# Image tracking — opensearch-mcp-server (opensearch-mcp-server-py).
+#
+# Upstream publishes only a PyPI package, so the platform BUILDS this image
+# (./Dockerfile; build-images.sh / build-images.yml). Tag == pinned PyPI
+# version. Consumed by the opensearch tier's standalone MCP server Deployment
+# (phase 2), fronted by agentgateway for kagent.
+# ---------------------------------------------------------------------------
+images:
+  - name: opensearch-mcp-server
+    role: mcp-server
+    source: "docker.io/library/python"
+    tag: "0.12.0"
+    build:
+      context: infrastructure/images/opensearch-mcp-server
+      dockerfile: Dockerfile
+      platforms: "linux/amd64,linux/arm64"
+      args:
+        MCP_SERVER_VERSION: "0.12.0"
+        PYTHON_VERSION: "3.13"
+    digest: ""

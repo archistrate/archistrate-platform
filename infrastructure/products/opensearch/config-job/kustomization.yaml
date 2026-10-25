@@ -1,0 +1,22 @@
+# ---------------------------------------------------------------------------
+# opensearch-config — environment-agnostic Kustomize BASE for the platform's
+# OpenSearch REST configuration Job (products/: shared across kind/dev/prod).
+#
+# Each environment overlay (environments/<env>/opensearch/manifests/config/)
+# references this base and adds its own JSON payloads into the
+# `opensearch-config-payloads` ConfigMap (configMapGenerator behavior: merge).
+# The content-hash suffix on both ConfigMaps changes the Job spec whenever a
+# payload or the script changes, and the Job is an Argo CD Sync hook, so every
+# sync that carries a change re-applies the configuration.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: opensearch
+resources:
+  - job.yaml
+configMapGenerator:
+  - name: opensearch-config-script
+    files:
+      - opensearch_config.py
+  - name: opensearch-config-payloads
+    literals: []

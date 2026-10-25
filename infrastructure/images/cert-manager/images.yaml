@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — cert-manager product (cert-manager + trust-manager).
+#
+# cert-manager v1.21.3 runs a controller, webhook and cainjector, plus a
+# startupapicheck post-install hook Job. The acmesolver image is only launched
+# for ACME HTTP-01 challenges (not used yet — the platform issues from an
+# internal CA), but the controller references it by flag, so it is mirrored too
+# to keep every image reference off upstream registries.
+# trust-manager v0.25.0 runs one controller; its default public-CA package init
+# container is DISABLED in the values (defaultPackage.enabled: false), so that
+# image is intentionally not mirrored.
+#
+# Each entry mirrors to <registry.target>/images/<name>:<tag>; the values files
+# under environments/<env>/cert-manager/ reference that mirror.
+# ---------------------------------------------------------------------------
+images:
+  - name: cert-manager-controller
+    role: controller
+    source: "quay.io/jetstack/cert-manager-controller"
+    tag: "v1.21.3"
+    digest: ""
+  - name: cert-manager-webhook
+    role: webhook
+    source: "quay.io/jetstack/cert-manager-webhook"
+    tag: "v1.21.3"
+    digest: ""
+  - name: cert-manager-cainjector
+    role: cainjector
+    source: "quay.io/jetstack/cert-manager-cainjector"
+    tag: "v1.21.3"
+    digest: ""
+  - name: cert-manager-startupapicheck
+    role: startupapicheck
+    source: "quay.io/jetstack/cert-manager-startupapicheck"
+    tag: "v1.21.3"
+    digest: ""
+  - name: cert-manager-acmesolver
+    role: acmesolver
+    source: "quay.io/jetstack/cert-manager-acmesolver"
+    tag: "v1.21.3"
+    digest: ""
+  - name: trust-manager
+    role: trust-manager
+    source: "quay.io/jetstack/trust-manager"
+    tag: "v0.25.0"
+    digest: ""

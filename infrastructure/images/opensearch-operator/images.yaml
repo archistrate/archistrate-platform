@@ -1,0 +1,16 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — opensearch-operator (control plane).
+#
+# The opensearch-operator chart (3.0.14, appVersion 3.0.0) runs a single
+# controller-manager Deployment (the validating webhook is served by the same
+# binary). The data-plane images it provisions (OpenSearch nodes, Dashboards,
+# init helper) are tracked in ../opensearch/images.yaml and pinned in the
+# cluster values — the operator never falls back to upstream defaults because
+# every image field is set explicitly there.
+# ---------------------------------------------------------------------------
+images:
+  - name: opensearch-operator
+    role: operator
+    source: "docker.io/opensearchproject/opensearch-operator"
+    tag: "3.0.0"
+    digest: ""

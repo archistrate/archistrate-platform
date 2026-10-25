@@ -1,0 +1,128 @@
+# ---------------------------------------------------------------------------
+# OpenSearch kind storage + scheduling priority (cluster-scoped, wave -2).
+#
+# One data node per kind worker (3-node cluster: one per worker). The host
+# paths are bind-mounted into the matching worker via kind/kind-config.yaml
+# (filled by kind/scripts/deploy-kind.sh) so data survives kind delete/recreate.
+# Each PV is PRE-BOUND (claimRef) to the operator's deterministic PVC name
+#   data-<cluster>-<nodePool>-<ordinal>  ->  data-opensearch-nodes-{0,1,2}
+# (StatefulSet `opensearch-nodes`, volumeClaimTemplate `data`), so node N always
+# gets its own retained Lucene/cluster-state directory back after a recreate.
+#
+# The operator's BOOTSTRAP pod also requests a small PVC
+# (opensearch-bootstrap-data, 1Gi) from the cluster DEFAULT StorageClass (kind's
+# `standard` local-path provisioner) — it is only used during first cluster
+# formation and is NOT pinned here.
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: opensearch-local-path
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Retained local storage for kind OpenSearch data nodes"
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+# Delay binding until the pod is scheduled so it lands on the node hosting its PV.
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: opensearch-pv-0
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+    opensearch.org/opensearch-cluster: opensearch
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: opensearch-local-path
+  volumeMode: Filesystem
+  claimRef:
+    namespace: opensearch
+    name: data-opensearch-nodes-0
+  local:
+    path: /opt/opensearch-data/node-0
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [distributed-cluster-worker]
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: opensearch-pv-1
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+    opensearch.org/opensearch-cluster: opensearch
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: opensearch-local-path
+  volumeMode: Filesystem
+  claimRef:
+    namespace: opensearch
+    name: data-opensearch-nodes-1
+  local:
+    path: /opt/opensearch-data/node-1
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [distributed-cluster-worker2]
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: opensearch-pv-2
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+    opensearch.org/opensearch-cluster: opensearch
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: opensearch-local-path
+  volumeMode: Filesystem
+  claimRef:
+    namespace: opensearch
+    name: data-opensearch-nodes-2
+  local:
+    path: /opt/opensearch-data/node-2
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [distributed-cluster-worker3]
+---
+# Stateful data tier: scheduled ahead of (and never evicted for) best-effort
+# workloads; does not preempt running pods itself.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: opensearch-data
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+value: 100000
+globalDefault: false
+preemptionPolicy: Never
+description: "OpenSearch data nodes (stateful search/vector tier)."

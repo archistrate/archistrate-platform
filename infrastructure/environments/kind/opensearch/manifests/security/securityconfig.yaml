@@ -1,0 +1,241 @@
+# ---------------------------------------------------------------------------
+# OpenSearch security plugin configuration (kind) — the Git source of truth for
+# authentication, roles, role mappings and audit logging of the shared cluster.
+#
+# Referenced by OpenSearchCluster spec.security.config.securityConfigSecret.
+# The operator merges it into <cluster>-security-config-generated, writes the
+# bcrypt hashes of `admin` + `kibanaserver` from their credentials Secrets
+# (external-secrets.yaml), and applies it with securityadmin (Job
+# opensearch-securityconfig-update) — re-run automatically when this Secret
+# changes. Contains NO credentials, so it is committed as plain YAML.
+#
+# WHY NOT OpensearchRole/OpensearchUserRoleBinding CRDs: operator 3.x deprecates
+# every auxiliary CRD (removed in v4); upstream recommends this securityconfig
+# secret (or Terraform/REST). Roles + mappings therefore live HERE, and access
+# is IDENTITY-DRIVEN: a consumer gets access by holding a Keycloak realm role
+# (or by a mapped ServiceAccount / client-cert subject), not by shipping CRs.
+#
+# AUTHENTICATION CHAIN (config.yml, evaluated by `order`):
+#   0 basic_internal   internal users DB: break-glass `admin` + `kibanaserver`
+#   1 clientcert       mTLS client certs from ClusterIssuer platform-internal-ca;
+#                      username = cert CN (config Job, later Data Prepper)
+#   2 openid_keycloak  Keycloak realm `platform` JWTs — Dashboards SSO, client-
+#                      credentials M2M, and end-user (OBO) tokens. Backend roles
+#                      from the `groups` claim (microprofile-jwt scope).
+#   3 openid_kubernetes  Kubernetes ServiceAccount JWTs (projected token,
+#                      audience `opensearch`) — the Dremio pattern, zero secrets.
+#                      username = system:serviceaccount:<ns>:<sa>.
+# Split-horizon (same as agentgateway): Keycloak stamps iss=https://iam.local/...
+# (frontend URL) but keys are fetched from the IN-CLUSTER Service over HTTP.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Secret
+metadata:
+  name: opensearch-securityconfig
+  namespace: opensearch
+type: Opaque
+stringData:
+  config.yml: |-
+    _meta:
+      type: "config"
+      config_version: 2
+    config:
+      dynamic:
+        http:
+          anonymous_auth_enabled: false
+          xff:
+            enabled: false
+        authc:
+          basic_internal_auth_domain:
+            description: "Internal users DB: break-glass admin + Dashboards server user only"
+            http_enabled: true
+            transport_enabled: true
+            order: 0
+            http_authenticator:
+              type: basic
+              challenge: false
+            authentication_backend:
+              type: intern
+          clientcert_auth_domain:
+            description: "mTLS client certificates issued by the platform internal CA"
+            http_enabled: true
+            transport_enabled: false
+            order: 1
+            http_authenticator:
+              type: clientcert
+              challenge: false
+              config:
+                username_attribute: cn
+            authentication_backend:
+              type: noop
+          openid_keycloak_auth_domain:
+            description: "Keycloak realm platform: Dashboards SSO, client-credentials M2M, OBO user tokens"
+            http_enabled: true
+            transport_enabled: false
+            order: 2
+            http_authenticator:
+              type: openid
+              challenge: false
+              config:
+                subject_key: preferred_username
+                roles_key: groups
+                required_issuer: "https://iam.local/realms/platform"
+                jwks_uri: "http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs"
+                openid_connect_idp:
+                  enable_ssl: false
+            authentication_backend:
+              type: noop
+          openid_kubernetes_auth_domain:
+            description: "Kubernetes ServiceAccount projected tokens (audience opensearch)"
+            http_enabled: true
+            transport_enabled: false
+            order: 3
+            http_authenticator:
+              type: openid
+              challenge: false
+              config:
+                subject_key: sub
+                required_issuer: "https://kubernetes.default.svc.cluster.local"
+                required_audience: "opensearch"
+                jwks_uri: "https://kubernetes.default.svc/openid/v1/jwks"
+                openid_connect_idp:
+                  enable_ssl: true
+                  verify_hostnames: true
+                  pemtrustedcas_filepath: "/usr/share/opensearch/config/kube-root-ca/ca.crt"
+            authentication_backend:
+              type: noop
+        authz: {}
+
+  internal_users.yml: |-
+    _meta:
+      type: "internalusers"
+      config_version: 2
+    # Hashes are injected by the operator from opensearch-admin-credentials /
+    # opensearch-dashboards-credentials. NO other internal users: every human
+    # and workload authenticates via Keycloak, a ServiceAccount JWT or mTLS.
+    admin:
+      reserved: true
+      backend_roles:
+        - "admin"
+      description: "Break-glass administrator (also the operator's API user)"
+    kibanaserver:
+      reserved: true
+      description: "OpenSearch Dashboards server user"
+
+  roles.yml: |-
+    _meta:
+      type: "roles"
+      config_version: 2
+    # Agentic-RAG knowledge base (rag-* indices), read side — agents/MCP tools.
+    platform_rag_read:
+      reserved: false
+      description: "Search the rag-* knowledge-base indices (incl. neural/hybrid queries)"
+      cluster_permissions:
+        - "cluster_composite_ops_ro"
+        - "cluster:admin/opensearch/ml/predict"
+        - "cluster:admin/opensearch/ml/models/get"
+        - "cluster:admin/opensearch/ml/models/search"
+      index_permissions:
+        - index_patterns: ["rag-*"]
+          allowed_actions:
+            - "read"
+            - "indices:admin/mappings/get"
+            - "indices:monitor/settings/get"
+    # Write side — ingestion (Data Prepper, ingestion agents).
+    platform_rag_write:
+      reserved: false
+      description: "Index/update/delete documents in rag-* (ingest pipelines run server-side)"
+      cluster_permissions:
+        - "cluster_composite_ops"
+        - "cluster:admin/opensearch/ml/predict"
+      index_permissions:
+        - index_patterns: ["rag-*"]
+          allowed_actions:
+            - "crud"
+            - "create_index"
+            - "indices:admin/mappings/get"
+            - "indices:admin/mapping/put"
+            - "indices:monitor/settings/get"
+
+  roles_mapping.yml: |-
+    _meta:
+      type: "rolesmapping"
+      config_version: 2
+    # This file REPLACES the image defaults: every mapping the cluster needs is
+    # listed here (incl. kibana_server for the Dashboards server user).
+    all_access:
+      reserved: false
+      backend_roles:
+        - "admin"
+        - "opensearch-admin"
+      users:
+        # opensearch-config Job (clientcert CN) — platform REST config only.
+        - "opensearch-config"
+      description: "Break-glass admin, Keycloak opensearch-admin, platform config Job"
+    security_manager:
+      reserved: false
+      backend_roles:
+        - "opensearch-admin"
+    kibana_server:
+      reserved: true
+      users:
+        - "kibanaserver"
+    kibana_user:
+      reserved: false
+      backend_roles:
+        - "opensearch-admin"
+        - "opensearch-user"
+        - "opensearch-rag-reader"
+        - "opensearch-rag-writer"
+    readall:
+      reserved: false
+      backend_roles:
+        - "opensearch-user"
+    platform_rag_read:
+      reserved: false
+      backend_roles:
+        - "opensearch-rag-reader"
+        - "opensearch-rag-writer"
+    platform_rag_write:
+      reserved: false
+      backend_roles:
+        - "opensearch-rag-writer"
+
+  audit.yml: |-
+    _meta:
+      type: "audit"
+      config_version: 2
+    # Security audit log -> security-auditlog-YYYY.MM.dd indices
+    # (plugins.security.audit.type: internal_opensearch, set by the operator).
+    # Retention: ISM policy `platform-audit-retention` (opensearch-config Job).
+    config:
+      enabled: true
+      audit:
+        enable_rest: true
+        disabled_rest_categories:
+          - "AUTHENTICATED"
+          - "GRANTED_PRIVILEGES"
+        enable_transport: true
+        disabled_transport_categories:
+          - "AUTHENTICATED"
+          - "GRANTED_PRIVILEGES"
+        resolve_bulk_requests: false
+        log_request_body: false
+        resolve_indices: true
+        exclude_sensitive_headers: true
+        ignore_users:
+          - "kibanaserver"
+        ignore_requests: []
+      compliance:
+        enabled: true
+        internal_config: true
+        external_config: false
+        read_metadata_only: true
+        read_watched_fields: {}
+        read_ignore_users:
+          - "kibanaserver"
+        write_metadata_only: true
+        write_log_diffs: false
+        write_watched_indices: []
+        write_ignore_users:
+          - "kibanaserver"

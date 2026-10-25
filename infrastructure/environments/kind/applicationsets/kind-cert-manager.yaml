@@ -1,0 +1,147 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — cert-manager tier (kind). EXPLICIT / static.
+#
+# The platform PKI product (CNCF cert-manager + trust-manager), one namespace
+# (`cert-manager`):
+#   - prereq        namespace + Argo CD namespaced RBAC        — wave -2
+#   - cert-manager  controller/webhook/cainjector + CRDs       — wave 0
+#   - trust-manager controller + Bundle CRD (its webhook cert   — wave 1
+#                   is issued by cert-manager, so it follows it)
+#   - pki           selfSigned Issuer -> platform root CA ->    — wave 2
+#                   ClusterIssuer platform-internal-ca +
+#                   Bundle platform-ca-bundle
+#
+# CROSS-TIER: this is a SHARED platform service. opensearch (and any future TLS
+# consumer) issues from ClusterIssuer `platform-internal-ca` and trusts the
+# `platform-ca-bundle` ConfigMap — keep kind-cert-manager.yaml in
+# applicationSets.include whenever opensearch is deployed.
+#
+# Branch: each element's `targetRevision` is `main`. To track a pushed branch,
+# either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
+# via ARGOCD_TARGET_REVISION=<branch>.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-cert-manager
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: cert-manager
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+  generators:
+    - list:
+        elements:
+          - name: kind-cert-manager-prereq
+            namespace: cert-manager
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/cert-manager/manifests/prereq
+          - name: kind-cert-manager-cert-manager
+            namespace: cert-manager
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/cert-manager
+            releaseName: cert-manager
+            valuesFile: infrastructure/environments/kind/cert-manager/cert-manager-values.yaml
+          - name: kind-cert-manager-trust-manager
+            namespace: cert-manager
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/trust-manager
+            releaseName: trust-manager
+            valuesFile: infrastructure/environments/kind/cert-manager/trust-manager-values.yaml
+          - name: kind-cert-manager-pki
+            namespace: cert-manager
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/cert-manager/manifests/pki
+  template:
+    metadata:
+      name: kind-cert-manager-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: cert-manager
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

@@ -1,0 +1,29 @@
+# ---------------------------------------------------------------------------
+# KIND ONLY — let OpenSearch fetch the Kubernetes ServiceAccount-issuer JWKS
+# without credentials (openid_kubernetes_auth_domain in securityconfig.yaml).
+#
+# The security plugin's openid authenticator fetches jwks_uri anonymously, but
+# the API server's /openid/v1/jwks is only readable by
+# system:service-account-issuer-discovery subjects (authenticated SAs by
+# default). Binding that built-in ClusterRole to system:unauthenticated is the
+# documented Kubernetes approach for public OIDC discovery: it exposes ONLY the
+# PUBLIC signing keys + discovery doc, nothing else.
+#
+# dev/prod (EKS) do NOT need this: the EKS ServiceAccount issuer is a public
+# OIDC endpoint (oidc.eks.<region>.amazonaws.com/id/<id>) and the dev/prod
+# securityconfig points jwks_uri there.
+# ---------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: opensearch-service-account-issuer-discovery
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:service-account-issuer-discovery
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:unauthenticated

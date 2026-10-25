@@ -155,6 +155,58 @@ argo-cd:
         end
         return hs
 
+      # -------------------------------------------------------------------
+      # OpenSearchCluster (opensearch.org/v1) has no built-in Argo health
+      # check, so the cluster app would be Healthy the moment the CR exists and
+      # RollingSync would start the opensearch-config Job (wave 2) against a
+      # cluster that is still bootstrapping. Healthy only when the operator
+      # reports phase RUNNING and the cluster health is green/yellow; red is
+      # Degraded; PENDING/UPGRADING (rolling restarts) are Progressing.
+      # -------------------------------------------------------------------
+      resource.customizations.health.opensearch.org_OpenSearchCluster: |
+        hs = {}
+        hs.status = "Progressing"
+        hs.message = "Waiting for OpenSearchCluster to become RUNNING"
+        if obj.status ~= nil then
+          local phase = obj.status.phase or ""
+          local health = obj.status.health or "unknown"
+          if health == "red" then
+            hs.status = "Degraded"
+            hs.message = "Cluster health is red (phase " .. phase .. ")"
+          elseif phase == "RUNNING" and (health == "green" or health == "yellow") then
+            hs.status = "Healthy"
+            hs.message = "Cluster RUNNING, health " .. health
+          elseif phase ~= "" then
+            hs.message = "Phase " .. phase .. ", health " .. health
+          end
+        end
+        return hs
+
+      # -------------------------------------------------------------------
+      # trust-manager Bundle (cluster-scoped) has no built-in Argo health
+      # check. Healthy once trust-manager reports the bundle Synced to every
+      # target namespace (cert-manager product, platform-ca-bundle).
+      # -------------------------------------------------------------------
+      resource.customizations.health.trust.cert-manager.io_Bundle: |
+        hs = {}
+        hs.status = "Progressing"
+        hs.message = "Waiting for Bundle to sync"
+        if obj.status ~= nil and obj.status.conditions ~= nil then
+          for i, c in ipairs(obj.status.conditions) do
+            if c.type == "Synced" then
+              if c.status == "True" then
+                hs.status = "Healthy"
+                hs.message = c.message or "Bundle synced"
+              elseif c.status == "False" then
+                hs.status = "Degraded"
+                hs.message = c.message or c.reason or "Bundle not synced"
+              end
+              return hs
+            end
+          end
+        end
+        return hs
+
   # No SSO/OIDC for local. Multi-tenant still provides UI + RBAC + projects and
   # the local `admin` user (secret argocd-initial-admin-secret).
   dex:

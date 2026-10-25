@@ -40,6 +40,10 @@ declare -A CHART_VALUES=(
   ["argo-workflows"]="argo-workflows/argo-workflows-values.yaml"
   ["argo-events"]="argo-workflows/argo-events-values.yaml"
   ["agentgateway"]="agentgateway/values.yaml"
+  ["cert-manager"]="cert-manager/cert-manager-values.yaml"
+  ["trust-manager"]="cert-manager/trust-manager-values.yaml"
+  ["opensearch-operator"]="opensearch/operator-values.yaml"
+  ["opensearch-cluster"]="opensearch/cluster-values.yaml"
 )
 
 rc=0

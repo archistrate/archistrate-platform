@@ -10,8 +10,8 @@ This repository follows an **environment‑first GitOps layout**, where each env
 infrastructure/
   bootstrap/        # Argo CD bootstrap umbrella chart — the one manual step (PRIMARY GitOps entry)
   charts/           # vendored Helm charts (unpacked, in git)
-  images/           # per-product image mirror tracking (images.yaml)
-  products/         # vendored, environment-agnostic raw manifests (operators with no Helm chart)
+  images/           # per-product image tracking (images.yaml) + Dockerfiles of platform-built images
+  products/         # environment-agnostic raw manifests / kustomize bases (operators with no Helm chart, config Jobs)
   environments/     # per-environment config + the static ApplicationSets
     kind/
     dev/
@@ -22,6 +22,11 @@ infrastructure/
 ```
 
 Each directory serves a specific purpose in the GitOps workflow.
+
+> **Product design docs** live outside this tree, in the repo-level
+> `platforms/<product>/README.md` (decisions, capabilities matrix, deferred
+> items, runbooks) — e.g. [platforms/opensearch](../platforms/opensearch/README.md),
+> [platforms/cert-manager](../platforms/cert-manager/README.md).
 
 > **GitOps delivery: app-of-applicationsets (primary).** Products are delivered
 > by a self-managed `<env>-applicationsets` root that reconciles the static
@@ -111,8 +116,9 @@ infrastructure/
   environments/
     kind/
       applicationsets/        # one static ApplicationSet per product tier
-        kind-shared-infra.yaml  kind-postgres.yaml  kind-kafka.yaml
-        kind-kagent.yaml        kind-keycloak.yaml  ...
+        kind-shared-infra.yaml  kind-cert-manager.yaml  kind-postgres.yaml
+        kind-kafka.yaml         kind-kagent.yaml        kind-keycloak.yaml
+        kind-opensearch.yaml    ...
       bootstrap/
         values.yaml           # per-env overlay for the bootstrap chart:
                               #   AppProject destinationNamespaces, additionalProjects,
@@ -133,6 +139,18 @@ infrastructure/
       external-secrets/
         operator-values.yaml
         manifests/
+      cert-manager/           # platform PKI product (cert-manager + trust-manager)
+        cert-manager-values.yaml  trust-manager-values.yaml
+        manifests/
+          prereq/
+          pki/                # selfSigned Issuer -> root CA -> ClusterIssuer + trust Bundle
+      opensearch/             # operator + platform-shared cluster (hybrid model)
+        operator-values.yaml  cluster-values.yaml
+        manifests/
+          prereq/             # namespaces, Argo CD RBAC, local PVs, PriorityClass
+          security/           # securityconfig (authn chain, roles, audit)
+          config/             # kustomize overlay: REST payloads for the config Job
+          certificates.yaml  external-secrets.yaml  keycloak-client.yaml  networking.yaml
 ```
 
 Each product folder contains **values files** (Helm overrides for that
@@ -158,12 +176,16 @@ charts/
   argo-cd/
   argo-events/
   argo-workflows/
+  cert-manager/
   cloudnative-pg-operator/
   cloudnative-pg-cluster/
   external-secrets/
   kagent/
   kagent-crds/
+  opensearch-cluster/       # per-instance OpenSearchCluster chart
+  opensearch-operator/
   strimzi-kafka-operator/
+  trust-manager/
 ```
 
 Charts are vendored (not referenced remotely) to ensure:
@@ -190,12 +212,16 @@ images/
   argo-cd/
   argo-events/
   argo-workflows/
+  cert-manager/
   cloudnative-pg-operator/
   cloudnative-pg-cluster/
   external-secrets/
   kagent/
   keycloak/
   keycloak-operator/
+  opensearch/               # images.yaml + Dockerfile (BUILT node image)
+  opensearch-mcp-server/    # images.yaml + Dockerfile (BUILT, PyPI-only upstream)
+  opensearch-operator/
   strimzi-kafka/
 ```
 
@@ -205,7 +231,10 @@ Each `images.yaml` tracks:
 - role (operator, cluster, bootstrap, sidecar, etc.)  
 - source registry  
 - tag  
-- digest (populated by CI after mirroring)  
+- digest (populated by CI after mirroring or building)  
+- `build:` (optional) — the image is **built** by the platform from the
+  `Dockerfile` next to `images.yaml` (`scripts/staging/build-images.sh`, CI
+  `build-images.yml`) instead of mirrored; `source` is then the base image  
 
 This enables:
 
@@ -259,12 +288,16 @@ Some operators ship **no Helm chart** — only a raw install manifest (CRDs + RB
 ```
 products/
   keycloak/operator/
+  opensearch/config-job/    # kustomize BASE: idempotent REST config Job + script
   postgres/
 ```
 
 Unlike `charts/` (templated per environment) these are shared raw manifests
-delivered via a `type: path` ApplicationSet element. See the "Operator WITHOUT a
-Helm chart" section of [ADDING-A-PRODUCT.md](ADDING-A-PRODUCT.md).
+delivered via a `type: path` ApplicationSet element (or referenced as a kustomize
+base by an environment overlay — `environments/<env>/opensearch/manifests/config`
+adds only that environment's JSON payloads). See the "Operator WITHOUT a Helm
+chart" and "REST-only configuration" sections of
+[ADDING-A-PRODUCT.md](ADDING-A-PRODUCT.md).
 
 ---
 
@@ -272,7 +305,8 @@ Helm chart" section of [ADDING-A-PRODUCT.md](ADDING-A-PRODUCT.md).
 ### Chart Pins (mirror source of truth)
 
 `registry.yaml` at the `infrastructure/` root is the **single source of truth**
-for the mirror scripts (`scripts/staging/mirror-charts.sh`, `mirror-images.sh`)
+for the mirror/build scripts (`scripts/staging/mirror-charts.sh`, `mirror-images.sh`,
+`build-images.sh`)
 and their CI workflows: the GHCR target namespace and each vendored chart's
 upstream repo + pinned version. Image tags/digests live per product in
 `images/<name>/images.yaml`.

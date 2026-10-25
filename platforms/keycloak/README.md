@@ -313,12 +313,64 @@ contains realm role `agentgateway-ui-viewer`. The realm import adds that role,
 group `agentgateway-ui-users`, the scope mapping, and (kind only) the seeded
 `agentgateway-user` / `change-me-agentgateway-user`.
 
+## OpenSearch Dashboards SSO (product-owned client)
+
+OpenSearch owns the `opensearch-dashboards` `KeycloakOIDCClient` (STANDARD)
+([environments/kind/opensearch/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/opensearch/manifests/keycloak-client.yaml)).
+Its secret comes through ESO from the same vault key Dashboards reads
+(`opensearch-local-vault` → AWS SM `devenv-<env>/opensearch`). Dashboards uses
+native OIDC and requests `microprofile-jwt`. The OpenSearch security plugin then
+reads the `groups` claim as backend roles, both for Dashboards users and for any
+Keycloak JWT sent to the REST API, which includes client-credentials agents.
+
+| Realm role (group) | OpenSearch access |
+| --- | --- |
+| `opensearch-admin` (`opensearch-admins`) | `all_access` + `security_manager` |
+| `opensearch-user` (`opensearch-users`) | read-only (`readall`) + Dashboards |
+| `opensearch-rag-reader` | search the `rag-*` knowledge base (agents/MCP) |
+| `opensearch-rag-writer` | read/write `rag-*` (ingestion) |
+
+The realm import adds the four roles, the two groups, their scope mappings, and
+(kind only) puts `argocd-admin` in `opensearch-admins`. Existing realms:
+`scripts/bootstrap/sync-keycloak-realm.sh <env>`. Phase 2 will grant
+`opensearch-rag-reader` to the kagent agents' service-account client. See
+[platforms/opensearch/README.md](../opensearch/README.md).
+
 ## Updating an existing realm
 
 The realm import is **bootstrap only**: the operator's import Job skips a realm
 that already exists, so edits to `realm-import.yaml` sync in Argo CD but never
-reach a live realm. Fresh clusters get the whole file; for an existing realm,
-apply the same additions once with `kcadm` (all commands are against `platform`):
+reach a live realm. Fresh clusters get the whole file. For an **existing** realm,
+run the realm-sync script. It applies the SAME file (single source of truth)
+with `kcadm`, idempotently and **additively**:
+
+```bash
+export KUBECONFIG=~/.kube/config-remote          # any cluster; defaults to ~/.kube/config_kind for kind
+scripts/bootstrap/sync-keycloak-realm.sh kind --dry-run   # show what would change
+scripts/bootstrap/sync-keycloak-realm.sh kind             # apply (dev | prod for the cloud envs)
+```
+
+| Synced from `realm-import.yaml` | Behaviour |
+| --- | --- |
+| `roles.realm[]` | create missing realm roles; update descriptions |
+| `groups[]` (+ `realmRoles`) | create missing groups; grant their realm roles |
+| `scopeMappings[]` (`clientScope`) | map realm roles into client scopes (e.g. `microprofile-jwt` — operator-created clients have `fullScopeAllowed=false`, so without it the `groups` claim is empty) |
+| `users[]` | **kind only** (or `--with-users`): create missing users (password only on create) and add group memberships; dev/prod users come from a federated IdP |
+| clients, realm settings, deletions | **not managed** — clients are product-owned `KeycloakOIDCClient`s (plus the bootstrap `argocd` client); remove stale roles/groups by hand |
+
+`scripts/argocd/deploy-applicationsets.sh` (and therefore `deploy-argo-cd.sh`)
+runs it automatically with `--if-ready`, which is a quick no-op when Keycloak or
+the realm isn't up yet. A fresh realm is already complete from the import.
+Verified against Keycloak 26.7.3: on a partial realm it applies the delta, a
+re-run reports 0 changes, and a `fullScopeAllowed=false` client's token carries
+the synced roles in `groups`. Each `kcadm` call starts a JVM in the pod: a run
+that applies ~30 changes takes ~2.5 min, an already-in-sync re-run ~30 s.
+
+**Adding a product's roles:** add the role, group, and `scopeMappings` entry
+(plus the kind user's group) to EVERY env's `realm-import.yaml`, then run the
+script. Long-term this becomes a GitOps job: see AUTH.md §7 (keycloak-config-cli).
+
+Manual fallback (what the script does, for one role/group):
 
 ```bash
 NS=keycloak; POD=keycloak-0

@@ -51,7 +51,10 @@ mkdir -p \
     "$LOCAL_MOUNT/keycloak-db-data/instance-1" \
     "$LOCAL_MOUNT/keycloak-db-data/instance-2" \
     "$LOCAL_MOUNT/kagent-db-data/instance-1" \
-    "$LOCAL_MOUNT/kagent-db-data/instance-2"
+    "$LOCAL_MOUNT/kagent-db-data/instance-2" \
+    "$LOCAL_MOUNT/opensearch-data/node-0" \
+    "$LOCAL_MOUNT/opensearch-data/node-1" \
+    "$LOCAL_MOUNT/opensearch-data/node-2"
 # Let the non-root pod UIDs create their data inside these mounts. Done here —
 # before any pod starts and while you still own these freshly-created dirs (so
 # NO sudo is needed). Local dev only — do NOT use loose permissions on real
@@ -66,7 +69,10 @@ chmod 777 \
     "$LOCAL_MOUNT/keycloak-db-data/instance-1" \
     "$LOCAL_MOUNT/keycloak-db-data/instance-2" \
     "$LOCAL_MOUNT/kagent-db-data/instance-1" \
-    "$LOCAL_MOUNT/kagent-db-data/instance-2"
+    "$LOCAL_MOUNT/kagent-db-data/instance-2" \
+    "$LOCAL_MOUNT/opensearch-data/node-0" \
+    "$LOCAL_MOUNT/opensearch-data/node-1" \
+    "$LOCAL_MOUNT/opensearch-data/node-2"
 
 # Wipe persisted local data that cannot survive a from-scratch recreate. The pods
 # write these dirs as NON-ROOT UIDs (Kafka 1001, NATS 1000, Postgres 26), so a
@@ -81,11 +87,27 @@ chmod 777 \
 #     (client-admin-api:v2) on a FRESH DB -> else kagent SSO "Client not found".
 #   * kagent DB (CNPG) now uses static Retain PVs too; wipe so each recreate
 #     starts from a fresh CNPG cluster (no stale PGDATA mismatch).
+#   * OpenSearch persists its cluster UUID + security index; a fresh
+#     OpenSearchCluster bootstraps a NEW cluster (new admin certs/passwords) and
+#     the old data nodes would refuse to join it.
 docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c '
   rm -rf /data/strimzi-kafka-data/node-0/* /data/strimzi-kafka-data/node-1/* /data/strimzi-kafka-data/node-2/* \
          /data/argo-events-jetstream-data/node-0/* /data/argo-events-jetstream-data/node-1/* /data/argo-events-jetstream-data/node-2/* \
          /data/keycloak-db-data/instance-1/* /data/keycloak-db-data/instance-2/* \
-         /data/kagent-db-data/instance-1/* /data/kagent-db-data/instance-2/*' 2>/dev/null || true
+         /data/kagent-db-data/instance-1/* /data/kagent-db-data/instance-2/* \
+         /data/opensearch-data/node-0/* /data/opensearch-data/node-1/* /data/opensearch-data/node-2/*' 2>/dev/null || true
+
+# --- Host kernel prerequisite: vm.max_map_count (OpenSearch) ----------------
+# kind nodes share the HOST kernel and vm.max_map_count is not namespaced, so
+# OpenSearch's mmap requirement (>= 262144) must be met on the host itself. The
+# OpenSearchCluster sets setVMMaxMapCount: false (no privileged init container).
+# Persisted via /etc/sysctl.d so it survives host reboots.
+OS_MAX_MAP_COUNT=262144
+if [[ "$OSTYPE" != "darwin"* ]] && (( $(sysctl -n vm.max_map_count 2>/dev/null || echo 0) < OS_MAX_MAP_COUNT )); then
+    echo "Setting vm.max_map_count=$OS_MAX_MAP_COUNT on the host (OpenSearch requirement; needs sudo)..."
+    sudo sysctl -w vm.max_map_count=$OS_MAX_MAP_COUNT
+    echo "vm.max_map_count=$OS_MAX_MAP_COUNT" | sudo tee /etc/sysctl.d/99-opensearch.conf >/dev/null
+fi
 
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
 echo "$LOCAL_MOUNT"
@@ -110,6 +132,9 @@ fill_mount /opt/keycloak-db-data/instance-1 "$LOCAL_MOUNT/keycloak-db-data/insta
 fill_mount /opt/keycloak-db-data/instance-2 "$LOCAL_MOUNT/keycloak-db-data/instance-2"
 fill_mount /opt/kagent-db-data/instance-1 "$LOCAL_MOUNT/kagent-db-data/instance-1"
 fill_mount /opt/kagent-db-data/instance-2 "$LOCAL_MOUNT/kagent-db-data/instance-2"
+fill_mount /opt/opensearch-data/node-0 "$LOCAL_MOUNT/opensearch-data/node-0"
+fill_mount /opt/opensearch-data/node-1 "$LOCAL_MOUNT/opensearch-data/node-1"
+fill_mount /opt/opensearch-data/node-2 "$LOCAL_MOUNT/opensearch-data/node-2"
 
 # --- Node-level GHCR auth (kubelet config.json) -----------------------------
 # Generate a Docker config.json from the LOCAL GHCR creds and mount it into the

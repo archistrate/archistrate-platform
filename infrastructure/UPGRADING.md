@@ -8,7 +8,7 @@ image track are independent; they converge at validation.
 
 Scripts live in [`scripts/staging`](../scripts/staging) and
 [`scripts/bootstrap`](../scripts/bootstrap). GitHub Actions:
-`mirror-charts.yml`, `mirror-images.yml`.
+`mirror-charts.yml`, `mirror-images.yml`, `build-images.yml` (platform-built images).
 
 > A product may have **several** charts/components (e.g. an operator + a cluster
 > chart, each with its own values file and image). Apply the relevant track to
@@ -29,6 +29,15 @@ Scripts live in [`scripts/staging`](../scripts/staging) and
 4. **Bump the matching image ref** in the values that consume it —
    `infrastructure/environments/<env>/<product>/<values-file>`. `images.yaml`
    and the values ref move **together**.
+
+> **Platform-built images** (an `images.yaml` entry with a `build:` block, e.g.
+> `opensearch`, `opensearch-mcp-server`): bump the version in BOTH the entry's
+> `tag` and its `build.args` (and any pinned version inside the `Dockerfile`),
+> then verify locally with `DRY_RUN=1 scripts/staging/build-images.sh <component>`.
+> On push, `build-images.yml` (not `mirror-images.yml`) builds + pushes the tag
+> and records the digest. A plugin/package change WITHOUT an upstream version
+> change needs a new tag scheme (prod ECR tags are immutable) — see "Special
+> case — OpenSearch".
 
 ## C. Validate the final state
 
@@ -261,6 +270,77 @@ Two extra checks, because the values carry functional overrides:
    `KeycloakOIDCClient` (no realm-import change on a version bump). The S3
    bucket + Pod Identity roles are Terraform (section "dev/prod (EKS)" below) —
    a chart bump never touches them unless a ServiceAccount name changes.
+
+## Special case — cert-manager (platform PKI product)
+
+cert-manager + trust-manager are normal vendored charts (A–F) with cluster-wide
+blast radius — every product's TLS depends on them:
+
+1. **Read the release notes first** (API removals, CRD changes). Bump
+   `cert-manager` and/or `trust-manager` in [`registry.yaml`](registry.yaml),
+   re-vendor (`scripts/staging/mirror-charts.sh cert-manager trust-manager`) and
+   review the `crd-*.yaml` diff. CRDs are rendered by the chart
+   (`crds.enabled: true`) and **kept** on uninstall (`crds.keep: true`), so a
+   chart sync upgrades them in place.
+2. **All images move together**: bump `images/cert-manager/images.yaml`
+   (controller, webhook, cainjector, startupapicheck, acmesolver to the same
+   `v<x.y.z>`; trust-manager separately) and every `image.tag` in
+   `environments/<env>/cert-manager/*-values.yaml`. Confirm with
+   `helm template … | grep -E 'image:|solver-image'` that nothing points at quay.io.
+3. **Upgrade cert-manager before trust-manager** (waves 0 → 1); trust-manager's
+   webhook certificate is issued by cert-manager.
+4. **Verify after sync**: `kubectl get certificates -A` all `Ready`, `Bundle
+   platform-ca-bundle` `Synced`, and a consumer still serves (e.g. OpenSearch
+   cluster health green).
+
+## Special case — OpenSearch (operator + cluster chart + built image)
+
+Three independently versioned parts — bump them in this order and never skip a
+compatibility row of the operator's matrix
+(<https://github.com/opensearch-project/opensearch-k8s-operator#compatibility>):
+
+1. **Operator** (`opensearch-operator` chart + `images/opensearch-operator`):
+   re-vendor, then review the **CRD diff** (`charts/opensearch-operator/files/*.yaml`,
+   rendered from `templates/crds.yaml`; they are too large for client-side apply —
+   ServerSideApply is already on). Keep `legacyAPI.enabled: false`. Bump
+   `manager.image.tag` in `operator-values.yaml`. Read the release notes for
+   deprecations — the auxiliary CRDs (users/roles/ISM/templates/snapshot
+   policies) are removed in v4; the platform does not use them.
+2. **OpenSearch / Dashboards version** (data plane):
+   - Snapshot first (dev/prod), and **never downgrade** (Lucene indices are not
+     backward compatible). Majors (`3.x → 4.x`) need the upstream
+     breaking-changes review and usually an operator bump.
+   - Bump `images/opensearch/images.yaml`: the `opensearch` entry's `tag` **and**
+     `build.args.OPENSEARCH_VERSION` (the Dockerfile installs the
+     `repository-s3` + `prometheus-exporter` plugins for exactly that version —
+     confirm the exporter release `<version>.0` exists), and the
+     `opensearch-dashboards` tag. They must be **identical**: the
+     opensearch-cluster chart renders `<image>:<version>`.
+   - Bump `cluster.general.version` **and** `cluster.dashboards.version` in
+     `cluster-values.yaml` (lockstep).
+   - Push; wait for `build-images.yml` + `mirror-images.yml`; Argo CD syncs and
+     the operator performs a **quorum-safe rolling restart** (Lua health reports
+     `UPGRADING` → Progressing until RUNNING/green-or-yellow).
+   - Plugin-only rebuild for the SAME OpenSearch version: GHCR accepts an
+     overwritten tag, prod ECR (immutable tags) does not — bump the OpenSearch
+     version instead, or publish under a new image name.
+3. **opensearch-cluster chart**: re-vendor and diff `templates/cluster.yaml`
+   against our values — the chart silently ignores renamed keys and has
+   null-valued defaults the CRD rejects (`dashboards.tls.secret` — we pin
+   `dashboards.tls` explicitly). Render and check:
+
+   ```bash
+   helm template opensearch infrastructure/charts/opensearch-cluster -n opensearch \
+     -f infrastructure/environments/kind/opensearch/cluster-values.yaml \
+     | yq 'select(.kind=="OpenSearchCluster") | .spec.general.image, .spec.dashboards.image, .spec.security'
+   ```
+4. **Security / config payloads** are NOT version-coupled, but re-run the
+   config Job's payloads against the new version on kind (the throwaway test in
+   [platforms/opensearch/README.md](../platforms/opensearch/README.md) §1 applies
+   them twice and expects "unchanged").
+5. **Data Prepper (phase 2)**: the upstream `data-prepper` chart lags the image
+   (chart app 2.8.0 vs image 2.16.x) — bump the image in values independently of
+   the chart and re-check the pipeline schema.
 
 ## Special case — Argo CD itself (the GitOps engine)
 

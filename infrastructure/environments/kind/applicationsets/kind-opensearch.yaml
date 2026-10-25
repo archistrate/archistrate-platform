@@ -1,0 +1,225 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — opensearch tier (kind). EXPLICIT / static.
+#
+# OpenSearch = shared operator (opensearch-system) + the PLATFORM-SHARED
+# cluster (opensearch). Hybrid model: apps that need isolation deploy their own
+# OpenSearchCluster with the same vendored chart in their own namespace.
+#
+#   wave -2  prereq          namespaces, Argo CD RBAC, local PVs + StorageClass,
+#                            PriorityClass opensearch-data
+#   wave  0  operator        opensearch-operator chart (CRDs, webhook)
+#   wave  0  keycloak-client product-owned KeycloakOIDCClient (Dashboards SSO),
+#                            lands in `keycloak`
+#   wave  0  secrets         ExternalSecrets: admin / kibanaserver / Dashboards OIDC
+#   wave  0  certificates    cert-manager Certificates (node, admin, config client)
+#   wave  0  security        securityconfig Secret (authn chain, roles, mappings,
+#                            audit) + kind-only SA-issuer discovery binding
+#   wave  1  cluster         opensearch-cluster chart -> OpenSearchCluster
+#                            `opensearch` (3 nodes) + Dashboards
+#   wave  2  config          opensearch-config Job (REST: settings, templates, ISM)
+#   wave  3  networking      Dashboards HTTPRoutes + NetworkPolicies
+#
+# RollingSync gates each wave on Healthy: Certificates/ExternalSecrets (built-in
+# health) gate the cluster; the OpenSearchCluster Lua health check
+# (bootstrap/values.yaml) gates the config Job until the cluster is RUNNING.
+#
+# CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
+#   - kind-cert-manager.yaml   ClusterIssuer platform-internal-ca, CA bundle,
+#                              cert-manager CRDs (operator webhook cert)
+#   - kind-keycloak.yaml       realm `platform` (Dashboards SSO, JWT authn)
+#   - kind-shared-infra.yaml   External Secrets Operator
+# Host prerequisite: vm.max_map_count >= 262144 (kind/scripts/deploy-kind-argocd.sh).
+# Local secrets: scripts/bootstrap/deploy-opensearch.sh (auto-run by
+# scripts/argocd/deploy-applicationsets.sh).
+#
+# PHASE 2 (not yet enabled; see platforms/opensearch/README.md): AI config
+# payloads (OpenAI connector via agentgateway, pipelines, MCP tools), the
+# standalone opensearch-mcp-server-py, agentgateway MCP routes, Data Prepper.
+#
+# Branch: each element's `targetRevision` is `main`. To track a pushed branch,
+# either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
+# via ARGOCD_TARGET_REVISION=<branch>.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-opensearch
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: opensearch
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+  generators:
+    - list:
+        elements:
+          - name: kind-opensearch-prereq
+            namespace: opensearch
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests/prereq
+          - name: kind-opensearch-operator
+            namespace: opensearch-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/opensearch-operator
+            releaseName: opensearch-operator
+            valuesFile: infrastructure/environments/kind/opensearch/operator-values.yaml
+          # opensearch OWNS its Keycloak OIDC client (delivered into the keycloak
+          # namespace), instead of embedding it in the shared realm import.
+          - name: kind-opensearch-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests
+            directoryInclude: keycloak-client.yaml
+          - name: kind-opensearch-secrets
+            namespace: opensearch
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests
+            directoryInclude: external-secrets.yaml
+          - name: kind-opensearch-certificates
+            namespace: opensearch
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests
+            directoryInclude: certificates.yaml
+          - name: kind-opensearch-security
+            namespace: opensearch
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests/security
+          - name: kind-opensearch-cluster
+            namespace: opensearch
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/opensearch-cluster
+            releaseName: opensearch
+            valuesFile: infrastructure/environments/kind/opensearch/cluster-values.yaml
+          # Kustomize overlay over infrastructure/products/opensearch/config-job.
+          - name: kind-opensearch-config
+            namespace: opensearch
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests/config
+          - name: kind-opensearch-networking
+            namespace: opensearch
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests
+            directoryInclude: networking.yaml
+  template:
+    metadata:
+      name: kind-opensearch-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: opensearch
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

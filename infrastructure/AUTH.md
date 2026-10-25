@@ -159,6 +159,12 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Kafka** external | App → kgateway (TLS passthrough) → broker `oauth` listener :9095 | **SASL/OAUTHBEARER**; token from **client credentials**; broker validates via JWKS + `iss` | `kafka-app-oidc-client` (inline on kind; ESO `devenv-<env>/kafka`) | Strimzi **simple ACLs** on `KafkaUser` named after the client (`principal = azp`) | `kafka-app` (SERVICE_ACCOUNT, DIRECT_GRANT) |
 | **Kafka** internal | — | **No client listeners inside the cluster** (unauthenticated `plain`/`tls` removed); the `oauth` listener only accepts kgateway (`networkPolicyPeers`) | — | Add an OAuth or mTLS internal listener when an in-cluster app needs Kafka | — |
 | **Kafka** inter-broker / operators | Brokers, Strimzi operators | mTLS (Strimzi-managed internal listener + cluster CA) | Strimzi-generated certs | Strimzi super users | — |
+| **OpenSearch Dashboards** | Human → kgateway → Dashboards `:5601` | OIDC auth code (native, OpenSearch security plugin `openid`) | `opensearch-dashboards-oidc` (client secret + cookie password) via ESO (`opensearch-local-vault` → AWS SM `devenv-<env>/opensearch`) | Realm roles in `groups` (`microprofile-jwt`) → backend roles → `roles_mapping.yml`: `opensearch-admin` → `all_access`, `opensearch-user` → `readall`; **NetworkPolicy**: :5601 only from `kgateway-system` | `opensearch-dashboards` (STANDARD, `microprofile-jwt`) |
+| **OpenSearch** REST (in-cluster only, `:9200`, TLS) | Agents / MCP / ingest / pods → `opensearch.opensearch.svc:9200` | Ordered authc chain: **mTLS client cert** (`clientcert`, CN) · **Keycloak JWT** (`openid`, JWKS in-cluster, `required_issuer`) · **Kubernetes ServiceAccount JWT** (`openid`, `required_audience: opensearch`) · basic (internal users) | cert-manager client certs; caller's Keycloak token; projected SA token | `roles_mapping.yml` (backend roles / users / CNs) → roles `platform_rag_read`/`_write`, `all_access`; **NetworkPolicy** :9200 from `opensearch`, `opensearch-system`, `agentgateway` | consumer's own client (e.g. kagent SA client with realm role `opensearch-rag-reader`) |
+| **OpenSearch** break-glass / system | Human / operator / Dashboards server → REST | Basic auth, internal users DB (only `admin`, `kibanaserver`) | `opensearch-admin-credentials`, `opensearch-dashboards-credentials` via ESO; **operator** writes the bcrypt hashes | `admin` → `all_access`; `kibanaserver` → `kibana_server` | — |
+| **OpenSearch** securityconfig / platform config | `securityadmin` Job, `opensearch-config` Job → REST | mTLS: `CN=opensearch-admin` (`adminDn`, super-admin), `CN=opensearch-config` (→ `all_access`) | cert-manager Certificates from `platform-internal-ca` | `plugins.security.authcz.admin_dn`; `roles_mapping.yml` | — |
+| **OpenSearch** node ↔ node | transport `:9300` | mTLS (`nodesDn: CN=opensearch-node`) | cert-manager `opensearch-node-tls` (hot-reloaded) | `plugins.security.nodes_dn` | — |
+| **cert-manager** (platform PKI) | Products → `ClusterIssuer platform-internal-ca`; clients trust via `platform-ca-bundle` | X.509 issuance (root CA in `cert-manager`), trust-manager CA distribution | Secret `platform-internal-ca` (root key, never leaves `cert-manager`) | Namespace label `platform.devenv/trust-bundle: "true"` selects bundle targets | — |
 | **External Secrets** | ESO → secret backend | kind: K8s ServiceAccount token (`kubernetes` provider). dev/prod: **EKS Pod Identity** | — | kind: `Role` granting `get` on the `*-local-vault` Secret only. dev/prod: IAM on `devenv-<env>/*` | — |
 | **kgateway** (edge) | Browser/CLI → `*.local` / `*.<env>.example.com` | TLS server auth only (self-signed on kind; CA-signed in dev/prod); TLS **passthrough** for Kafka | `distributed-tls` Secret (kind) | None at the edge — auth is per app behind it | — |
 | **Image pulls** | kubelet → GHCR / ECR | Node-level registry auth | kind: kubelet `config.json`; EKS: node IAM role (ECR read-only) | Registry permissions | — |
@@ -213,8 +219,11 @@ Principles:
    client, groups/roles, kind test users) is in the realm import; **each product
    owns its client** as a `KeycloakOIDCClient` in its own ApplicationSet.
 2. **TLS terminates at kgateway** (except Kafka = passthrough). Behind the edge,
-   traffic is plain HTTP/TCP; **there is no mTLS / mesh**, so in-cluster
+   traffic is mostly plain HTTP/TCP; **there is no mesh**, so in-cluster
    reachability is controlled with **NetworkPolicies** where it matters.
+   Exception: **OpenSearch** is TLS end-to-end inside the cluster (node HTTP +
+   transport) with certificates from the platform CA (**cert-manager**
+   product), and accepts **mTLS client certificates** as an identity.
 3. **Humans** authenticate either natively in the app (Argo CD, Argo Workflows)
    or via an **oauth2-proxy** in front of apps that can't (kagent, agentgateway UI).
 4. **Machines** use **client credentials** tokens validated **locally via JWKS**
@@ -371,6 +380,46 @@ sequenceDiagram
 
 ---
 
+### 3.5 Native OIDC with realm roles — OpenSearch Dashboards
+
+Dashboards speaks OIDC itself (security plugin), with a **product-owned**
+`opensearch-dashboards` client (no mapper possible), so — like Argo Workflows —
+it requests **`microprofile-jwt`** and the backend reads realm roles from the
+`groups` claim (`roles_key: groups`). The Dashboards server then calls OpenSearch
+**with the user's token**, so OpenSearch itself authorizes every request.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant GW as kgateway (TLS)
+  participant D as Dashboards :5601
+  participant K as Keycloak (platform)
+  participant O as OpenSearch :9200 (TLS)
+  U->>GW: https://opensearch.local
+  GW->>D: HTTP (NetworkPolicy: kgateway-system only)
+  D-->>U: 302 authorize (client opensearch-dashboards, scope microprofile-jwt)
+  U->>K: login
+  K-->>U: code
+  U->>D: /auth/openid/login?code=...
+  D->>K: code + client secret (in-cluster via CoreDNS rewrite)
+  K-->>D: tokens (groups = realm roles)
+  U->>D: search / visualise
+  D->>O: request + Authorization Bearer (user token); verifies node cert with platform CA
+  O->>O: openid_keycloak domain - JWKS (in-cluster) + required_issuer; groups -> backend roles -> roles_mapping
+```
+
+| | Setting | File |
+| --- | --- | --- |
+| AuthN (Dashboards) | `opensearch_security.auth.type: openid`, `openid.connect_url`/`client_id`/`scope`, cookie password; `opensearch.ssl.verificationMode: full` + platform CA | [kind/opensearch/cluster-values.yaml](environments/kind/opensearch/cluster-values.yaml) |
+| AuthN (backend) | `openid_keycloak_auth_domain` (`jwks_uri` in-cluster, `required_issuer`, `roles_key: groups`) | [kind/opensearch/manifests/security/securityconfig.yaml](environments/kind/opensearch/manifests/security/securityconfig.yaml) |
+| AuthZ | `roles_mapping.yml`: `opensearch-admin` → `all_access` + `security_manager`; `opensearch-user` → `readall`; all → `kibana_user` | same |
+| Client | `opensearch-dashboards` (STANDARD); secret from ESO, same vault key as Dashboards | [kind/opensearch/manifests/keycloak-client.yaml](environments/kind/opensearch/manifests/keycloak-client.yaml) |
+| Realm | roles `opensearch-admin`/`-user`/`-rag-reader`/`-rag-writer`, groups `opensearch-admins`/`-users`, `scopeMappings` | realm-import.yaml |
+| Break-glass | internal `admin` (basic) — password in the ESO-fed `opensearch-admin-credentials` | [external-secrets.yaml](environments/kind/opensearch/manifests/external-secrets.yaml) |
+
+---
+
 ## 4. Machine-to-machine (M2M) patterns
 
 ### 4.1 Kafka — client credentials + SASL/OAUTHBEARER
@@ -435,6 +484,41 @@ sequenceDiagram
 | AuthZ | Any valid realm token by default; per-route `AgentgatewayPolicy` CEL rules add role checks (e.g. `kagent-controller-api` requires `kagent-user`) | same, [kagent controller-gateway.yaml](environments/kind/kagent/manifests/controller-gateway.yaml) |
 | Own identity | `agentgateway` client (SERVICE_ACCOUNT, DIRECT_GRANT) for future egress / token exchange | [keycloak-client.yaml](environments/kind/agentgateway/manifests/keycloak-client.yaml) |
 | Admin plane | `:15000` bound on pod IP for the UI; **NetworkPolicy** `agentgateway-ui-admin` allows only oauth2-proxy | [ui.yaml](environments/kind/agentgateway/manifests/ui.yaml), [gateway.yaml](environments/kind/agentgateway/manifests/gateway.yaml) |
+
+### 4.4 OpenSearch REST — one resource server, four identities
+
+OpenSearch is a resource server with an **ordered authentication chain**; the
+first domain that authenticates the request wins. Workloads never share a
+password: they use a Keycloak token, their Kubernetes ServiceAccount token, or a
+client certificate. The REST API is **in-cluster only** (no edge route).
+
+```mermaid
+flowchart LR
+  AG[kagent agent / MCP via agentgateway] -- Keycloak JWT --> OS
+  POD[In-cluster pod] -- projected SA token aud=opensearch --> OS
+  JOB[config Job / Data Prepper] -- mTLS client cert --> OS
+  ADM[Break-glass admin / Dashboards server] -- basic --> OS
+  OS[OpenSearch :9200 TLS<br/>authc chain] --> RM[roles_mapping.yml<br/>backend roles / users / CN]
+  OS -. JWKS http .-> KC[Keycloak in-cluster]
+  OS -. JWKS https + kube CA .-> KAPI[Kubernetes API SA issuer]
+```
+
+| Order | Domain | Identity → username / backend roles | Use |
+| --- | --- | --- | --- |
+| 0 | `basic_internal_auth_domain` | `admin`, `kibanaserver` only | break-glass, operator API, Dashboards server |
+| 1 | `clientcert_auth_domain` | cert CN (e.g. `opensearch-config`) | platform config Job, ingestion (Data Prepper, phase 2) |
+| 2 | `openid_keycloak_auth_domain` | `preferred_username`; roles from `groups` | Dashboards users, client-credentials agents/MCP, OBO user tokens (phase 4) |
+| 3 | `openid_kubernetes_auth_domain` | `system:serviceaccount:<ns>:<sa>`; `required_audience: opensearch` | pods with a projected token (Dremio pattern) |
+
+- **kind** needs `ClusterRoleBinding opensearch-service-account-issuer-discovery`
+  (`system:service-account-issuer-discovery` → `system:unauthenticated`) so the
+  plugin can fetch the API server JWKS anonymously — public keys only. EKS uses
+  its public OIDC issuer instead.
+- Verified on a throwaway kind cluster: admin → `all_access`, mTLS
+  `opensearch-config` → `all_access`, SA token → authenticated, SA token with the
+  wrong audience → 401, anonymous → 401.
+- Phase 2: MCP servers reach OpenSearch with the caller's Keycloak token
+  (agentgateway Bearer passthrough); phase 4 adds DLS on `acl_groups`.
 
 ### 4.3 Static secrets (no IdP)
 
@@ -509,6 +593,7 @@ agentgateway, Argo Workflows) when there is no shared vault entry to keep in syn
 | --- | --- | --- |
 | Argo CD controller | Namespace-scoped install (`createClusterRoles: false`); per-product `Role` in each prereq bundle; narrow bootstrap `ClusterRole` for CRDs/webhooks/namespaces/PVs | `environments/<env>/<product>/manifests/prereq/argocd-rbac.yaml`, [bootstrap/templates/cluster-rbac.yaml](bootstrap/templates/cluster-rbac.yaml) |
 | Argo CD projects | AppProject `<env>` (destination allow-list); scoped `keycloak-tenant` with empty `clusterResourceWhitelist` | [environments/kind/bootstrap/values.yaml](environments/kind/bootstrap/values.yaml) |
+| SA issuer discovery (kind) | `system:service-account-issuer-discovery` bound to `system:unauthenticated` so OpenSearch can fetch the SA JWKS (public keys only) | [kind/opensearch/manifests/security/k8s-issuer-discovery.yaml](environments/kind/opensearch/manifests/security/k8s-issuer-discovery.yaml) |
 | AWS controllers | EKS Pod Identity, one IAM role per ServiceAccount (ESO, EBS CSI, LB controller, cluster-autoscaler, external-dns, `argo-workflows`, `argo-workflows-server`) | [terraform/modules/platform/main.tf](terraform/modules/platform/main.tf) |
 | Image pulls | Node-level (kind kubelet `config.json` → GHCR; EKS node role → ECR). No `imagePullSecrets`. | `kind/scripts/deploy-kind.sh`, Terraform node groups |
 | CI → AWS | GitHub Actions OIDC (`id-token: write`) → `vars.AWS_TERRAFORM_ROLE_ARN` | [.github/workflows/terraform-plan.yml](../.github/workflows/terraform-plan.yml) |
@@ -525,10 +610,25 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `agentgateway-ui-admin` (`agentgateway`) | agentgateway admin :15000 | oauth2-proxy only; all other ports open |
 | `kagent-ui-ingress` (`kagent-system`) | kagent UI :8080 | kagent oauth2-proxy only |
 | `kagent-controller-ingress` (`kagent-system`) | kagent controller :8083 | agentgateway proxy, kagent UI, kagent-managed agent pods |
+| `default-deny-ingress` + `opensearch-nodes` (`opensearch`) | OpenSearch :9200 / :9300 | :9200 from `opensearch`, `opensearch-system`, `agentgateway`; :9300 from OpenSearch pods only |
+| `opensearch-dashboards` (`opensearch`) | Dashboards :5601 | `kgateway-system` only |
 | `kafka-network-policy-kafka` (Strimzi-generated, `kafka`) | Kafka brokers | :9090/:9091 Strimzi components only; :9095 `kgateway-system` only (`networkPolicyPeers`) |
 
 Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
 `enableNetworkPolicy` ([terraform/modules/eks-addons/main.tf](terraform/modules/eks-addons/main.tf)).
+
+---
+
+### 5.6 Internal PKI — cert-manager product
+
+| Piece | What | File |
+| --- | --- | --- |
+| Root CA | selfSigned `Issuer` → `Certificate platform-internal-ca` (ECDSA P-256, 10y) in `cert-manager` | [kind/cert-manager/manifests/pki/platform-pki.yaml](environments/kind/cert-manager/manifests/pki/platform-pki.yaml) |
+| Issuer | `ClusterIssuer platform-internal-ca` | same |
+| Trust | trust-manager `Bundle platform-ca-bundle` → ConfigMap `platform-ca-bundle` (`ca.crt`) in namespaces labelled `platform.devenv/trust-bundle: "true"` | same |
+| Consumers | OpenSearch node/admin/client certs, the operator webhook | [kind/opensearch/manifests/certificates.yaml](environments/kind/opensearch/manifests/certificates.yaml) |
+
+See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA rotation).
 
 ---
 
@@ -543,6 +643,9 @@ Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
 | Users | seeded `argocd-admin` (also in `kagent-users`), `agentgateway-user` | none seeded — federate a corporate IdP into groups |
 | JWKS fetch | in-cluster `keycloak-service:8080` (HTTP) | same (public JWKS optional once CA trusted) |
 | Cloud identity | n/a | EKS Pod Identity |
+| OpenSearch SA-JWT issuer | `https://kubernetes.default.svc.cluster.local`, JWKS via API server + issuer-discovery binding | EKS public OIDC issuer (no binding) |
+| OpenSearch Dashboards OIDC TLS | `NODE_TLS_REJECT_UNAUTHORIZED=0` (self-signed `iam.local`; Dashboards→OpenSearch still verified) | removed |
+| Internal TLS | cert-manager `platform-internal-ca` | same (prod: consider an external KMS/Private CA issuer) |
 | NetworkPolicy enforcement | kindnet | VPC CNI with `enableNetworkPolicy` |
 
 ---
@@ -555,9 +658,22 @@ Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
   upstream controller-side validation when available.
 - agentgateway East/West: `audiences` unset; CEL authorization only on the
   kagent controller route so far.
-- Realm import is bootstrap-only — realm changes on existing clusters need `kcadm`
-  (or a future keycloak-config-cli hook).
+- Realm import is bootstrap-only. Existing realms are reconciled by the
+  imperative `scripts/bootstrap/sync-keycloak-realm.sh <env>` (roles, groups,
+  `microprofile-jwt` scope mappings, kind users; additive and idempotent; auto-run
+  with `--if-ready` by `deploy-applicationsets.sh`). **Planned (GitOps-native):**
+  run **keycloak-config-cli** (adorsys) as an Argo CD PostSync Job in the keycloak
+  tier over the same realm content, so drift is reconciled on every sync with no
+  manual step. Prerequisites: mirror its image; set
+  `import.managed.client=no-delete` (and leave other kinds unmanaged) so it never
+  deletes product-owned `KeycloakOIDCClient`s; authenticate with the operator
+  service account (`keycloak-admin`).
 - kind secrets are committed placeholders (`change-me-*`) by design.
+- OpenSearch: Keycloak-JWT domain and Dashboards SSO not yet verified on the full
+  kind cluster; Dashboards in-cluster hop is HTTP (NetworkPolicy-restricted);
+  operator uses basic `admin` (mTLS `operatorClientCert` possible); OBO + DLS is
+  phase 4; the platform root CA key lives in a Kubernetes Secret (prod: external
+  issuer).
 
 ---
 
@@ -577,14 +693,19 @@ exercising JWT validation without Keycloak. Not used in dev/prod.
    `<product>/manifests/keycloak-client.yaml` (STANDARD for browsers,
    SERVICE_ACCOUNT for M2M). Never add product clients to the realm import.
 3. **Roles/groups**: if the app authorizes on roles, add a realm role + group +
-   `microprofile-jwt` scope mapping to every env's realm import **and** apply it
-   once with `kcadm` on existing realms.
+   `microprofile-jwt` scope mapping to every env's realm import, then apply it to
+   existing realms with `scripts/bootstrap/sync-keycloak-realm.sh <env>`. It runs
+   automatically with `--if-ready` from `deploy-applicationsets.sh`.
 4. **Secret**: shared between Keycloak and an in-cluster consumer → one source
    (ESO; inline pair on kind is acceptable). dev/prod always ESO/AWS SM.
 5. **No native OIDC?** put an oauth2-proxy in front (§3.3), restrict with
    `allowed-groups`, and make sure the upstream isn't reachable around the proxy.
 6. **Resource server?** validate JWTs via in-cluster JWKS and the public `iss`.
 7. **Cloud access?** EKS Pod Identity role in Terraform — no static keys.
+7a. **Internal TLS?** issue from `ClusterIssuer platform-internal-ca`; clients trust
+   ConfigMap `platform-ca-bundle` (namespace label `platform.devenv/trust-bundle`).
+   Prefer mTLS client certs or Kubernetes SA JWTs over shared passwords for
+   workloads that can't use Keycloak.
 8. **Document it here**: add a [summary table](#1-summary-table--every-component-that-does-auth)
    row, a pattern subsection or a "differences" row, and a mermaid diagram if
    the flow is new.

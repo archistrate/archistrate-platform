@@ -63,6 +63,12 @@ for comp in "${components[@]}"; do
     source="$(yq -r ".images[$i].source" "$file")"
     tag="$(yq -r ".images[$i].tag" "$file")"
     dest="$TARGET/images/$name:$tag"
+    # Platform-BUILT images (a `build:` block) are produced by build-images.sh,
+    # not copied from upstream; `source` is only their base image.
+    if [[ "$(yq -r ".images[$i].build // \"\" | type" "$file")" == "!!map" ]]; then
+      echo "==> [$comp] $name:$tag is built (scripts/staging/build-images.sh) — skipping mirror."
+      continue
+    fi
 
     echo "==> [$comp] $source:$tag -> $dest"
     if [[ "${DRY_RUN:-0}" != "1" ]]; then

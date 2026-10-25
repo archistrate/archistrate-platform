@@ -1,0 +1,107 @@
+# ---------------------------------------------------------------------------
+# Build platform-owned container images into GHCR on every branch push, and
+# (on main only) open a PR when the recorded digests change.
+#
+# Counterpart of mirror-images.yml for images.yaml entries with a `build:`
+# block (e.g. infrastructure/images/opensearch — upstream OpenSearch + plugins,
+# infrastructure/images/opensearch-mcp-server — the MCP server packaged from
+# PyPI). scripts/staging/build-images.sh does the buildx build + push and
+# writes the digest back into images.yaml. mirror-images.sh skips these
+# entries, so the two workflows never fight over the same tag.
+# ---------------------------------------------------------------------------
+name: build-images
+
+on:
+  push:
+    branches-ignore:
+      - "automation/**"
+    paths:
+      - "infrastructure/images/**/Dockerfile"
+      - "infrastructure/images/**/images.yaml"
+      - "infrastructure/registry.yaml"
+      - "scripts/staging/build-images.sh"
+      - ".github/workflows/build-images.yml"
+  schedule:
+    # Weekly rebuild (Mon 07:00 UTC) to pick up base-image security patches.
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      components:
+        description: "Space-separated component dirs to build (blank = all with a build: block)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  packages: write
+  pull-requests: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install yq + crane
+        run: |
+          set -euo pipefail
+          sudo curl -fsSL -o /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+          CRANE_VERSION="v0.20.2"
+          curl -fsSL "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin crane
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Resolve registry host
+        id: cfg
+        run: |
+          set -euo pipefail
+          TARGET="$(yq -r '.registry.target' infrastructure/registry.yaml)"
+          if [ -z "$TARGET" ] || [ "$TARGET" = "null" ] || printf '%s' "$TARGET" | grep -q '<REGISTRY_NAMESPACE>'; then
+            echo "::error::registry.target in infrastructure/registry.yaml is a placeholder."
+            exit 1
+          fi
+          echo "host=${TARGET%%/*}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login "${{ steps.cfg.outputs.host }}" \
+            --username "${{ github.actor }}" --password-stdin
+          echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login "${{ steps.cfg.outputs.host }}" \
+            --username "${{ github.actor }}" --password-stdin
+
+      - name: Build + push images, record digests
+        run: |
+          set -euo pipefail
+          chmod +x scripts/staging/build-images.sh
+          scripts/staging/build-images.sh ${{ github.event.inputs.components }}
+
+      - name: Verify PR token (main only)
+        if: github.ref == 'refs/heads/main'
+        env:
+          MIRROR_IMAGES_PR_TOKEN: ${{ secrets.MIRROR_IMAGES_PR_TOKEN }}
+        run: |
+          if [ -z "$MIRROR_IMAGES_PR_TOKEN" ]; then
+            echo "::error::Repository secret MIRROR_IMAGES_PR_TOKEN is required to create the digest-update PR."
+            exit 1
+          fi
+
+      - name: Open PR on digest change (main only)
+        if: github.ref == 'refs/heads/main'
+        uses: peter-evans/create-pull-request@v8.1.1
+        with:
+          token: ${{ secrets.MIRROR_IMAGES_PR_TOKEN }}
+          commit-message: "chore(images): update built image digests"
+          title: "chore(images): update built image digests"
+          body: |
+            Automated platform image build + digest refresh by the
+            `build-images` workflow. Digests in
+            `infrastructure/images/**/images.yaml` were updated to match the
+            images built and pushed to GHCR.
+          branch: automation/build-images
+          delete-branch: true
+          add-paths: |
+            infrastructure/images/**

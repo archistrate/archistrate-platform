@@ -1,0 +1,62 @@
+# ---------------------------------------------------------------------------
+# cert-manager (kind) — chart overrides.
+#
+# Platform PKI controller. CRDs are installed and owned by this release
+# (crds.enabled) and KEPT on uninstall (crds.keep) so deleting the Application
+# never cascades into every Certificate/Issuer in the cluster.
+#
+# Images: GHCR mirror (infrastructure/images/cert-manager/images.yaml). Pull
+# auth is node-level (kubelet config.json), so no imagePullSecrets.
+# ---------------------------------------------------------------------------
+crds:
+  enabled: true
+  keep: true
+
+global:
+  leaderElection:
+    # Default is kube-system, which is NOT an AppProject destination; keep the
+    # leader-election Role/RoleBinding + Lease in the product's own namespace.
+    namespace: cert-manager
+
+replicaCount: 1
+image:
+  repository: "ghcr.io/senglehardt/images/cert-manager-controller"
+  tag: "v1.21.3"
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { memory: 256Mi }
+
+# Prometheus Operator CRDs are not installed on kind; keep the ServiceMonitor off
+# (the plain metrics Service is still rendered).
+prometheus:
+  enabled: true
+  servicemonitor:
+    enabled: false
+
+webhook:
+  replicaCount: 1
+  image:
+    repository: "ghcr.io/senglehardt/images/cert-manager-webhook"
+    tag: "v1.21.3"
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+cainjector:
+  replicaCount: 1
+  image:
+    repository: "ghcr.io/senglehardt/images/cert-manager-cainjector"
+    tag: "v1.21.3"
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+acmesolver:
+  image:
+    repository: "ghcr.io/senglehardt/images/cert-manager-acmesolver"
+    tag: "v1.21.3"
+
+startupapicheck:
+  image:
+    repository: "ghcr.io/senglehardt/images/cert-manager-startupapicheck"
+    tag: "v1.21.3"

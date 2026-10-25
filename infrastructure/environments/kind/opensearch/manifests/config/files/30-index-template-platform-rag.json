@@ -1,0 +1,16 @@
+{
+  "kind": "index_template",
+  "name": "platform-rag",
+  "body": {
+    "_meta": {
+      "managed_by": "opensearch-config Job (devenv GitOps)"
+    },
+    "index_patterns": [
+      "rag-*"
+    ],
+    "composed_of": [
+      "platform-rag-base"
+    ],
+    "priority": 100
+  }
+}

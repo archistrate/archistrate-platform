@@ -22,6 +22,16 @@ exact file, a template, and the gotchas.
   client (ESO-fed secret shared with the in-cluster server, realm-role based
   authorization) and, in dev/prod, an **S3 artifact repository via EKS Pod
   Identity**. See [platforms/argo-workflows/README.md](../platforms/argo-workflows/README.md).
+- `cert-manager` — a **platform service** product (cert-manager + trust-manager)
+  other products consume: one `ClusterIssuer` (`platform-internal-ca`) and one
+  CA bundle (`platform-ca-bundle`). See "Certificates and trust" below and
+  [platforms/cert-manager/README.md](../platforms/cert-manager/README.md).
+- `opensearch` — the **hybrid** data-plane model (shared cluster-wide operator +
+  a platform-shared cluster; apps may own their own cluster with the same
+  chart), **platform-built images**, cert-manager-issued TLS, four authn modes
+  (Keycloak SSO/JWT, Kubernetes SA JWT, mTLS), and **REST config-as-code** via
+  an idempotent Sync-hook Job. See
+  [platforms/opensearch/README.md](../platforms/opensearch/README.md).
 
 Related docs: [AUTH.md](AUTH.md) (authentication/authorization across all
 products — update it when you add one), [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
@@ -226,6 +236,127 @@ Example: Strimzi's operator chart installs the controller + Kafka CRDs in
 `Kafka` custom resource in `kafka` is a separate wave-`1` component. No second
 Helm chart is required.
 
+## Data-plane ownership models (decide before designing namespaces)
+
+Operators differ in WHO owns the data plane they manage. Pick the model
+deliberately and record it in the product README:
+
+| Model | Example | Operator | Data plane | Consumer onboarding |
+| --- | --- | --- | --- | --- |
+| **Central** | Kafka (Strimzi) | `strimzi-system` | ONE platform cluster in `kafka`; topics/users managed **centrally** in the kafka tier | PR to the kafka tier (`KafkaTopic`/`KafkaUser`) |
+| **Shared operator, app-owned instances** | PostgreSQL (CloudNativePG) | `cnpg-system` (cluster-wide) | each app owns its `Cluster` in its **own** namespace (cluster chart + own values) | app ships the cluster chart from its own ApplicationSet |
+| **Hybrid** | OpenSearch | `opensearch-system` (cluster-wide) | one **platform-shared** cluster (`opensearch`) for common use **plus** optional app-owned clusters via the same chart | shared: identity-driven access (Keycloak role / SA / cert mapped in the product's securityconfig); isolated: app-owned cluster chart |
+
+Hints: choose **central** when the resource is a shared bus/medium (topics);
+**app-owned** when instances have app-specific lifecycle, sizing and blast radius
+(databases); **hybrid** when there is a natural shared use (platform knowledge
+base, Dashboards) but some apps need isolation. A commercial product that embeds
+its own operator fork (e.g. Dremio's OpenSearch operator) must be excluded from
+the platform operator's watch scope.
+
+### Prefer identity over per-consumer CRs when the CRDs are deprecated
+
+Several operators are narrowing scope (the OpenSearch operator deprecates all of
+its user/role/ISM/template CRDs for v4). Don't build a "consumer ships CRs into
+the provider namespace" pattern on deprecated CRDs. Instead keep the provider's
+authorization catalog in its own Git-managed config (e.g. OpenSearch
+`securityconfig`) and grant access by **identity** (Keycloak realm role, Kubernetes
+ServiceAccount subject, client-certificate CN). Product-owned `KeycloakOIDCClient`s
+remain the right pattern because that CRD is current.
+
+## Platform-built images (`build:` in images.yaml)
+
+Most images are **mirrored** (copied) from upstream. Build your own only when
+upstream ships no image (e.g. a PyPI-only MCP server) or you must bake plugins
+in (e.g. OpenSearch + `repository-s3`), so pods never download at runtime.
+
+- Put the `Dockerfile` next to the inventory:
+  `infrastructure/images/<component>/{Dockerfile,images.yaml}`.
+- Add a `build:` block to the entry; `source` becomes the base image:
+
+  ```yaml
+  images:
+    - name: opensearch
+      role: node
+      source: "docker.io/opensearchproject/opensearch"   # base image
+      tag: "3.9.0"
+      build:
+        context: infrastructure/images/opensearch
+        dockerfile: Dockerfile
+        platforms: "linux/amd64,linux/arm64"
+        args: { OPENSEARCH_VERSION: "3.9.0" }
+      digest: ""
+  ```
+- `scripts/staging/build-images.sh [component]` (CI: `.github/workflows/build-images.yml`,
+  every branch push touching a Dockerfile/images.yaml + weekly rebuild) builds,
+  pushes `<registry.target>/images/<name>:<tag>` and records the digest.
+  `mirror-images.sh` **skips** `build:` entries. Local check: `DRY_RUN=1
+  scripts/staging/build-images.sh <component>` (loads into docker, no push).
+- Pin every version inside the Dockerfile (base tag, plugin/package versions) so a
+  rebuild of the same tag is reproducible — prod ECR tags are immutable.
+- If a chart composes the image as `<image>:<version>` (the opensearch-cluster
+  chart does), the built tag MUST equal that version.
+
+## Certificates and trust (cert-manager product)
+
+Products needing internal TLS **do not** generate their own CAs:
+
+- Issue from `ClusterIssuer platform-internal-ca` with a `Certificate` in your
+  namespace at wave `0` (RollingSync then waits for `Ready` via Argo CD's built-in
+  cert-manager health). Java-based servers need `privateKey.encoding: PKCS8`.
+- To trust platform certs, label your namespace `platform.devenv/trust-bundle:
+  "true"` in your prereq `namespaces.yaml` and mount ConfigMap
+  `platform-ca-bundle` (key `ca.crt`).
+- Prefer cert-manager over an operator's own CA generation (one trust root,
+  automatic rotation); for operator webhooks set the chart's cert-manager option.
+- Keep `<env>-cert-manager.yaml` in `applicationSets.include` (cross-tier
+  prerequisite) and say so in your ApplicationSet header.
+- Usage examples: [platforms/cert-manager/README.md](../platforms/cert-manager/README.md).
+
+## REST-only configuration (idempotent config Job)
+
+Some product configuration only exists behind a REST API (OpenSearch cluster
+settings, templates, ISM/snapshot policies, ML connectors, pipelines, MCP tools).
+Ship it as **data** and apply it with an idempotent Job:
+
+- Shared, env-agnostic Job + script as a kustomize **base** under
+  `infrastructure/products/<product>/config-job/`; each environment overlay
+  (`environments/<env>/<product>/manifests/config/`) adds its JSON payloads with
+  `configMapGenerator` `behavior: merge` and pins the mirrored image via `images:`.
+- Annotate the Job `argocd.argoproj.io/hook: Sync` +
+  `hook-delete-policy: BeforeHookCreation`: it runs on every sync of that element
+  (i.e. whenever a payload changes) and a failure fails the sync (retried).
+- Authenticate with a cert-manager **client certificate** (no shared password).
+- Make every operation idempotent (PUT, or read-compare-update with optimistic
+  concurrency) and **declare server-side defaults** in the payload (e.g. ISM
+  action `retry`), otherwise the "unchanged" comparison never converges.
+- Put it at a wave AFTER the workload is Healthy — which requires a real health
+  check for the workload CR (next section).
+
+## Argo CD health checks for new CRDs
+
+Argo CD treats a CR without a health check as Healthy as soon as it exists, so
+RollingSync advances past a workload that is still bootstrapping. For every new
+workload/readiness-bearing CRD, add a Lua check under
+`argo-cd.configs.cm.resource.customizations.health.<group>_<Kind>` in
+[bootstrap/values.yaml](bootstrap/values.yaml) (examples: `KeycloakOIDCClient`,
+`OpenSearchCluster`, trust-manager `Bundle`), re-run
+`scripts/bootstrap/deploy-argo-cd.sh <env>`, and test offline:
+
+```bash
+helm template bs infrastructure/bootstrap -f infrastructure/environments/kind/bootstrap/values.yaml \
+  | yq 'select(.kind=="ConfigMap" and .metadata.name=="argocd-cm")' > /tmp/argocd-cm.yaml
+argocd admin settings resource-overrides health my-cr.yaml --argocd-cm-path /tmp/argocd-cm.yaml
+```
+
+## Host kernel prerequisites (kind)
+
+kind nodes share the **host kernel**; non-namespaced sysctls (e.g. OpenSearch's
+`vm.max_map_count >= 262144`) must be set on the host, not by a privileged init
+container. Add them to `kind/scripts/deploy-kind-argocd.sh` (persisted in
+`/etc/sysctl.d/`) and set the product's own sysctl init container off. On EKS set
+them in the node group (launch template user data) for the product's node group.
+
 ## Operator WITHOUT a Helm chart (vendored raw manifest)
 
 Some operators (e.g. **Keycloak**) ship **no Helm chart** — just a single raw
@@ -408,9 +539,22 @@ product's own manifests**, delivered by the product's ApplicationSet into the
   **realm roles** — and add a realm role (granted via a group) to the realm
   import. Do **not** override the realm's default client scopes to add a
   `groups` scope (that drops `profile`/`email`). `KeycloakRealmImport` only
-  creates realms, so an existing realm needs the role/group added once by hand
-  (kcadm). Example: Argo Workflows (`argo-workflows-admin` role,
-  `argo-workflows-admins` group, `customGroupClaimName: groups`).
+  creates realms, so for an existing realm run
+  `scripts/bootstrap/sync-keycloak-realm.sh <env>`. It reconciles roles, groups,
+  scope mappings and kind users from `realm-import.yaml`, idempotently, and runs
+  automatically with `--if-ready` from `deploy-applicationsets.sh`. Example:
+  Argo Workflows (`argo-workflows-admin` role, `argo-workflows-admins` group,
+  `customGroupClaimName: groups`).
+- **Keep [platforms/keycloak/README.md](../platforms/keycloak/README.md) current.**
+  It is the identity tier's record of every product that depends on the realm.
+  Whenever a product adds or changes a `KeycloakOIDCClient`, realm roles,
+  groups, scope mappings or kind test users, update it in the same PR:
+  - add or update the product's "`<Product>` SSO (product-owned client)"
+    section: client name and flow, how the secret is sourced, roles and groups
+    with what each grants, and kind seed users;
+  - keep "Updating an existing realm" accurate (it is driven by
+    `scripts/bootstrap/sync-keycloak-realm.sh` from `realm-import.yaml`);
+  - mirror the change in [AUTH.md](AUTH.md) (summary table row + pattern section).
 - **Two-namespace secret.** When the consumer reads the client secret from its
   **own** namespace (e.g. argo-server's `argo-server-sso`), ship one secret per
   namespace from the same source: ESO `ExternalSecret`s on the same AWS SM
@@ -501,6 +645,9 @@ Create an image inventory before selecting entries:
 
 This prevents an operator-only deployment from accidentally claiming that its
 future workload images are available.
+
+Images the platform **builds** (no upstream image, or plugins baked in) use the
+same file with a `build:` block — see "Platform-built images" above.
 
 ### 4. Mirror the image(s)
 
@@ -657,7 +804,8 @@ controller SA needs explicit grants — see
   imperative `scripts/manual/deploy-<product>.sh` applies the same `prereq/` dir.
 - **CRDs / cluster-scoped resources:** covered by the single narrow `ClusterRole`
   in [bootstrap/templates/cluster-rbac.yaml](bootstrap/templates/cluster-rbac.yaml)
-  (CRDs, cluster + namespaced RBAC, webhooks, StorageClass, namespaces, PVs). No
+  (CRDs, cluster + namespaced RBAC, webhooks, StorageClass, namespaces, PVs,
+  cert-manager `ClusterIssuer`s, trust-manager `Bundle`s, `PriorityClass`es). No
   change unless the chart needs a cluster kind not listed there — then add that
   kind to the `ClusterRole` rules and re-run `scripts/bootstrap/deploy-argo-cd.sh kind`.
   (The legacy app-of-apps path uses the equivalent
@@ -726,10 +874,13 @@ Script folders (by purpose):
   (Argo CD + AppProject + cluster RBAC + HTTPRoute + the self-managed
   `<env>-applicationsets` app-of-applicationsets), then hands over to
   `scripts/argocd/deploy-applicationsets.sh` (seed-only when self-managed).
-  `deploy-{kafka,kagent}.sh` are slim **secret-seeders** for TRUE out-of-band
+  `deploy-{kafka,kagent,opensearch}.sh` are slim **secret-seeders** for TRUE out-of-band
   items only (`/etc/hosts`, the OPENAI vault key) — namespaces + RBAC are GitOps
   prereqs and registry auth is node-level, so there are no pull-secret seeders.
   `deploy-kind.sh` runs `deploy-argo-cd.sh` after the cluster.
+  `sync-keycloak-realm.sh <env>` reconciles realm roles/groups/scope mappings (and
+  kind test users) from `realm-import.yaml` into an EXISTING realm; it is auto-run
+  with `--if-ready` by `deploy-applicationsets.sh`.
 - `scripts/argocd/` — `deploy-applicationsets.sh` (re)applies the ApplicationSet
   generators + seeds local secrets, runnable standalone without re-bootstrapping;
   `argocd-sync.sh` is the legacy app-of-apps launcher.
@@ -841,7 +992,18 @@ assumes a least-privilege IAM role — no static keys:
 ApplicationSet path (primary):
 
 - [ ] `registry.yaml` chart pinned; chart vendored under `infrastructure/charts/<chart>/`
-- [ ] `images/<component>/images.yaml` added; image mirrored (CI or script)
+- [ ] `images/<component>/images.yaml` added; image mirrored (CI or script) — or
+      built (`build:` block + Dockerfile, `build-images.yml`)
+- [ ] data-plane ownership model chosen (central / app-owned / hybrid) and recorded
+- [ ] TLS from `ClusterIssuer platform-internal-ca` (Certificates at wave 0);
+      trust-bundle label on namespaces whose clients verify platform certs
+- [ ] Lua health check added for any new workload CRD (bootstrap/values.yaml)
+- [ ] REST-only configuration shipped as an idempotent Sync-hook config Job
+- [ ] auth wired: product-owned `KeycloakOIDCClient` + realm roles/groups in every
+      env's `realm-import.yaml`; [platforms/keycloak/README.md](../platforms/keycloak/README.md)
+      product SSO section + [AUTH.md](AUTH.md) updated; existing realms synced
+      (`scripts/bootstrap/sync-keycloak-realm.sh <env>`)
+- [ ] host kernel prerequisites (sysctls) added to the kind/EKS node setup
 - [ ] `<component>-values.yaml` per env; image string matches the mirror + tag
 - [ ] `manifests/prereq/` bundle (namespaces `-3` + `argocd-rbac.yaml` `-2`) created
 - [ ] static ApplicationSet `environments/<env>/applicationsets/<env>-<product>.yaml`
@@ -879,3 +1041,7 @@ Legacy app-of-apps path (only if you use it):
 | OCI chart cannot vendor | Used `--repo` syntax or bad OCI path | Use `oci://` in `upstreamRepo`; verify `helm show chart <OCI-ref>` |
 | Operator is Healthy but no workload exists | Operator chart only installs controller/CRDs | Add the product's wave-`1` custom-resource component (toggle) |
 | Operator upgrade breaks CRs | CRD upgrade assumed to be a normal Helm sync | Review/apply CRDs using the upstream documented procedure |
+| Later wave starts while the workload is still bootstrapping | Workload CRD has no Argo CD health check (Healthy on creation) | Add a Lua health check (see "Argo CD health checks for new CRDs") |
+| `x509: certificate signed by unknown authority` between platform components | Client does not trust the platform CA | Label the namespace `platform.devenv/trust-bundle: "true"` and mount ConfigMap `platform-ca-bundle` |
+| Webhook "connection refused" on first sync of a CR | The operator's webhook cert/pod is not ready yet | Transient — Argo CD sync retry absorbs it; keep CRs at a later wave than their operator |
+| Config Job reports "update" on every run | Server adds defaults the payload omits | Declare the defaults in the payload (e.g. ISM action `retry`) |

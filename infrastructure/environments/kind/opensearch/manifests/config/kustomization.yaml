@@ -1,0 +1,31 @@
+# ---------------------------------------------------------------------------
+# opensearch-config (kind overlay) — the shared base
+# (infrastructure/products/opensearch/config-job: Job + idempotent script) plus
+# THIS environment's REST payloads (files/*.json, applied in name order):
+#   10 cluster settings (destructive_requires_name, disk watermarks)
+#   20 component template platform-rag-base (k-NN on + chunk schema,
+#      1536-dim embedding, acl_groups for DLS)
+#   30 index template platform-rag        -> rag-*
+#   31 index template security-auditlog   -> security-auditlog-*
+#   40 ISM policy platform-audit-retention (kind: delete after 3d)
+# Phase 2 adds ML Commons settings, the OpenAI connector/model, ingest + search
+# pipelines and MCP tool registration here.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: opensearch
+resources:
+  - ../../../../../products/opensearch/config-job
+images:
+  - name: python
+    newName: ghcr.io/senglehardt/images/python
+    newTag: "3.13-slim"
+configMapGenerator:
+  - name: opensearch-config-payloads
+    behavior: merge
+    files:
+      - files/10-cluster-settings.json
+      - files/20-component-template-platform-rag-base.json
+      - files/30-index-template-platform-rag.json
+      - files/31-index-template-security-auditlog.json
+      - files/40-ism-platform-audit-retention.json

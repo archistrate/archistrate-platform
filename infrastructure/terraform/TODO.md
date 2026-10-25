@@ -107,7 +107,16 @@ what is still **placeholder, unverified, or not built yet**.
 - [ ] ExternalDNS (SA `external-dns/external-dns`) — or the EKS `external-dns` community add-on.
 - [ ] Cluster Autoscaler (SA `kube-system/cluster-autoscaler`) — or replace with Karpenter.
 - [ ] cert-manager / ACM certificates for the gateway TLS listeners.
-- [ ] AWS Secrets Manager entries `devenv-<env>/{keycloak,kafka,kagent,agentgateway,argo-workflows}`.
+- [ ] AWS Secrets Manager entries `devenv-<env>/{keycloak,kafka,kagent,agentgateway,argo-workflows,opensearch}`
+      (`opensearch`: `admin-password`, `kibanaserver-password`, `dashboards-oidc-client-secret`,
+      `dashboards-cookie-password` — see platforms/opensearch/README.md).
+- [ ] OpenSearch (phase 3): dedicated tainted memory-optimised node group (extend `modules/eks`
+      `node_groups` with `taints`; `vm.max_map_count=262144` via launch-template user data if the
+      AL2023 default is lower), S3 snapshot bucket + `pod-identity-role` for SA `opensearch/opensearch`
+      (verify `repository-s3` honours Pod Identity; fallback IRSA), ECR repos `opensearch`,
+      `opensearch-dashboards`, `opensearch-operator`, `opensearch-mcp-server`, `busybox`, `python`,
+      `data-prepper`, and cert-manager's (`cert-manager-{controller,webhook,cainjector,startupapicheck,acmesolver}`,
+      `trust-manager`).
 - [ ] Argo CD OIDC client secret seeded into `argocd-secret`, then `scripts/bootstrap/deploy-argo-cd.sh <env>`.
 
 ## 5. GitOps placeholders (`infrastructure/environments/{dev,prod}`)

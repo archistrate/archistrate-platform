@@ -1,0 +1,221 @@
+# ---------------------------------------------------------------------------
+# opensearch-cluster chart (kind) — the PLATFORM-SHARED OpenSearch cluster.
+#
+# Release `opensearch` in namespace `opensearch` renders ONE OpenSearchCluster
+# (opensearch.org/v1) reconciled by the operator in opensearch-system. Consumers
+# (kagent agentic RAG via MCP, Data Prepper ingestion, humans via Dashboards)
+# share it; an application that needs isolation instead deploys its OWN copy of
+# this chart in its own namespace (hybrid model, see
+# platforms/opensearch/README.md).
+#
+# kind sizing: 3 nodes (one per kind worker, all roles) — quorum of 3
+# cluster-manager-eligible nodes, 1 replica per shard — at a minimal heap.
+#
+# The chart's auxiliary-CRD lists (roles, users, usersRoleBinding, tenants,
+# actionGroups, indexTemplates, componentTemplates, ismPolicies) are left EMPTY
+# on purpose: those CRDs are deprecated by operator 3.x (removed in v4). Security
+# objects live in manifests/security/securityconfig.yaml; templates/ISM/cluster
+# settings are applied over REST by the opensearch-config Job (manifests/config).
+# ---------------------------------------------------------------------------
+apiGroup: opensearch.org
+
+# The pods' ServiceAccount (general.serviceAccount). dev/prod: the EKS Pod
+# Identity association for S3 snapshots binds to opensearch/opensearch.
+serviceAccount:
+  create: true
+  name: opensearch
+
+cluster:
+  name: opensearch
+
+  general:
+    # Platform-built image (infrastructure/images/opensearch): upstream +
+    # repository-s3 + prometheus-exporter. Rendered as <image>:<version>, so the
+    # image tag IS the version.
+    image: ghcr.io/senglehardt/images/opensearch
+    version: "3.9.0"
+    imagePullPolicy: IfNotPresent
+    serviceName: opensearch
+    serviceAccount: opensearch
+    httpPort: 9200
+    # vm.max_map_count is set on the HOST by kind/scripts/deploy-kind-argocd.sh
+    # (kind nodes share the host kernel) — no privileged sysctl init container.
+    setVMMaxMapCount: false
+    drainDataNodes: true
+    # Plugins are BAKED into the image; never downloaded at boot. Keep
+    # monitoring.enable OFF: it makes the operator run `opensearch-plugin install
+    # prometheus-exporter` on every start, which fails on the pre-installed
+    # plugin. The /_prometheus/metrics endpoint is served regardless.
+    pluginsList: []
+    monitoring:
+      enable: false
+    podSecurityContext:
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      runAsNonRoot: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    # Kubernetes API CA, for the openid_kubernetes_auth_domain JWKS fetch
+    # (securityconfig.yaml pemtrustedcas_filepath).
+    additionalVolumes:
+      - name: kube-root-ca
+        path: /usr/share/opensearch/config/kube-root-ca
+        configMap:
+          name: kube-root-ca.crt
+    additionalConfig:
+      # --- ML Commons / AI (remote models only; every node has the ml role) ---
+      plugins.ml_commons.only_run_on_ml_node: "false"
+      plugins.ml_commons.allow_registering_model_via_url: "false"
+      plugins.ml_commons.model_access_control_enabled: "true"
+      # --- Hygiene -----------------------------------------------------------
+      # Indices are created by templates/pipelines or explicit APIs; only the
+      # audit log and system indices may be auto-created.
+      action.auto_create_index: "security-auditlog-*,.*,rag-*"
+      cluster.routing.allocation.disk.threshold_enabled: "true"
+      # (audit.type internal_opensearch, restapi roles, cert hot-reload and the
+      # TLS file paths are set by the operator.)
+
+  bootstrap:
+    # Short-lived first-formation pod. Its 1Gi PVC uses the cluster DEFAULT
+    # StorageClass (kind: `standard` local-path).
+    jvm: "-Xms512m -Xmx512m"
+    resources:
+      requests: { cpu: 100m, memory: 1Gi }
+      limits: { memory: 1536Mi }
+
+  initHelper:
+    image: ghcr.io/senglehardt/images/busybox
+    version: "1.37.0"
+    resources:
+      requests: { cpu: 10m, memory: 16Mi }
+      limits: { memory: 64Mi }
+
+  nodePools:
+    - component: nodes
+      replicas: 3
+      diskSize: "5Gi"
+      jvm: "-Xms512m -Xmx512m"
+      roles:
+        - cluster_manager
+        - data
+        - ingest
+        - ml
+      resources:
+        requests: { cpu: 250m, memory: 1Gi }
+        limits: { cpu: "1", memory: 1536Mi }
+      persistence:
+        pvc:
+          storageClass: opensearch-local-path
+          accessModes: [ReadWriteOnce]
+      priorityClassName: opensearch-data
+      pdb:
+        enable: true
+        minAvailable: 2
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  opensearch.org/opensearch-cluster: opensearch
+                  opensearch.org/opensearch-nodepool: nodes
+              topologyKey: kubernetes.io/hostname
+
+  security:
+    config:
+      securityConfigSecret:
+        name: opensearch-securityconfig
+      adminSecret:
+        name: opensearch-admin-tls
+      adminCredentialsSecret:
+        name: opensearch-admin-credentials
+      updateJob:
+        resources:
+          requests: { cpu: 100m, memory: 512Mi }
+          limits: { memory: 768Mi }
+    tls:
+      # Certificates come from cert-manager (manifests/certificates.yaml); the
+      # operator does NOT generate a CA. One node cert serves HTTP + transport.
+      transport:
+        enabled: true
+        generate: false
+        perNode: false
+        secret:
+          name: opensearch-node-tls
+        nodesDn:
+          - "CN=opensearch-node"
+      http:
+        enabled: true
+        generate: false
+        secret:
+          name: opensearch-node-tls
+        adminDn:
+          - "CN=opensearch-admin"
+
+  dashboards:
+    enable: true
+    image: ghcr.io/senglehardt/images/opensearch-dashboards
+    version: "3.9.0"
+    imagePullPolicy: IfNotPresent
+    replicas: 1
+    opensearchCredentialsSecret:
+      name: opensearch-dashboards-credentials
+    # TLS terminates at kgateway; in-cluster hop is HTTP restricted by the
+    # opensearch-dashboards NetworkPolicy (Dashboards TLS = deferred hardening).
+    # Declared in full: the chart default `secret:` renders as null, which the
+    # v3 CRD rejects ("spec.dashboards.tls.secret must be of type object").
+    tls:
+      enable: false
+      generate: false
+      secret: {}
+      caSecret: {}
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    env:
+      - name: OPENID_CLIENT_SECRET
+        valueFrom:
+          secretKeyRef:
+            name: opensearch-dashboards-oidc
+            key: OPENID_CLIENT_SECRET
+      - name: COOKIE_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: opensearch-dashboards-oidc
+            key: COOKIE_PASSWORD
+      # KIND ONLY: iam.local is fronted by kgateway's self-signed dev cert, so
+      # the server-side OIDC discovery/token calls cannot chain-verify it (same
+      # trade-off as Argo CD's oidc.tls.insecure.skip.verify and kagent's
+      # ssl-insecure-skip-verify). This only changes Node's DEFAULT; the
+      # Dashboards -> OpenSearch client sets verification explicitly (full,
+      # platform CA below). Remove in dev/prod.
+      - name: NODE_TLS_REJECT_UNAUTHORIZED
+        value: "0"
+    # Platform CA bundle (trust-manager -> ConfigMap platform-ca-bundle).
+    additionalVolumes:
+      - name: platform-ca
+        path: /usr/share/opensearch-dashboards/config/platform-ca
+        configMap:
+          name: platform-ca-bundle
+    additionalConfig:
+      # Verify the OpenSearch node cert against the platform CA (operator
+      # default is verificationMode: none).
+      opensearch.ssl.verificationMode: "full"
+      opensearch.ssl.certificateAuthorities: '["/usr/share/opensearch-dashboards/config/platform-ca/ca.crt"]'
+      opensearch.requestHeadersAllowlist: '["securitytenant","Authorization"]'
+      # Keycloak SSO (native OIDC; client opensearch-dashboards).
+      opensearch_security.auth.type: "openid"
+      opensearch_security.openid.connect_url: "https://iam.local/realms/platform/.well-known/openid-configuration"
+      opensearch_security.openid.client_id: "opensearch-dashboards"
+      opensearch_security.openid.client_secret: "${OPENID_CLIENT_SECRET}"
+      opensearch_security.openid.scope: "openid profile email microprofile-jwt"
+      opensearch_security.openid.base_redirect_url: "https://opensearch.local"
+      opensearch_security.openid.logout_url: "https://iam.local/realms/platform/protocol/openid-connect/logout"
+      opensearch_security.cookie.secure: "true"
+      opensearch_security.cookie.password: "${COOKIE_PASSWORD}"
+      # Dashboards multi-tenancy is out of scope (deferred; see README).
+      opensearch_security.multitenancy.enabled: "false"

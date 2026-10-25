@@ -1,0 +1,51 @@
+# ---------------------------------------------------------------------------
+# Image tracking — opensearch product (data plane: the shared cluster).
+#
+# Image inventory (ADDING-A-PRODUCT step 3):
+# | Image                 | Used by                               | Mirror decision        |
+# |-----------------------|---------------------------------------|------------------------|
+# | opensearch            | OpenSearchCluster nodes, bootstrap    | BUILT (./Dockerfile):  |
+# |                       | pod, securityconfig-update Job        | upstream + repository- |
+# |                       |                                       | s3 + prometheus-export |
+# | opensearch-dashboards | Dashboards Deployment (operator)      | mirror                 |
+# | busybox               | operator initHelper (data-dir perms)  | mirror                 |
+# | python                | opensearch-config Job (stdlib-only    | mirror                 |
+# |                       | idempotent REST config, mTLS)         |                        |
+#
+# Entries with a `build:` block are built + pushed by
+# scripts/staging/build-images.sh (CI: .github/workflows/build-images.yml) and
+# SKIPPED by mirror-images.sh; `source` is then the BASE image (documentation +
+# the build arg default), and the result lands at
+# <registry.target>/images/<name>:<tag>.
+#
+# TAG RULE: opensearch + opensearch-dashboards tags MUST equal the OpenSearch
+# version (the opensearch-cluster chart renders <image>:<version>). Bump them
+# together with general.version / dashboards.version in the cluster values.
+# ---------------------------------------------------------------------------
+images:
+  - name: opensearch
+    role: node
+    source: "docker.io/opensearchproject/opensearch"
+    tag: "3.9.0"
+    build:
+      context: infrastructure/images/opensearch
+      dockerfile: Dockerfile
+      platforms: "linux/amd64,linux/arm64"
+      args:
+        OPENSEARCH_VERSION: "3.9.0"
+    digest: ""
+  - name: opensearch-dashboards
+    role: dashboards
+    source: "docker.io/opensearchproject/opensearch-dashboards"
+    tag: "3.9.0"
+    digest: ""
+  - name: busybox
+    role: init-helper
+    source: "docker.io/library/busybox"
+    tag: "1.37.0"
+    digest: ""
+  - name: python
+    role: config-job
+    source: "docker.io/library/python"
+    tag: "3.13-slim"
+    digest: ""

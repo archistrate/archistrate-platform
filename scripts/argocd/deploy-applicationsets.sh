@@ -131,7 +131,7 @@ fi
 # can't block. Local env (OPENAI_API_KEY, KUBECONFIG) is inherited by the child.
 # A seeder hiccup (e.g. namespace not yet reconciled) warns but never aborts the
 # handover — re-run that product's seeder once its namespace exists.
-for product in kagent kafka; do
+for product in kagent kafka opensearch; do
   asfile="${ENVIRONMENT}-${product}.yaml"
   seeder="$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh"
   if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile" && [[ -f "$seeder" ]]; then
@@ -140,6 +140,18 @@ for product in kagent kafka; do
       || echo "==> WARNING: seeding '$product' failed; re-run scripts/bootstrap/deploy-${product}.sh once its namespace exists."
   fi
 done
+
+# --- Keycloak realm sync (existing realms) -----------------------------------
+# KeycloakRealmImport only creates a realm; it never updates an existing one.
+# Reconcile the products' realm roles/groups/scope mappings (and kind test
+# users) from realm-import.yaml into a LIVE realm. --if-ready makes this a quick
+# no-op on a fresh cluster (Keycloak not up yet => the import creates the realm
+# complete); re-run scripts/bootstrap/sync-keycloak-realm.sh <env> any time.
+if [[ -f "$APPLICATIONSETS_DIR/${ENVIRONMENT}-keycloak.yaml" ]] && is_active "${ENVIRONMENT}-keycloak.yaml"; then
+  echo "==> Syncing Keycloak realm content (scripts/bootstrap/sync-keycloak-realm.sh --if-ready)..."
+  bash "$REPO_ROOT/scripts/bootstrap/sync-keycloak-realm.sh" "$ENVIRONMENT" --if-ready \
+    || echo "==> WARNING: realm sync failed; re-run scripts/bootstrap/sync-keycloak-realm.sh $ENVIRONMENT."
+fi
 
 echo "Done. ApplicationSets applied for '$ENVIRONMENT'."
 echo "Watch:   kubectl -n argocd get applicationsets,applications"

@@ -70,6 +70,16 @@ spec:
         # Checked by kagent's oauth2-proxy and the agentgateway route to the controller.
         - name: kagent-user
           description: May sign in to kagent and call its controller API.
+        # OpenSearch (security plugin backend roles via the microprofile-jwt
+        # `groups` claim; mapped in opensearch/manifests/security/securityconfig.yaml).
+        - name: opensearch-admin
+          description: OpenSearch all_access + security admin (Dashboards and REST).
+        - name: opensearch-user
+          description: May sign in to OpenSearch Dashboards (read-only, all indices).
+        - name: opensearch-rag-reader
+          description: Read/search the rag-* (agentic RAG knowledge base) indices.
+        - name: opensearch-rag-writer
+          description: Read/write the rag-* (agentic RAG knowledge base) indices.
     groups:
       - name: argocd-admins
       - name: argo-workflows-admins
@@ -81,6 +91,12 @@ spec:
       - name: kagent-users
         realmRoles:
           - kagent-user
+      - name: opensearch-admins
+        realmRoles:
+          - opensearch-admin
+      - name: opensearch-users
+        realmRoles:
+          - opensearch-user
     # Operator-created clients have fullScopeAllowed=false, so a role only reaches
     # the token if a scope maps it; without this `groups` is omitted entirely.
     scopeMappings:
@@ -89,6 +105,10 @@ spec:
           - argo-workflows-admin
           - agentgateway-ui-viewer
           - kagent-user
+          - opensearch-admin
+          - opensearch-user
+          - opensearch-rag-reader
+          - opensearch-rag-writer
     # NOTE (dev/prod): prefer federating real admins from a corporate IdP into
     # the `argocd-admins` group over seeding a static-password user. A seeded
     # break-glass user, if kept, must have its password sourced from AWS Secrets

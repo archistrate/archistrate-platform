@@ -1,0 +1,78 @@
+# ---------------------------------------------------------------------------
+# opensearch-config Job — applies the platform REST configuration (cluster
+# settings, component/index templates, ingest/search pipelines, ISM + snapshot
+# policies) idempotently over mTLS. See opensearch_config.py for semantics.
+#
+# Argo CD Sync hook (BeforeHookCreation): runs on every sync of the
+# `<env>-opensearch-config` Application (wave 2, after the OpenSearchCluster is
+# Healthy), i.e. whenever a payload changes. A failed run fails the sync, which
+# Argo CD retries with backoff.
+# ---------------------------------------------------------------------------
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: opensearch-config
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+  labels:
+    app.kubernetes.io/name: opensearch-config
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: opensearch-config
+        app.kubernetes.io/part-of: opensearch-platform
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: config
+          # Overridden per environment (kustomize `images:`) to the registry
+          # mirror of infrastructure/images/opensearch/images.yaml `python`.
+          image: python:3.13-slim
+          imagePullPolicy: IfNotPresent
+          command: ["python", "/script/opensearch_config.py"]
+          env:
+            - name: OS_URL
+              value: "https://opensearch.opensearch.svc.cluster.local:9200"
+            - name: CONFIG_DIR
+              value: /config
+            - name: CERT_DIR
+              value: /certs
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: script, mountPath: /script, readOnly: true }
+            - { name: payloads, mountPath: /config, readOnly: true }
+            - { name: client-cert, mountPath: /certs, readOnly: true }
+      volumes:
+        - name: script
+          configMap:
+            name: opensearch-config-script
+        - name: payloads
+          configMap:
+            name: opensearch-config-payloads
+        # CN=opensearch-config client cert (clientcert authc -> all_access);
+        # ca.crt is the platform CA that also signed the node certificate.
+        - name: client-cert
+          secret:
+            secretName: opensearch-config-client-tls
