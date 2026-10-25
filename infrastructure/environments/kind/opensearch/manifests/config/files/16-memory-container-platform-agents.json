@@ -4,28 +4,50 @@
   "body": {
     "name": "platform-agents",
     "description": "Agentic memory for platform agents (kagent): per-user semantic facts + preferences, per-session summaries.",
-    "backend_roles": ["opensearch-agent-memory"],
+    "backend_roles": [
+      "opensearch-agent-memory"
+    ],
     "configuration": {
       "embedding_model_type": "TEXT_EMBEDDING",
       "embedding_model_id": "${ref:ml_model/platform-embedding}",
       "embedding_dimension": 1536,
       "llm_id": "${ref:ml_model/platform-memory-llm}",
       "index_prefix": "platform-agents",
+      "use_system_index": true,
+      "disable_session": false,
+      "disable_history": false,
+      "max_infer_size": 5,
       "strategies": [
         {
           "type": "SEMANTIC",
-          "namespace": ["user_id"],
-          "configuration": { "llm_result_path": "$.choices[0].message.content" }
+          "namespace": [
+            "user_id"
+          ],
+          "configuration": {
+            "llm_result_path": "$.choices[0].message.content"
+          },
+          "enabled": true
         },
         {
           "type": "USER_PREFERENCE",
-          "namespace": ["user_id"],
-          "configuration": { "llm_result_path": "$.choices[0].message.content" }
+          "namespace": [
+            "user_id"
+          ],
+          "configuration": {
+            "llm_result_path": "$.choices[0].message.content"
+          },
+          "enabled": true
         },
         {
           "type": "SUMMARY",
-          "namespace": ["user_id", "session_id"],
-          "configuration": { "llm_result_path": "$.choices[0].message.content" }
+          "namespace": [
+            "user_id",
+            "session_id"
+          ],
+          "configuration": {
+            "llm_result_path": "$.choices[0].message.content"
+          },
+          "enabled": true
         }
       ]
     }

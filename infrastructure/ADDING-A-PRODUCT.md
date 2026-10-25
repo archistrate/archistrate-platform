@@ -332,7 +332,9 @@ Ship it as **data** and apply it with an idempotent Job:
   and secrets are injected as `${secret:<key>}` from an optional mounted Secret
   — never inline credentials in the payload ConfigMap. Keep offline tests
   next to the script (OpenSearch: `config-job/tests`, a fake server proving
-  re-runs are no-ops).
+  re-runs are no-ops). Make the fake enforce the server's input rules too —
+  e.g. ML Commons rejects connector/model names and descriptions containing
+  anything beyond letters, digits, spaces and `.,!?():@-_'/"`.
 - Make every operation idempotent (PUT, or read-compare-update with optimistic
   concurrency) and **declare server-side defaults** in the payload (e.g. ISM
   action `retry`), otherwise the "unchanged" comparison never converges.
@@ -563,16 +565,14 @@ product's own manifests**, delivered by the product's ApplicationSet into the
   automatically with `--if-ready` from `deploy-applicationsets.sh`. Example:
   Argo Workflows (`argo-workflows-admin` role, `argo-workflows-admins` group,
   `customGroupClaimName: groups`).
-- **Service-account (M2M) clients.** Keycloak 26.7's client admin API v2 (used
-  by the operator) **ignores `SERVICE_ACCOUNT` in `loginFlows`** and treats
-  `spec.client.serviceAccountRoles` as read-only, so a client-credentials client
-  is created with its service account disabled. List the realm roles its service
-  account needs in the annotation
+- **Service-account (M2M) clients.** `loginFlows: [SERVICE_ACCOUNT]` enables the
+  client's service account, but Keycloak 26.7's client admin API v2 (used by the
+  operator) treats `spec.client.serviceAccountRoles` as **read-only**, so its
+  realm roles can't be set through the CR. List them in the annotation
   `platform.devenv/service-account-realm-roles: "role-a, role-b"` on the
   product-owned `KeycloakOIDCClient`, and run
   `scripts/bootstrap/sync-keycloak-realm.sh <env>` once the client exists (also
-  on fresh clusters): it enables the service account and grants the roles,
-  idempotently. Example: kagent → `opensearch-rag-reader`
+  on fresh clusters): it grants the roles idempotently. Example: kagent → `opensearch-rag-reader`
   ([kagent/manifests/keycloak-client.yaml](environments/kind/kagent/manifests/keycloak-client.yaml)).
 - **Keep [platforms/keycloak/README.md](../platforms/keycloak/README.md) current.**
   It is the identity tier's record of every product that depends on the realm.

@@ -372,6 +372,9 @@ def apply_memory_container(name: str, body) -> None:
     if status != 200:
         raise RuntimeError(f"read memory container {name} failed: HTTP {status}: {live}")
     compare = {k: v for k, v in desired.items() if k != "memory_container_id"}
+    # Strategies get server-generated ids; they are never declared.
+    for strategy in (live.get("configuration") or {}).get("strategies") or []:
+        strategy.pop("id", None)
     if differs(live, compare):
         print(f"  WARNING: memory_container {name} differs from Git; not changed (models/indices are "
               f"fixed at creation — delete + recreate it deliberately)", flush=True)

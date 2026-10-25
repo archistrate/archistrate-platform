@@ -48,8 +48,8 @@
 # Local secrets: scripts/bootstrap/deploy-opensearch.sh (auto-run by
 # scripts/argocd/deploy-applicationsets.sh). After the first sync of the
 # Keycloak clients run scripts/bootstrap/sync-keycloak-realm.sh kind once
-# (enables the kagent/data-prepper service accounts + kagent's
-# opensearch-rag-reader grant — not expressible in KeycloakOIDCClient).
+# (grants kagent's service account opensearch-rag-reader — service-account
+# roles are not settable through KeycloakOIDCClient).
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
 # either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them

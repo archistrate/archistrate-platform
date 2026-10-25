@@ -56,7 +56,7 @@ not yet on the full platform kind cluster · 🟡 partial · ⏸ deferred (see �
 | Dashboards **Keycloak SSO** (native OIDC, product-owned client) | ✅ | ⏳ | ⏳ | 1 | roles via `microprofile-jwt` `groups` claim |
 | REST authn: break-glass basic (`admin`) | 🧪 | ⏳ | ⏳ | 1 | |
 | REST authn: **mTLS client certificate** (`clientcert`) | 🧪 | ⏳ | ⏳ | 1 | `CN=opensearch-config` → `all_access` verified |
-| REST authn: **Keycloak JWT** (client-credentials M2M) | ✅ | ⏳ | ⏳ | 1 | same mechanism as the verified K8s JWT domain; live check pending |
+| REST authn: **Keycloak JWT** (client-credentials M2M) | 🧪 | ⏳ | ⏳ | 1 | verified on the kind cluster with `service-account-kagent` |
 | REST authn: **Kubernetes ServiceAccount JWT** (audience `opensearch`) | 🧪 | ⏳ | ⏳ | 1 | wrong audience → 401 verified |
 | Identity-driven RBAC (realm roles → backend roles → OpenSearch roles) | ✅ | ✅ realm | ✅ realm | 1 | `platform_rag_read` / `platform_rag_write` |
 | Security **audit logging** (`security-auditlog-*`) | 🧪 | ⏳ | ⏳ | 1 | |
@@ -67,14 +67,14 @@ not yet on the full platform kind cluster · 🟡 partial · ⏸ deferred (see �
 | Argo CD health checks (`OpenSearchCluster`, trust-manager `Bundle`) | ✅ | ✅ | ✅ | 1 | verified with `argocd admin settings resource-overrides health` v3.5.2 |
 | Argo CD diff normalisation for `OpenSearchCluster` (operator-written empty refs) | ✅ | ✅ | ✅ | 1 | `resource.customizations.ignoreDifferences` in bootstrap values; verified on the full kind cluster |
 | Vector DB / k-NN / neural + hybrid search | ✅ | ⏳ | ⏳ | 1 / 2 | `rag-*` default ingest pipeline embeds `content`; default search pipeline normalises `hybrid` queries |
-| ML Commons **OpenAI connectors via agentgateway LLM egress** | ✅ | ⏳ | ⏳ | 2 | `platform-embedding` (text-embedding-3-small), `platform-chat`, `platform-memory-llm` (gpt-5-mini); connectors pinned to the gateway URL |
-| agentgateway **LLM egress route** `/llm/openai` (API-key authn, OpenAI key injected) | ✅ | ⏳ | ⏳ | 2 | agentgateway tier; route-level policy overrides the Gateway's Strict JWT (§3) |
+| ML Commons **OpenAI connectors via agentgateway LLM egress** | 🧪 | ⏳ | ⏳ | 2 | `platform-embedding` (text-embedding-3-small), `platform-chat`, `platform-memory-llm` (gpt-5-mini); connectors pinned to the gateway URL |
+| agentgateway **LLM egress route** `/llm/openai` (API-key authn, OpenAI key injected) | 🧪 | ⏳ | ⏳ | 2 | agentgateway tier; route-level policy overrides the Gateway's Strict JWT (§3) |
 | Ingest pipeline (embed), search pipelines (hybrid, RAG) | ✅ | ⏳ | ⏳ | 2 | `platform-rag-ingest`, `platform-rag-hybrid`, `platform-rag-qa` (`retrieval_augmented_generation`); chunking is upstream (§2) |
-| Config Job AI kinds (model group, connectors, models, MCP tools, memory container, `${ref:}`/`${secret:}`) | 🧪 | ⏳ | ⏳ | 2 | offline-tested vs a fake OpenSearch (`config-job/tests`): converges, rotates secrets with undeploy/redeploy |
-| **Built-in MCP server** (`/_plugins/_ml/mcp`) + tool registration | ✅ | ⏳ | ⏳ | 2 | tools `RagSemanticSearch` (VectorDBTool), `RagQuerySearch` (SearchIndexTool) |
+| Config Job AI kinds (model group, connectors, models, MCP tools, memory container, `${ref:}`/`${secret:}`) | 🧪 | ⏳ | ⏳ | 2 | applied on the kind cluster (3.9.0); a re-run reports every object `unchanged`; fake-server tests (`config-job/tests`) also cover secret rotation and ML Commons' safe-text rule |
+| **Built-in MCP server** (`/_plugins/_ml/mcp`) + tool registration | 🧪 | ⏳ | ⏳ | 2 | tools `RagSemanticSearch` (VectorDBTool), `RagQuerySearch` (SearchIndexTool) |
 | Standalone **opensearch-mcp-server-py** 0.12.0 Deployment | ✅ | ⏳ | ⏳ | 2 | no own credentials: forwards the caller's Bearer (`OPENSEARCH_HEADER_AUTH`), URL pinned |
 | agentgateway MCP routes `/mcp/opensearch`, `/mcp/opensearch-ml` (+ role authz, token passthrough) | ✅ | ⏳ | ⏳ | 2 | product-owned, attach to the shared East/West Gateway |
-| kagent identity: `kagent` client service account → `opensearch-rag-reader` | 🧪 | ⏳ | ⏳ | 2 | `sync-keycloak-realm.sh` enables + grants; token verified against a local Keycloak |
+| kagent identity: `kagent` client service account → `opensearch-rag-reader` | 🧪 | ⏳ | ⏳ | 2 | `sync-keycloak-realm.sh` grants the role; token (`iss=https://iam.local/...`) → OpenSearch `platform_rag_read`: search 200, write 403, in-cluster MCP `tools/list` OK |
 | kagent egress identity proxy (`kagent-agentgateway-egress`) | 🧪 | ⏳ | ⏳ | 2 | kagent tier; unit-tested (token cache/refresh, header stripping, SSE streaming) |
 | kagent `RemoteMCPServer`s + sample `opensearch-rag-agent` | ✅ | ⏳ | ⏳ | 2 | delivered into `kagent` by the opensearch tier |
 | **Agentic memory** (container `platform-agents`, role `platform_agent_memory`) | ✅ | ⏳ | ⏳ | 2 | semantic + preference + summary strategies; MCP memory tools on the py server |
@@ -125,7 +125,7 @@ not yet on the full platform kind cluster · 🟡 partial · ⏸ deferred (see �
 | LLM egress auth (phase 2) | **Gateway API key** on `/llm/openai`; OpenAI key injected by agentgateway | ML connectors can only send static headers. agentgateway merges policies per field (Gateway < Listener < Route < Route rule): the route sets `jwtAuthentication` `Optional` (replacing the Gateway's Strict for this route only) and adds `apiKeyAuthentication` Strict. OpenSearch never holds the OpenAI key; connectors may only call the gateway URL. |
 | MCP auth (phase 2) | Caller's **Keycloak JWT end-to-end** (agentgateway Strict + route role check → `passthrough` → MCP server → OpenSearch) | No standing MCP-server credentials; OpenSearch RBAC/audit see the real caller; the same chain carries OBO tokens in phase 4. mTLS for the py server was rejected: the `clientcert` domain (order 1) would win over the forwarded JWT. |
 | kagent identity (phase 2) | **`kagent` client service account** + an identity-injecting egress proxy | kagent's `RemoteMCPServer` sends only static headers (a token would expire); agentgateway can't mint client-credentials tokens (token exchange / jwt-bearer only). The proxy refreshes the token and lets the controller's tool discovery work too. |
-| Service-account roles (phase 2) | Annotation on the product-owned client, applied by `sync-keycloak-realm.sh` | Keycloak 26.7's client API v2 (the operator's) ignores `SERVICE_ACCOUNT` on write and exposes `serviceAccountRoles` read-only; the realm import can't reference operator-created clients. |
+| Service-account roles (phase 2) | Annotation on the product-owned client, applied by `sync-keycloak-realm.sh` | Keycloak 26.7's client API v2 (the operator's) exposes `serviceAccountRoles` read-only; the realm import can't reference operator-created clients. |
 | Data Prepper auth (phase 2) | Kafka **OAuth-over-PLAIN** (Keycloak client `data-prepper`); OpenSearch **mTLS** `CN=data-prepper` | Its Kafka source supports only SASL/PLAIN or MSK IAM (no OAUTHBEARER/mTLS); Strimzi's OAuth-over-PLAIN keeps Keycloak as the Kafka identity. The sink supports client certs since 2.16.0. Raw manifests (one Deployment + ConfigMap), no chart. |
 | Remote models | Three models / connectors (embedding, chat `messages`, memory `system_prompt`/`user_prompt`) | The RAG processor and agentic memory need different request interfaces. |
 
@@ -338,9 +338,9 @@ re-run the config Job); `403 ... endpoint` = `trusted_connector_*_regex`.
 so the Job undeploys → updates → redeploys the three models.
 
 **kagent can't use the MCP tools** — `kubectl -n kagent logs deploy/kagent-agentgateway-egress`:
-`unauthorized_client` = the `kagent` service account isn't enabled → run
-`scripts/bootstrap/sync-keycloak-realm.sh kind`; `403` from agentgateway = the
-token lacks a RAG role in `groups`; `401` = issuer/JWKS mismatch.
+`unauthorized_client` = the `kagent` client/secret or its service account is
+wrong; `403` from agentgateway = the token lacks a RAG role in `groups` → run
+`scripts/bootstrap/sync-keycloak-realm.sh kind`; `401` = issuer/JWKS mismatch.
 
 **Ingest a test chunk** — with the host Kafka client from
 `environments/kind/kafka/oauth-smoke-test.sh` (`kafka-app` may write
@@ -359,19 +359,21 @@ then `GET rag-platform/_doc/doc-1-0` (has `embedding`). Data Prepper logs:
 |---|---|
 | Full kind run (recreate cluster after `build-images.yml`/`mirror-images.yml` push the new images to GHCR) | **phase 1 done**: all `kind-opensearch-*` apps Synced/Healthy, cluster RUNNING/green (3 nodes), config Job applied templates/ISM/settings |
 | Dashboards Keycloak SSO end-to-end (admin vs read-only user) | pending (needs Keycloak) |
-| Keycloak JWT authc live (`openid_keycloak_auth_domain`) | pending (mechanism verified via the K8s JWT domain) |
+| Keycloak JWT authc live (`openid_keycloak_auth_domain`) | **verified** (kind): client-credentials token → `service-account-kagent`, backend role `opensearch-rag-reader` → `platform_rag_read` |
 | NetworkPolicy enforcement on kindnet | pending |
 | kind memory headroom (~6 GiB + phase 2: Data Prepper ≤ 768 MiB, MCP server ≤ 256 MiB, egress proxy ≤ 128 MiB) | watch; fallback = Dashboards/Data Prepper replicas 0 on kind |
-| `KeycloakOIDCClient` cannot assign service-account roles | **resolved**: Keycloak 26.7's client API v2 ignores `SERVICE_ACCOUNT` and `serviceAccountRoles` on write → `sync-keycloak-realm.sh` enables service accounts and grants the roles from the client annotation (verified vs a local Keycloak). Needs one run after the clients exist, also on fresh clusters |
+| `KeycloakOIDCClient` cannot assign service-account roles | **resolved**: the operator enables the service account, but `serviceAccountRoles` is read-only in Keycloak 26.7's client API v2 → `sync-keycloak-realm.sh` grants the roles from the client annotation (verified on the kind cluster). Needs one run after the clients exist, also on fresh clusters |
 | agentgateway API-key vs gateway-wide JWT `Strict` policy precedence | **resolved** (upstream docs): field-level merge, more specific wins → the LLM route overrides `jwtAuthentication` (`Optional`) and adds `apiKeyAuthentication`; MCP routes keep Strict JWT |
 | Data Prepper Kafka OAUTHBEARER support | **resolved**: not supported (SASL/PLAIN or MSK IAM only) → Strimzi OAuth-over-PLAIN on a new `internal` listener |
-| Phase 2 live run on kind (needs images pushed + `OPENAI_API_KEY`) | **pending** — offline: config Job + egress proxy unit tests, kustomize/yq/helm validation, realm sync + token vs Keycloak |
-| ML connector/model convergence on a real 3.9 node (`action_type`, string parameters, re-run = `unchanged`) | pending |
-| agentgateway OpenAI backend: `/v1/embeddings` via `routes` + URL rewrite; MCP backends at a route path prefix; `passthrough` re-attaching the validated JWT | pending |
+| Phase 2 live run on kind | **in progress** — verified: LLM egress (`_predict` on `platform-embedding` → 1536-dim via agentgateway), config Job convergence, Keycloak JWT authc, in-cluster MCP with the kagent token, Kafka OAuth-over-PLAIN. After the first push the vault seeder must be re-run (new keys `llm-gateway-api-key`, `data-prepper-oidc-client-secret`) — `deploy-applicationsets.sh` does it |
+| ML Commons input validation | **fixed**: connector/model/model-group names + descriptions must match `[letters digits space .,!?():@-_'/"]` (no `;`, backticks, `—`, `*`) — the first live run failed on it; the fake-server tests now enforce it |
+| ML connector/model convergence on a real 3.9 node (`action_type`, string parameters, re-run = `unchanged`) | **verified** (memory container needed its server defaults declared) |
+| agentgateway OpenAI backend: `/v1/embeddings` via `routes` + URL rewrite | **verified** |
+| agentgateway MCP backends at a route path prefix; `passthrough` re-attaching the validated JWT | pending (wave 3 after the config fix syncs). Note: agentgateway matches routes before authn (unknown path = 404 even without a token) |
 | opensearch-mcp-server-py 0.12.0 forwarding `Authorization: Bearer` (`OPENSEARCH_HEADER_AUTH`) | pending (documented upstream) |
-| Keycloak 26.7 `iss` with `X-Forwarded-*` from the egress proxy = `https://iam.local/realms/platform` | pending (proxy-headers `xforwarded` is set) |
+| Keycloak 26.7 `iss` with `X-Forwarded-*` from the egress proxy = `https://iam.local/realms/platform` | **verified** |
 | kagent controller tool discovery through the egress proxy; agent tool calls | pending |
-| Strimzi 1.1.0 OAuth-over-PLAIN (`JaasServerOauthOverPlainValidatorCallbackHandler`, `oauth.check.issuer=false`) | pending |
+| Strimzi 1.1.0 OAuth-over-PLAIN (`JaasServerOauthOverPlainValidatorCallbackHandler`, `oauth.check.issuer=false`) | **verified**: `kafka-app` produced and `data-prepper` consumed `rag-documents` on `:9096` (probe chunk `probe-doc` left in the topic → expect `rag-platform/_doc/probe-doc-0` once Data Prepper runs) |
 | Data Prepper 2.16 sink client cert (PKCS#8 key) + Kafka truststore from Strimzi `ca.p12` | pending |
 | Data Prepper opensearch-sink startup permissions (`platform_rag_write`) | pending — added `cluster:monitor/*`, `indices:admin/get`; widen if the sink reports 403 |
 | `repository-s3` with EKS Pod Identity credentials | phase 3 (fallback: IRSA, `enable_irsa`) |
@@ -448,7 +450,7 @@ scripts/bootstrap/sync-keycloak-realm.sh kind        # dev|prod for EKS; honours
 #  - export OPENAI_API_KEY before step 3 (deploy-kagent.sh seeds kagent-local-vault;
 #    agentgateway injects it on /llm/openai for the OpenSearch connectors).
 #  - once Argo CD has created the KeycloakOIDCClients (kagent, data-prepper), run
-scripts/bootstrap/sync-keycloak-realm.sh kind        # enables their service accounts + kagent -> opensearch-rag-reader
+scripts/bootstrap/sync-keycloak-realm.sh kind        # grants kagent's service account opensearch-rag-reader
 #  - the kafka listener change rolls the brokers once; Data Prepper waits for the
 #    Strimzi CA secret, the config Job for opensearch-config-secrets.
 #  - try it: kagent UI -> agent opensearch-rag-agent (after ingesting a chunk, §6).

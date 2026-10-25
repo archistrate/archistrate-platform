@@ -25,8 +25,7 @@
 # a Keycloak token (Strimzi OAuth-over-PLAIN); the principal is the token's
 # `azp` (= data-prepper) -> KafkaUser data-prepper ACLs (kafka tier). The secret
 # is shared with Data Prepper from one vault entry (data-prepper-oidc-client-
-# secret). Keycloak 26.7's v2 client API ignores SERVICE_ACCOUNT on write:
-# scripts/bootstrap/sync-keycloak-realm.sh enables the service account.
+# secret). No realm roles needed (Kafka authorizes via KafkaUser ACLs).
 # ---------------------------------------------------------------------------
 ---
 apiVersion: v1

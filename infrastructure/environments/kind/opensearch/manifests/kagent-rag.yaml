@@ -14,7 +14,7 @@
 #
 # Requires: kind-kagent.yaml (CRDs, egress proxy, default-model-config),
 # kind-agentgateway.yaml, and a one-off scripts/bootstrap/sync-keycloak-realm.sh
-# kind after the kagent client exists (enables its service account + role).
+# kind after the kagent client exists (grants its service account the role).
 # ---------------------------------------------------------------------------
 apiVersion: kagent.dev/v1alpha2
 kind: RemoteMCPServer

@@ -78,9 +78,9 @@ metadata:
     # Realm roles granted to this client's SERVICE ACCOUNT (service-account-kagent),
     # i.e. kagent's own M2M identity used by the agentgateway egress proxy
     # (agentgateway-egress/). Applied by scripts/bootstrap/sync-keycloak-realm.sh:
-    # Keycloak 26.7's client admin API v2 ignores SERVICE_ACCOUNT on write and
-    # treats spec.client.serviceAccountRoles as read-only, so the script enables
-    # the service account and grants these roles with kcadm.
+    # Keycloak 26.7's client admin API v2 (the operator's) treats
+    # spec.client.serviceAccountRoles as read-only, so the script grants these
+    # roles with kcadm (the operator does enable the service account).
     #   opensearch-rag-reader -> OpenSearch platform_rag_read (rag-* search, MCP)
     platform.devenv/service-account-realm-roles: "opensearch-rag-reader"
 spec:

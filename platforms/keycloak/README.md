@@ -367,20 +367,21 @@ scripts/bootstrap/sync-keycloak-realm.sh kind             # apply (dev | prod fo
 | `groups[]` (+ `realmRoles`) | create missing groups; grant their realm roles |
 | `scopeMappings[]` (`clientScope`) | map realm roles into client scopes (e.g. `microprofile-jwt` — operator-created clients have `fullScopeAllowed=false`, so without it the `groups` claim is empty) |
 | `users[]` | **kind only** (or `--with-users`): create missing users (password only on create) and add group memberships; dev/prod users come from a federated IdP |
-| client **service accounts** (from `environments/<env>/*/manifests/**/keycloak-client*.yaml`) | for each `KeycloakOIDCClient` whose `loginFlows` contain `SERVICE_ACCOUNT`: enable its service account and grant the realm roles in its `platform.devenv/service-account-realm-roles` annotation. Needed because Keycloak 26.7's client admin API v2 (used by the operator) **ignores `SERVICE_ACCOUNT` on write** and exposes `serviceAccountRoles` **read-only**. Clients not created yet are skipped (re-run later); unknown roles are reported |
+| client **service accounts** (from `environments/<env>/*/manifests/**/keycloak-client*.yaml`) | for each `KeycloakOIDCClient` whose `loginFlows` contain `SERVICE_ACCOUNT`: grant the realm roles in its `platform.devenv/service-account-realm-roles` annotation to its service account (and enable the service account if it isn't). Needed because Keycloak 26.7's client admin API v2 (used by the operator) exposes `serviceAccountRoles` **read-only**. Clients not created yet are skipped (re-run later); unknown roles are reported |
 | client registration, realm settings, deletions | **not managed** — clients are product-owned `KeycloakOIDCClient`s (plus the bootstrap `argocd` client); remove stale roles/groups/grants by hand |
 
 `scripts/argocd/deploy-applicationsets.sh` (and therefore `deploy-argo-cd.sh`)
 runs it automatically with `--if-ready`, which is a quick no-op when Keycloak or
 the realm isn't up yet. A fresh realm is already complete from the import —
-**except client service accounts**: run the script once more after Argo CD has
-reconciled the products' `KeycloakOIDCClient`s (until then their
-client-credentials grants fail with `unauthorized_client`).
-The service-account section was verified against a local Keycloak container:
-enable + grant, a re-run reports 0 changes, missing clients/roles are skipped,
-and the resulting `kagent` client-credentials token (scope `microprofile-jwt`)
-carries `preferred_username=service-account-kagent` and
-`groups ⊇ [opensearch-rag-reader]`.
+**except client service-account roles**: run the script once more after Argo CD
+has reconciled the products' `KeycloakOIDCClient`s (until then their tokens lack
+the roles).
+The service-account section is verified on the full kind cluster (Keycloak
+26.7.3): the operator had enabled every `SERVICE_ACCOUNT` client, the script
+granted `service-account-kagent -> opensearch-rag-reader` (re-run: 0 changes),
+and the `kagent` client-credentials token (scope `microprofile-jwt`) carries
+`iss=https://iam.local/realms/platform`, `preferred_username=service-account-kagent`,
+`groups=[opensearch-rag-reader]` — accepted by OpenSearch as `platform_rag_read`.
 Verified against Keycloak 26.7.3: on a partial realm it applies the delta, a
 re-run reports 0 changes, and a `fullScopeAllowed=false` client's token carries
 the synced roles in `groups`. Each `kcadm` call starts a JVM in the pod: a run

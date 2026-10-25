@@ -27,6 +27,10 @@ SCRIPT = os.path.join(HERE, "..", "opensearch_config.py")
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", "..", ".."))
 PAYLOADS = os.path.join(REPO, "infrastructure", "environments", "kind", "opensearch", "manifests", "config", "files")
 
+# ML Commons StringUtils.SAFE_INPUT_PATTERN: model group / connector / model
+# names and descriptions are rejected with HTTP 400 otherwise.
+SAFE_INPUT = re.compile(r"^[\w\s.,!?():@\-/'\"]*$")
+
 
 class FakeOpenSearch:
     def __init__(self):
@@ -66,6 +70,13 @@ class FakeOpenSearch:
             return self._route(method, path.split("?")[0], body or {})
 
     def _route(self, m, p, b):
+        if m in ("POST", "PUT") and re.search(r"/_plugins/_ml/(model_groups|connectors|models)/", p) \
+                and not p.endswith(("/_search", "/_deploy", "/_undeploy")):
+            for field in ("name", "description"):
+                if field in b and not SAFE_INPUT.match(str(b[field])):
+                    return 400, {"error": {"type": "action_request_validation_exception",
+                                           "reason": f"Validation Failed: 1: {field} can only contain letters, "
+                                                     "numbers, spaces, and basic punctuation"}}
         if p == "/_cluster/health":
             return 200, {"cluster_name": "fake", "status": "green"}
         for prefix in ("/_cluster/settings", "/_component_template/", "/_index_template/",
@@ -150,8 +161,14 @@ class FakeOpenSearch:
             mcid = p.rsplit("/", 1)[1]
             if mcid not in self.memory:
                 return 404, {"error": "not found"}
-            stored = dict(self.memory[mcid])
+            stored = json.loads(json.dumps(self.memory[mcid]))
             stored.pop("memory_container_id")
+            for key, default in (("use_system_index", True), ("disable_session", False),
+                                 ("disable_history", False), ("max_infer_size", 5)):
+                stored.get("configuration", {}).setdefault(key, default)
+            for i, strategy in enumerate(stored.get("configuration", {}).get("strategies", [])):
+                strategy.setdefault("enabled", True)
+                strategy["id"] = f"{strategy['type'].lower()}_{i:08x}"
             return 200, {**stored, "created_time": 1}
         return 400, {"error": f"fake: unhandled {m} {p}"}
 
@@ -236,6 +253,7 @@ class ConfigJobTest(unittest.TestCase):
         self.run_job()
         out = self.run_job()
         self.assertEqual(self.mutations(), [], out)
+        self.assertNotIn("WARNING", out)
         self.assertEqual(len(self.fake.connectors), 3)
         self.assertEqual(len(self.fake.models), 3)
 

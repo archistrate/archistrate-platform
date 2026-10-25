@@ -10,7 +10,7 @@
     "kind": "ml_connector",
     "name": "platform-openai-embedding",
     "body": {
-      "description": "OpenAI text-embedding-3-small via agentgateway (the gateway injects the OpenAI key; OpenSearch holds only a gateway API key).",
+      "description": "OpenAI text-embedding-3-small via agentgateway. The gateway injects the OpenAI key, OpenSearch holds only a gateway API key.",
       "version": "1",
       "protocol": "http",
       "parameters": {
@@ -39,7 +39,7 @@
     "kind": "ml_connector",
     "name": "platform-openai-chat",
     "body": {
-      "description": "OpenAI chat completions via agentgateway, `messages` interface (retrieval_augmented_generation search processor).",
+      "description": "OpenAI chat completions via agentgateway, messages interface (retrieval_augmented_generation search processor).",
       "version": "1",
       "protocol": "http",
       "parameters": {
@@ -93,7 +93,7 @@
     "kind": "ml_model",
     "name": "platform-embedding",
     "body": {
-      "description": "text-embedding-3-small (1536 dims) — rag-* ingest pipeline, neural/hybrid search, agentic memory.",
+      "description": "text-embedding-3-small (1536 dims): rag ingest pipeline, neural/hybrid search, agentic memory.",
       "model_group_id": "${ref:ml_model_group/platform-remote-models}",
       "connector_id": "${ref:ml_connector/platform-openai-embedding}"
     }
@@ -102,7 +102,7 @@
     "kind": "ml_model",
     "name": "platform-chat",
     "body": {
-      "description": "gpt-5-mini — retrieval-augmented generation (platform-rag-qa search pipeline).",
+      "description": "gpt-5-mini: retrieval-augmented generation (platform-rag-qa search pipeline).",
       "model_group_id": "${ref:ml_model_group/platform-remote-models}",
       "connector_id": "${ref:ml_connector/platform-openai-chat}"
     }
@@ -111,7 +111,7 @@
     "kind": "ml_model",
     "name": "platform-memory-llm",
     "body": {
-      "description": "gpt-5-mini — agentic memory fact extraction / consolidation.",
+      "description": "gpt-5-mini: agentic memory fact extraction and consolidation.",
       "model_group_id": "${ref:ml_model_group/platform-remote-models}",
       "connector_id": "${ref:ml_connector/platform-openai-memory-llm}"
     }

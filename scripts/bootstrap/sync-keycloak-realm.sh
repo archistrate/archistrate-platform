@@ -24,15 +24,15 @@
 #   client service accounts    for every product-owned KeycloakOIDCClient in
 #                              environments/<env>/*/manifests/**/keycloak-client*.yaml
 #                              whose loginFlows contain SERVICE_ACCOUNT:
-#                              enable the client's service account (Keycloak
-#                              26.7's client admin API v2 — used by the
-#                              operator — IGNORES SERVICE_ACCOUNT on write),
-#                              then grant the realm roles listed in the
-#                              client's annotation
+#                              grant the realm roles listed in the client's
+#                              annotation
 #                                platform.devenv/service-account-realm-roles
 #                              (comma/space separated) to its service-account
-#                              user (the CRD's spec.client.serviceAccountRoles
-#                              is read-only in v2, so it can't be used).
+#                              user — the CRD's spec.client.serviceAccountRoles
+#                              is read-only in Keycloak 26.7's client admin API
+#                              v2, so roles can't be set through the CR. (The
+#                              operator does enable the service account; the
+#                              script enables it too if it ever isn't.)
 #                              A client the operator hasn't created yet is
 #                              skipped — re-run once the product has synced.
 # NOT managed here: client registration itself (the `argocd` client lives in

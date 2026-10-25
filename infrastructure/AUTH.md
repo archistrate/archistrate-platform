@@ -564,7 +564,7 @@ sequenceDiagram
 
 | | Setting | File |
 | --- | --- | --- |
-| Identity | `kagent` client: `SERVICE_ACCOUNT` flow + annotation `platform.devenv/service-account-realm-roles: opensearch-rag-reader`. Keycloak 26.7's client API v2 ignores `SERVICE_ACCOUNT` on write and treats `serviceAccountRoles` as read-only, so `scripts/bootstrap/sync-keycloak-realm.sh` enables the service account and grants the roles (kcadm) | [kind/kagent/manifests/keycloak-client.yaml](environments/kind/kagent/manifests/keycloak-client.yaml), [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh) |
+| Identity | `kagent` client: `SERVICE_ACCOUNT` flow + annotation `platform.devenv/service-account-realm-roles: opensearch-rag-reader`. Keycloak 26.7's client API v2 treats `serviceAccountRoles` as read-only, so `scripts/bootstrap/sync-keycloak-realm.sh` grants the roles (kcadm); the operator enables the service account itself | [kind/kagent/manifests/keycloak-client.yaml](environments/kind/kagent/manifests/keycloak-client.yaml), [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh) |
 | Proxy | path allow-list `/mcp/`, token cache + refresh on 401, SSE streaming; **NetworkPolicy**: only `kagent`/`kagent-system` | [products/kagent/agentgateway-egress](products/kagent/agentgateway-egress), [kind overlay](environments/kind/kagent/manifests/agentgateway-egress) |
 | Routes + authz | `HTTPRoute opensearch-mcp`, `AgentgatewayBackend opensearch-mcp`/`opensearch-ml-mcp` (`passthrough`, CA-verified TLS to OpenSearch), `AgentgatewayPolicy opensearch-mcp-access` | [kind/opensearch/manifests/agentgateway-mcp.yaml](environments/kind/opensearch/manifests/agentgateway-mcp.yaml) |
 | MCP server | no own credentials; `OPENSEARCH_DYNAMIC_CONNECTION=false` so callers can't redirect the forwarded token | [kind/opensearch/manifests/mcp-server.yaml](environments/kind/opensearch/manifests/mcp-server.yaml) |
@@ -738,10 +738,10 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
 - agentgateway East/West: `audiences` unset; CEL authorization on the kagent
   controller and OpenSearch MCP routes so far. The LLM-egress route accepts
   API keys (static-header clients) — keys are per client and revocable.
-- Client service accounts: `KeycloakOIDCClient` (Keycloak 26.7) can't enable a
-  service account or grant it roles, so `sync-keycloak-realm.sh` must run once
-  after the product clients exist (fresh clusters included) — until then
-  client-credentials grants fail with `unauthorized_client`.
+- Client service-account roles: `KeycloakOIDCClient` (Keycloak 26.7) can't grant
+  a service account realm roles, so `sync-keycloak-realm.sh` must run once after
+  the product clients exist (fresh clusters included) — until then tokens lack
+  the role and authorization fails (403 at agentgateway / OpenSearch).
 - kagent's MCP identity is shared by every pod that can reach
   `kagent-agentgateway-egress` (kagent's namespaces); per-agent identities need
   per-agent Keycloak clients (or OBO, phase 4).
@@ -782,8 +782,7 @@ exercising JWT validation without Keycloak. Not used in dev/prod.
    For SERVICE_ACCOUNT clients, list the service account's realm roles in the
    annotation `platform.devenv/service-account-realm-roles` and run
    `scripts/bootstrap/sync-keycloak-realm.sh <env>` once the client exists
-   (enables the service account + grants the roles; Keycloak 26.7's client
-   API v2 can't).
+   (grants the roles; Keycloak 26.7's client API v2 can't).
 3. **Roles/groups**: if the app authorizes on roles, add a realm role + group +
    `microprofile-jwt` scope mapping to every env's realm import, then apply it to
    existing realms with `scripts/bootstrap/sync-keycloak-realm.sh <env>`. It runs

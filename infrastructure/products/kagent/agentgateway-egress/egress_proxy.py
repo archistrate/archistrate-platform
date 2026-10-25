@@ -109,8 +109,8 @@ class TokenCache:
                 body = json.loads(resp.read())
         except urllib.error.HTTPError as err:
             detail = err.read().decode(errors="replace")[:300]
-            # e.g. unauthorized_client: the service account is not enabled yet
-            # (run scripts/bootstrap/sync-keycloak-realm.sh <env>).
+            # e.g. unauthorized_client / invalid_client: wrong client id/secret
+            # or the client's service account is disabled.
             raise TokenError(f"token endpoint HTTP {err.code}: {detail}") from err
         except (urllib.error.URLError, OSError, ValueError) as exc:
             raise TokenError(f"token endpoint unreachable: {exc}") from exc
