@@ -605,6 +605,14 @@ their CRDs under `crds/`.
 scripts/staging/mirror-charts.sh <chart>     # → infrastructure/charts/<chart>/ (commit it)
 ```
 
+**Never hand-edit `infrastructure/charts/<chart>/`.** The next re-vendor
+(local or the weekly `mirror-charts.yml` run) silently overwrites it. If a chart
+needs a local fix, add a patch (paths relative to the chart root, header comment
+explaining why and when to drop it) at
+`infrastructure/chart-patches/<chart>/NNNN-<what>.patch`; `mirror-charts.sh`
+re-applies it after every vendor and fails loudly if it stops applying. Example:
+[kagent/0001-toolserver-release-namespace.patch](chart-patches/kagent/0001-toolserver-release-namespace.patch).
+
 Inspect the vendored chart before proceeding:
 
 ```bash

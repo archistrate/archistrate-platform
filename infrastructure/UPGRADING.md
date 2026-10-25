@@ -22,6 +22,9 @@ Scripts live in [`scripts/staging`](../scripts/staging) and
    `infrastructure/charts/<chart>/`. **Review the diff** for breaking changes —
    especially **CRDs** for operator charts (follow the upstream CRD-upgrade
    procedure and keep CRDs at sync-wave `0`). Commit the vendored chart.
+   Local fixes in `infrastructure/chart-patches/<chart>/*.patch` are re-applied
+   automatically; if one no longer applies, the script fails that chart. Rebase
+   the patch, or drop it if upstream fixed the issue.
 
 ## B. Image track (independent of A)
 

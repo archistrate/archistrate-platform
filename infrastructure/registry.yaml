@@ -57,14 +57,11 @@ charts:
     upstreamRepo: "oci://ghcr.io/kagent-dev/kagent/helm"
     upstreamName: "kagent"
     version: "0.9.10"  # upgrade to 0.9.12
-  - name: kmcp-crds
-    upstreamRepo: "oci://ghcr.io/kagent-dev/kmcp/helm"
-    upstreamName: "kmcp-crds"
-    version: "0.3.0"
-  - name: kmcp
-    upstreamRepo: "oci://ghcr.io/kagent-dev/kmcp/helm"
-    upstreamName: "kmcp"
-    version: "0.3.0"
+  # kmcp + kmcp-crds are NOT pinned separately: they ship as SUBCHARTS of
+  # kagent (charts/kagent/charts/kmcp, kmcp.enabled) and kagent-crds
+  # (charts/kagent-crds/charts/kmcp-crds) at the versions those charts declare.
+  # Standalone pins were never deployed and only made mirror-charts.yml vendor
+  # unused copies.
   - name: strimzi-kafka-operator
     upstreamRepo: "oci://quay.io/strimzi-helm"
     upstreamName: "strimzi-kafka-operator"

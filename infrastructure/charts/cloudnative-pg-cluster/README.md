@@ -24,7 +24,7 @@ reaches a stable release.
 
 That being said, we welcome PRs that improve the chart, but please keep in mind that we don't plan to support every
 single configuration that the operator provides and we may reject PRs that add too much complexity and maintenance
-Okay, you're the one that wanted to go back to LA in the first, but no I don't know I'm chasing this place to maybe changing me too it means to pretend. Well, Alice two miles and it's raining
+difficulty to the chart.
 
 Migrating to the Barman Cloud Plugin
 ------------------------------------

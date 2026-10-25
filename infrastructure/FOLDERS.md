@@ -10,6 +10,7 @@ This repository follows an **environment‑first GitOps layout**, where each env
 infrastructure/
   bootstrap/        # Argo CD bootstrap umbrella chart — the one manual step (PRIMARY GitOps entry)
   charts/           # vendored Helm charts (unpacked, in git)
+  chart-patches/    # local fixes re-applied to vendored charts by mirror-charts.sh
   images/           # per-product image tracking (images.yaml) + Dockerfiles of platform-built images
   products/         # environment-agnostic raw manifests / kustomize bases (operators with no Helm chart, config Jobs)
   environments/     # per-environment config + the static ApplicationSets
@@ -187,6 +188,10 @@ charts/
   strimzi-kafka-operator/
   trust-manager/
 ```
+
+Vendored charts are **never hand-edited**. Required local fixes live as patches
+in `chart-patches/<chart>/*.patch` and are re-applied by
+`scripts/staging/mirror-charts.sh` after every vendor run.
 
 Charts are vendored (not referenced remotely) to ensure:
 

@@ -5,7 +5,12 @@
 # Reads chart pins from infrastructure/registry.yaml, re-vendors each chart with
 # scripts/staging/mirror-charts.sh, and if anything changed opens a PR. Bump a
 # chart by editing its `version` in registry.yaml (or run on a schedule to catch
-# upstream refreshes at the same pin).
+# upstream refreshes at the same pin). Local chart fixes in
+# infrastructure/chart-patches/<chart>/*.patch are re-applied by the script.
+#
+# The PR is opened with the MIRROR_IMAGES_PR_TOKEN secret (same as
+# mirror-images.yml): the repository disallows GITHUB_TOKEN from creating PRs
+# ("GitHub Actions is not permitted to create or approve pull requests").
 # ---------------------------------------------------------------------------
 name: mirror-charts
 
@@ -15,6 +20,7 @@ on:
     paths:
       - "infrastructure/registry.yaml"
       - "scripts/staging/mirror-charts.sh"
+      - "infrastructure/chart-patches/**"
       - ".github/workflows/mirror-charts.yml"
   schedule:
     # Weekly drift check (Mon 06:00 UTC).
@@ -50,9 +56,20 @@ jobs:
           chmod +x scripts/staging/mirror-charts.sh
           scripts/staging/mirror-charts.sh ${{ github.event.inputs.charts }}
 
+      - name: Verify PR token
+        env:
+          MIRROR_IMAGES_PR_TOKEN: ${{ secrets.MIRROR_IMAGES_PR_TOKEN }}
+        run: |
+          if [ -z "$MIRROR_IMAGES_PR_TOKEN" ]; then
+            echo "::error::Repository secret MIRROR_IMAGES_PR_TOKEN is required to create the chart-update PR."
+            exit 1
+          fi
+
       - name: Open PR on change
-        uses: peter-evans/create-pull-request@v6
+        uses: peter-evans/create-pull-request@v8.1.1
         with:
+          # GITHUB_TOKEN cannot create PRs while the repository policy disables it.
+          token: ${{ secrets.MIRROR_IMAGES_PR_TOKEN }}
           commit-message: "chore(charts): mirror upstream Helm charts"
           title: "chore(charts): update vendored Helm charts"
           body: |
