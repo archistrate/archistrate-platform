@@ -65,11 +65,37 @@ Roles provisioned by `modules/platform`:
 | ExternalDNS | `external-dns` / `external-dns` | Route53 record changes |
 | Argo Workflows (workflow pods) | `argo-workflows-system` / `argo-workflows` | S3 read/write/delete on `<prefix>-argo-workflows-artifacts` |
 | Argo Workflows server | `argo-workflows-system` / `argo-workflows-server` | S3 read on `<prefix>-argo-workflows-artifacts` |
+| OpenSearch nodes (`repository-s3`) | `opensearch` / `opensearch` | S3 list/read/write/delete + multipart on `<prefix>-opensearch-snapshots` |
 
 `modules/platform` also creates the Argo Workflows artifact bucket
 `<prefix>-argo-workflows-artifacts` (SSE-S3, public access blocked; output
 `argo_workflows_artifacts_bucket`). Its name must match
 `artifactRepository.s3.bucket` in `environments/<env>/argo-workflows/argo-workflows-values.yaml`.
+
+Likewise the OpenSearch snapshot bucket `<prefix>-opensearch-snapshots` (SSE-S3,
+`BucketOwnerEnforced`, TLS-only bucket policy, public access blocked, incomplete
+multipart uploads aborted after 7 days; no versioning — the snapshot-management
+policy owns retention; output `opensearch_snapshots_bucket`). Its name must match
+`general.snapshotRepositories[platform-s3].settings.bucket` in
+`environments/<env>/opensearch/cluster-values.yaml`; `opensearch_snapshots_force_destroy`
+is `true` in dev only.
+
+## Node groups — general + dedicated OpenSearch
+
+`node_groups` (env-root `locals`) feed `modules/eks`. Each group may set
+`ami_type` (default `AL2023_x86_64_STANDARD` — the EKS AL2023 AMI ships
+`vm.max_map_count=524288`, which OpenSearch requires ≥ 262144), `labels` and
+`taints` (`NO_SCHEDULE` | `NO_EXECUTE` | `PREFER_NO_SCHEDULE`, validated).
+
+| Group | dev | prod | Label / taint | Runs |
+| --- | --- | --- | --- | --- |
+| `general` | 3–6× m6i.large | 3–9× m6i.xlarge | `workload=general` | everything else |
+| `opensearch` | 3× r6i.large | 3–6× r6i.xlarge | `workload=opensearch` / `dedicated=opensearch:NoSchedule` | OpenSearch cluster managers + data nodes only (they tolerate the taint and select the label) |
+
+The managed node group spans the 3 private subnets, so with 3 nodes there is one
+per AZ — matching the pods' zone spread and OpenSearch's `zone` allocation
+awareness. The cluster OIDC issuer (output `cluster_oidc_issuer_url`) is also
+OpenSearch's trusted issuer for ServiceAccount JWTs.
 
 > ⚠ The AWS Load Balancer Controller policy in `modules/platform/main.tf` is a
 > **representative subset**. Before a real deployment replace it with the pinned

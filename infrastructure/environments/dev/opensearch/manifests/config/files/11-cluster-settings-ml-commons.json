@@ -1,0 +1,19 @@
+{
+  "kind": "cluster_settings",
+  "name": "ml-commons",
+  "body": {
+    "persistent": {
+      "plugins.ml_commons.only_run_on_ml_node": false,
+      "plugins.ml_commons.trusted_connector_endpoints_regex": [
+        "^http://agentgateway\\.agentgateway\\.svc\\.cluster\\.local:8080/llm/openai/.*$"
+      ],
+      "plugins.ml_commons.connector.private_ip_enabled": true,
+      "plugins.ml_commons.trusted_connector_private_endpoints_regex": [
+        "^http://agentgateway\\.agentgateway\\.svc\\.cluster\\.local:8080/llm/openai/.*$"
+      ],
+      "plugins.ml_commons.mcp_server_enabled": true,
+      "plugins.ml_commons.agentic_memory_enabled": true,
+      "plugins.ml_commons.rag_pipeline_feature_enabled": true
+    }
+  }
+}

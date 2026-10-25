@@ -1,0 +1,46 @@
+# Rendered at pod start (placeholders __...__ replaced by the init container).
+# One Kafka message = one knowledge-base chunk (JSON):
+#   {document_id, chunk_index, title, content, uri, source, content_type,
+#    tags[], acl_groups[], metadata{}}  (kafka/manifests/cluster/kafka-topic.yaml)
+rag-documents:
+  workers: 2
+  delay: 100
+  source:
+    kafka:
+      bootstrap_servers:
+        - "kafka-kafka-bootstrap.kafka.svc.cluster.local:9096"
+      topics:
+        - name: rag-documents
+          group_id: data-prepper-rag
+          serde_format: json
+          auto_offset_reset: earliest
+      authentication:
+        sasl:
+          plaintext:
+            username: data-prepper
+            password: "__KAFKA_SASL_PASSWORD__"
+      encryption:
+        type: ssl
+        trust_store_file_path: /usr/share/data-prepper/kafka-ca/ca.p12
+        trust_store_password: "__KAFKA_TRUSTSTORE_PASSWORD__"
+  processor:
+    # Idempotent document id: re-sending a chunk overwrites it.
+    - add_entries:
+        entries:
+          - key: chunk_id
+            format: "${document_id}-${chunk_index}"
+            add_when: '/chunk_id == null'
+    - date:
+        from_time_received: true
+        destination: updated_at
+  sink:
+    - opensearch:
+        hosts:
+          - "https://opensearch.opensearch.svc.cluster.local:9200"
+        cert: /usr/share/data-prepper/platform-ca/ca.crt
+        authentication:
+          client_certificate: /usr/share/data-prepper/client-tls/tls.crt
+          client_key: /usr/share/data-prepper/client-tls/tls.key
+        index: rag-platform
+        document_id: "${/chunk_id}"
+        action: index

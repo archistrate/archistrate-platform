@@ -3,8 +3,8 @@
 OpenSearch is the platform's **search engine, vector database and agentic-RAG
 backend**. It is delivered by the official **OpenSearch Kubernetes Operator**
 (control plane) plus its companion **`opensearch-cluster` Helm chart** (one
-`OpenSearchCluster` per instance), wired into **Argo CD** as the `kind-opensearch`
-ApplicationSet. Its primary consumer is **kagent**: agents reach OpenSearch
+`OpenSearchCluster` per instance), wired into **Argo CD** as the `<env>-opensearch`
+ApplicationSet (`kind`, and since phase 3 the EKS environments `dev` / `prod`). Its primary consumer is **kagent**: agents reach OpenSearch
 through **MCP servers** (fronted by agentgateway) as the retrieval layer of an
 agentic RAG process.
 
@@ -34,54 +34,61 @@ agentic RAG process.
 >   pipelines, **both MCP servers** behind agentgateway with **caller-token
 >   passthrough** (tools run as the caller), kagent's own Keycloak identity via
 >   an egress proxy, agentic memory, and **Data Prepper** (Kafka → `rag-*`).
+> - **Phase 3 (EKS)**: `dev`/`prod` trees for cert-manager + opensearch (+ the
+>   phase-2 kafka/kagent/agentgateway pieces) using the standard dev/prod
+>   transforms (ECR, gp3, AWS Secrets Manager, real hostnames); 3 **dedicated
+>   cluster managers** + 3 data nodes on a **tainted node group**, multi-AZ with
+>   zone awareness; **S3 snapshots** via EKS Pod Identity + an SM policy.
 
 ---
 
 ## 1. Capabilities matrix
 
 Legend: ✅ implemented · 🧪 implemented, verified on a throwaway kind cluster,
-not yet on the full platform kind cluster · 🟡 partial · ⏸ deferred (see §2) ·
-⏳ planned for a later phase · — not applicable
+not yet on the full platform kind cluster · 📦 delivered for EKS (GitOps tree +
+Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
+`terraform validate`), not yet run on a real EKS cluster · 🟡 partial ·
+⏸ deferred (see §2) · ⏳ planned for a later phase · — not applicable
 
 | Capability | kind | dev | prod | Phase | Notes |
 |---|---|---|---|---|---|
-| Operator (`opensearch-operator` 3.0.14 / app 3.0.0), cluster-wide watch | 🧪 | ⏳ | ⏳ | 1 | `opensearch.org/v1` only (`legacyAPI.enabled: false`) |
-| Operator validating webhook (cert-manager-issued serving cert) | 🧪 | ⏳ | ⏳ | 1 | |
-| Shared `OpenSearchCluster opensearch` (OpenSearch 3.9.0) | 🧪 | ⏳ | ⏳ | 1 | kind: 3 nodes × all roles |
-| Platform-built image (+ `repository-s3`, `prometheus-exporter`) | ✅ | ⏳ | ⏳ | 1 | built locally; CI `build-images.yml` pushes to GHCR |
-| TLS HTTP + transport from cert-manager, hot reload | 🧪 | ⏳ | ⏳ | 1 | `CN=opensearch-node`, PKCS#8 |
-| Persistent storage (local PVs, claimRef-pinned, one per worker) | ✅ | ⏳ gp3 | ⏳ gp3 | 1 / 3 | PVC names `data-opensearch-nodes-N` verified from operator source |
-| PDB (minAvailable 2), hard anti-affinity, PriorityClass `opensearch-data` | ✅ | ⏳ | ⏳ | 1 | |
-| OpenSearch Dashboards 3.9.0 behind kgateway (`opensearch.local`) | ✅ | ⏳ | ⏳ | 1 | needs the full kind cluster (Keycloak) to verify live |
-| Dashboards **Keycloak SSO** (native OIDC, product-owned client) | ✅ | ⏳ | ⏳ | 1 | roles via `microprofile-jwt` `groups` claim |
-| REST authn: break-glass basic (`admin`) | 🧪 | ⏳ | ⏳ | 1 | |
-| REST authn: **mTLS client certificate** (`clientcert`) | 🧪 | ⏳ | ⏳ | 1 | `CN=opensearch-config` → `all_access` verified |
-| REST authn: **Keycloak JWT** (client-credentials M2M) | 🧪 | ⏳ | ⏳ | 1 | verified on the kind cluster with `service-account-kagent` |
-| REST authn: **Kubernetes ServiceAccount JWT** (audience `opensearch`) | 🧪 | ⏳ | ⏳ | 1 | wrong audience → 401 verified |
+| Operator (`opensearch-operator` 3.0.14 / app 3.0.0), cluster-wide watch | 🧪 | 📦 | 📦 | 1 | `opensearch.org/v1` only (`legacyAPI.enabled: false`) |
+| Operator validating webhook (cert-manager-issued serving cert) | 🧪 | 📦 | 📦 | 1 | |
+| Shared `OpenSearchCluster opensearch` (OpenSearch 3.9.0) | 🧪 | 📦 | 📦 | 1 | kind: 3 nodes × all roles; dev/prod: 3 dedicated cluster managers + 3 data/ingest/ml nodes, one of each per AZ |
+| Platform-built image (+ `repository-s3`, `prometheus-exporter`) | ✅ | 📦 | 📦 | 1 | built locally; CI `build-images.yml` pushes to GHCR; dev/prod: push the same build to ECR `devenv-<env>/opensearch` |
+| TLS HTTP + transport from cert-manager, hot reload | 🧪 | 📦 | 📦 | 1 | `CN=opensearch-node`, PKCS#8 |
+| Persistent storage (local PVs, claimRef-pinned, one per worker) | ✅ | 📦 gp3 | 📦 gp3 | 1 / 3 | kind: PVC names `data-opensearch-nodes-N` verified from operator source; dev/prod: dynamic gp3 `opensearch-gp3-retain` (bootstrap pod: `opensearch-gp3-ephemeral`) |
+| PDB (minAvailable 2), hard anti-affinity, PriorityClass `opensearch-data` | ✅ | 📦 | 📦 | 1 | dev/prod: per pool (managers, nodes) + zone topology spread |
+| OpenSearch Dashboards 3.9.0 behind kgateway (`opensearch.local`) | ✅ | 📦 | 📦 | 1 | dev/prod: `opensearch.<env domain>`, 2 replicas; needs the full kind cluster (Keycloak) to verify live |
+| Dashboards **Keycloak SSO** (native OIDC, product-owned client) | ✅ | 📦 | 📦 | 1 | roles via `microprofile-jwt` `groups` claim |
+| REST authn: break-glass basic (`admin`) | 🧪 | 📦 | 📦 | 1 | |
+| REST authn: **mTLS client certificate** (`clientcert`) | 🧪 | 📦 | 📦 | 1 | `CN=opensearch-config` → `all_access` verified |
+| REST authn: **Keycloak JWT** (client-credentials M2M) | 🧪 | 📦 | 📦 | 1 | verified on the kind cluster with `service-account-kagent` |
+| REST authn: **Kubernetes ServiceAccount JWT** (audience `opensearch`) | 🧪 | 📦 | 📦 | 1 | wrong audience → 401 verified; dev/prod: EKS OIDC issuer (placeholder id until `terraform output cluster_oidc_issuer_url`) |
 | Identity-driven RBAC (realm roles → backend roles → OpenSearch roles) | ✅ | ✅ realm | ✅ realm | 1 | `platform_rag_read` / `platform_rag_write` |
-| Security **audit logging** (`security-auditlog-*`) | 🧪 | ⏳ | ⏳ | 1 | |
-| **ISM** retention (`platform-audit-retention`, kind 3d) | 🧪 | ⏳ 14d | ⏳ 90d | 1 | attaches to existing indices too |
-| Index/component templates (`rag-*`: k-NN, 1536-dim embedding, `acl_groups`) | 🧪 | ⏳ | ⏳ | 1 | |
-| Idempotent REST config Job (`opensearch-config`) | 🧪 | ⏳ | ⏳ | 1 | verified twice against a real 3.9.0 node: unchanged on re-run |
-| **NetworkPolicies** (default-deny + allow-lists) | ✅ | ⏳ | ⏳ | 1 | |
+| Security **audit logging** (`security-auditlog-*`) | 🧪 | 📦 | 📦 | 1 | |
+| **ISM** retention (`platform-audit-retention`, kind 3d) | 🧪 | 📦 14d | 📦 90d | 1 | attaches to existing indices too |
+| Index/component templates (`rag-*`: k-NN, 1536-dim embedding, `acl_groups`) | 🧪 | 📦 | 📦 | 1 | |
+| Idempotent REST config Job (`opensearch-config`) | 🧪 | 📦 | 📦 | 1 | verified twice against a real 3.9.0 node: unchanged on re-run |
+| **NetworkPolicies** (default-deny + allow-lists) | ✅ | 📦 | 📦 | 1 | |
 | Argo CD health checks (`OpenSearchCluster`, trust-manager `Bundle`) | ✅ | ✅ | ✅ | 1 | verified with `argocd admin settings resource-overrides health` v3.5.2 |
 | Argo CD diff normalisation for `OpenSearchCluster` (operator-written empty refs) | ✅ | ✅ | ✅ | 1 | `resource.customizations.ignoreDifferences` in bootstrap values; verified on the full kind cluster |
-| Vector DB / k-NN / neural + hybrid search | ✅ | ⏳ | ⏳ | 1 / 2 | `rag-*` default ingest pipeline embeds `content`; default search pipeline normalises `hybrid` queries |
-| ML Commons **OpenAI connectors via agentgateway LLM egress** | 🧪 | ⏳ | ⏳ | 2 | `platform-embedding` (text-embedding-3-small), `platform-chat`, `platform-memory-llm` (gpt-5-mini); connectors pinned to the gateway URL |
-| agentgateway **LLM egress route** `/llm/openai` (API-key authn, OpenAI key injected) | 🧪 | ⏳ | ⏳ | 2 | agentgateway tier; route-level policy overrides the Gateway's Strict JWT (§3) |
-| Ingest pipeline (embed), search pipelines (hybrid, RAG) | ✅ | ⏳ | ⏳ | 2 | `platform-rag-ingest`, `platform-rag-hybrid`, `platform-rag-qa` (`retrieval_augmented_generation`); chunking is upstream (§2) |
-| Config Job AI kinds (model group, connectors, models, MCP tools, memory container, `${ref:}`/`${secret:}`) | 🧪 | ⏳ | ⏳ | 2 | applied on the kind cluster (3.9.0); a re-run reports every object `unchanged`; fake-server tests (`config-job/tests`) also cover secret rotation and ML Commons' safe-text rule |
-| **Built-in MCP server** (`/_plugins/_ml/mcp`) + tool registration | 🧪 | ⏳ | ⏳ | 2 | tools `RagSemanticSearch` (VectorDBTool), `RagQuerySearch` (SearchIndexTool) |
-| Standalone **opensearch-mcp-server-py** 0.12.0 Deployment | ✅ | ⏳ | ⏳ | 2 | no own credentials: forwards the caller's Bearer (`OPENSEARCH_HEADER_AUTH`), URL pinned |
-| agentgateway MCP routes `/mcp/opensearch`, `/mcp/opensearch-ml` (+ role authz, token passthrough) | ✅ | ⏳ | ⏳ | 2 | product-owned, attach to the shared East/West Gateway |
-| kagent identity: `kagent` client service account → `opensearch-rag-reader` | 🧪 | ⏳ | ⏳ | 2 | `sync-keycloak-realm.sh` grants the role; token (`iss=https://iam.local/...`) → OpenSearch `platform_rag_read`: search 200, write 403, in-cluster MCP `tools/list` OK |
-| kagent egress identity proxy (`kagent-agentgateway-egress`) | 🧪 | ⏳ | ⏳ | 2 | kagent tier; unit-tested (token cache/refresh, header stripping, SSE streaming) |
-| kagent `RemoteMCPServer`s + sample `opensearch-rag-agent` | ✅ | ⏳ | ⏳ | 2 | delivered into `kagent` by the opensearch tier |
-| **Agentic memory** (container `platform-agents`, role `platform_agent_memory`) | ✅ | ⏳ | ⏳ | 2 | semantic + preference + summary strategies; MCP memory tools on the py server |
-| **Data Prepper** 2.16.0 (Kafka `rag-documents` → `rag-platform`) | ✅ | ⏳ | ⏳ | 2 | Kafka: OAuth-over-PLAIN (`data-prepper` client); sink: mTLS `CN=data-prepper` |
-| **S3 snapshots** + snapshot policy (Pod Identity) | — | ⏳ | ⏳ | 3 | no S3 on kind |
-| Prometheus metrics (`/_prometheus/metrics`) + ServiceMonitor | 🟡 | ⏳ | ⏳ | 1 / 3 | endpoint baked in; kind has no Prometheus Operator CRDs |
-| Dedicated tainted node group, zone awareness, HA topology | — | ⏳ | ⏳ | 3 | Terraform `eks` module gains taints |
+| Vector DB / k-NN / neural + hybrid search | ✅ | 📦 | 📦 | 1 / 2 | `rag-*` default ingest pipeline embeds `content`; default search pipeline normalises `hybrid` queries |
+| ML Commons **OpenAI connectors via agentgateway LLM egress** | 🧪 | 📦 | 📦 | 2 | `platform-embedding` (text-embedding-3-small), `platform-chat`, `platform-memory-llm` (gpt-5-mini); connectors pinned to the gateway URL |
+| agentgateway **LLM egress route** `/llm/openai` (API-key authn, OpenAI key injected) | 🧪 | 📦 | 📦 | 2 | agentgateway tier; route-level policy overrides the Gateway's Strict JWT (§3) |
+| Ingest pipeline (embed), search pipelines (hybrid, RAG) | ✅ | 📦 | 📦 | 2 | `platform-rag-ingest`, `platform-rag-hybrid`, `platform-rag-qa` (`retrieval_augmented_generation`); chunking is upstream (§2) |
+| Config Job AI kinds (model group, connectors, models, MCP tools, memory container, `${ref:}`/`${secret:}`) | 🧪 | 📦 | 📦 | 2 | applied on the kind cluster (3.9.0); a re-run reports every object `unchanged`; fake-server tests (`config-job/tests`) also cover secret rotation and ML Commons' safe-text rule |
+| **Built-in MCP server** (`/_plugins/_ml/mcp`) + tool registration | 🧪 | 📦 | 📦 | 2 | tools `RagSemanticSearch` (VectorDBTool), `RagQuerySearch` (SearchIndexTool) |
+| Standalone **opensearch-mcp-server-py** 0.12.0 Deployment | ✅ | 📦 | 📦 | 2 | no own credentials: forwards the caller's Bearer (`OPENSEARCH_HEADER_AUTH`), URL pinned |
+| agentgateway MCP routes `/mcp/opensearch`, `/mcp/opensearch-ml` (+ role authz, token passthrough) | ✅ | 📦 | 📦 | 2 | product-owned, attach to the shared East/West Gateway |
+| kagent identity: `kagent` client service account → `opensearch-rag-reader` | 🧪 | 📦 | 📦 | 2 | `sync-keycloak-realm.sh <env>` grants the role; token (`iss=https://iam.local/...`) → OpenSearch `platform_rag_read`: search 200, write 403, in-cluster MCP `tools/list` OK |
+| kagent egress identity proxy (`kagent-agentgateway-egress`) | 🧪 | 📦 | 📦 | 2 | kagent tier; unit-tested (token cache/refresh, header stripping, SSE streaming) |
+| kagent `RemoteMCPServer`s + sample `opensearch-rag-agent` | ✅ | 📦 | 📦 | 2 | delivered into `kagent` by the opensearch tier |
+| **Agentic memory** (container `platform-agents`, role `platform_agent_memory`) | ✅ | 📦 | 📦 | 2 | semantic + preference + summary strategies; MCP memory tools on the py server |
+| **Data Prepper** 2.16.0 (Kafka `rag-documents` → `rag-platform`) | ✅ | 📦 | 📦 | 2 | Kafka: OAuth-over-PLAIN (`data-prepper` client); sink: mTLS `CN=data-prepper` |
+| **S3 snapshots** + snapshot policy (Pod Identity) | — | 📦 | 📦 | 3 | no S3 on kind. dev/prod: Terraform bucket `devenv-<env>-opensearch-snapshots` + Pod Identity role for `opensearch/opensearch`; repository `platform-s3` (operator); SM policy `platform-daily-snapshots` (dev daily/14d, prod 6-hourly/30d). Credential chain to confirm on the first EKS run (§7) |
+| Prometheus metrics (`/_prometheus/metrics`) + ServiceMonitor | 🟡 | ⏸ | ⏸ | 1 / 3 | endpoint baked in. kind: no Prometheus Operator CRDs. dev/prod: the AMP managed scraper cannot authenticate to the secured REST port (§2) |
+| Dedicated tainted node group, zone awareness, HA topology | — | 📦 | 📦 | 3 | Terraform node group `opensearch` (label `workload=opensearch`, taint `dedicated=opensearch:NoSchedule`, AL2023); `node.attr.zone` awareness via `general.nodeAttributes` |
 | **OBO** end-user token propagation + DLS/FLS | ⏳ | ⏳ | ⏳ | 4 | `acl_groups` field already in the schema |
 
 ## 2. Deferred / not implemented (and how to add each later)
@@ -102,7 +109,9 @@ not yet on the full platform kind cluster · 🟡 partial · ⏸ deferred (see �
 | **Per-agent identities** | Phase 2 gives kagent ONE M2M identity (`service-account-kagent`) shared by everything that can reach its egress proxy. | A Keycloak client per agent (+ its own proxy/route), or OBO user tokens (phase 4). |
 | **kagent LLM traffic via agentgateway** | kagent's ModelConfig still calls OpenAI directly with its key. | Point the ModelConfig `baseUrl` at `/llm/openai` and give kagent an API key (or route its JWT through a `jwtAuthentication`-protected LLM route). |
 | **Updating an existing memory container** | Its models/indices are fixed at creation; the config Job only creates it and warns on drift. | Delete + recreate deliberately (memories are lost) or use the update API once needed. |
-| Phases **3, 4** | Delivered as separate PRs (phased plan). | See §8 "Roadmap". |
+| **Metrics on dev/prod (AMP)** | `/_prometheus/metrics` sits on the secured REST port (TLS + authn). The Terraform AMP managed scraper only reads `prometheus.io/*` pod annotations and can present neither credentials nor a client cert, and annotating the pods would just produce failing targets. | Deliver an in-cluster Prometheus (`kube-prometheus-stack`, [terraform/TODO.md](../../infrastructure/terraform/TODO.md) "Option 2"), then a ServiceMonitor (`scheme: https`, CA `platform-ca-bundle`) with a cert-manager client cert `CN=opensearch-metrics` mapped to a `platform_metrics` role (`cluster:monitor/*`, `indices:monitor/*`) in `securityconfig.yaml`, and admit the Prometheus namespace on :9200 in `networking.yaml`. |
+| **Snapshot restore runbook automation** | Restores are rare and destructive; done by hand (§6). | A `restore` Job/Argo Workflow template parameterised by snapshot name. |
+| Phase **4** | Delivered as a separate PR (phased plan). | See §8 "Roadmap". |
 
 ## 3. Decisions record (and the research behind them)
 
@@ -145,7 +154,7 @@ issuer-discovery binding on kind / public EKS issuer), audit (on), and PKI
 | Namespace | Owner | Contents |
 |---|---|---|
 | `opensearch-system` | opensearch tier | operator Deployment, webhook Service + cert (cert-manager `Issuer`/`Certificate` from the chart) |
-| `opensearch` | opensearch tier | `OpenSearchCluster opensearch` (StatefulSet `opensearch-nodes`, bootstrap pod), Dashboards, `opensearch-securityconfig`, Certificates, ExternalSecrets, `opensearch-config` Job, NetworkPolicies, HTTPRoutes; phase 2: `opensearch-mcp-server`, `data-prepper`, agentgateway `HTTPRoute`/`AgentgatewayBackend`s/`AgentgatewayPolicy` for MCP |
+| `opensearch` | opensearch tier | `OpenSearchCluster opensearch` (StatefulSet `opensearch-nodes`, dev/prod also `opensearch-managers`; bootstrap pod), Dashboards, `opensearch-securityconfig`, Certificates, ExternalSecrets, `opensearch-config` Job, NetworkPolicies, HTTPRoutes; phase 2: `opensearch-mcp-server`, `data-prepper`, agentgateway `HTTPRoute`/`AgentgatewayBackend`s/`AgentgatewayPolicy` for MCP |
 | `keycloak` | opensearch tier (product-owned CRs) | `KeycloakOIDCClient opensearch-dashboards`, `data-prepper` + ESO-sourced secrets |
 | `kagent` | opensearch tier (product-owned CRs) | `RemoteMCPServer opensearch`, `opensearch-ml`, `Agent opensearch-rag-agent` |
 | `agentgateway`, `kagent`, `kafka` | their own tiers (phase-2 dependencies) | LLM egress route + keys; `kagent-agentgateway-egress` + `kagent` service account; `internal` listener, `rag-documents`, KafkaUser `data-prepper`, CA reader RBAC |
@@ -160,23 +169,51 @@ issuer-discovery binding on kind / public EKS issuer), audit (on), and PKI
 | Wave 0 | operator, Keycloak client, ExternalSecrets, Certificates, securityconfig |
 | Wave 1 | `OpenSearchCluster` (+ Dashboards) |
 | Wave 2 / 3 | REST config Job / networking |
-| Images now vs later | phase 1: operator, opensearch (built), dashboards, busybox, python; phase 2: opensearch-mcp-server (built), data-prepper (mirrored, `images/data-prepper`) |
+| Images now vs later | phase 1: operator, opensearch (built), dashboards, busybox, python; phase 2: opensearch-mcp-server (built), data-prepper (mirrored, `images/data-prepper`); phase 3: the same set as ECR repos `devenv-<env>/<image>` (Terraform `ecr_repositories`) |
 
-### ApplicationSet waves (`kind-opensearch`)
+### ApplicationSet waves (`<env>-opensearch`)
 
 | Wave | Element | Gate (health) |
 |---|---|---|
-| -2 | `prereq` — namespaces, Argo CD RBAC, StorageClass + 3 local PVs, PriorityClass | — |
+| -2 | `prereq` — namespaces, Argo CD RBAC, PriorityClass; kind: StorageClass + 3 local PVs; dev/prod: gp3 StorageClasses | — |
 | 0 | `operator`, `keycloak-client`, `secrets`, `certificates`, `security` | Certificates Ready, ExternalSecrets synced, KeycloakOIDCClient reconciled |
 | 1 | `cluster` (OpenSearchCluster + Dashboards) | Lua: phase `RUNNING` + health green/yellow |
 | 2 | `config` (Sync-hook Job), `mcp-server` | Job success; Deployment available |
 | 3 | `networking`, `agentgateway-mcp`, `data-prepper` | Routes accepted; Deployment available |
 | 4 | `kagent` (RemoteMCPServers + sample agent, into `kagent`) | — |
 
-Cross-tier prerequisites: **cert-manager** (`kind-cert-manager.yaml`),
+Cross-tier prerequisites: **cert-manager** (`<env>-cert-manager.yaml`),
 **keycloak**, **shared-infra** (ESO). Phase-2 elements also need **agentgateway**,
 **kagent** and **kafka** (only those elements degrade without them). Host
-prerequisite: `vm.max_map_count ≥ 262144`.
+prerequisite: `vm.max_map_count ≥ 262144` (kind: set on the host by
+`deploy-kind-argocd.sh`; EKS: the AL2023 AMI default is 524288).
+
+### dev / prod (EKS) topology (phase 3)
+
+```
+ general node group (m6i)                 opensearch node group (r6i, 3 AZs)
+ ─────────────────────────                label workload=opensearch
+ operator, Dashboards ×2,                 taint dedicated=opensearch:NoSchedule
+ MCP server ×2, Data Prepper ×2,          ┌── AZ a ──┐ ┌── AZ b ──┐ ┌── AZ c ──┐
+ config Job                               │ manager-0│ │ manager-1│ │ manager-2│
+                                          │ nodes-0  │ │ nodes-1  │ │ nodes-2  │
+                                          └──────────┘ └──────────┘ └──────────┘
+                                           gp3 PVCs (Retain), node.attr.zone
+            S3 devenv-<env>-opensearch-snapshots  <── repository-s3 (Pod Identity, SA opensearch/opensearch)
+```
+
+| Concern | kind | dev | prod |
+|---|---|---|---|
+| Node pools | `nodes` ×3 (all roles) | `managers` ×3 (cluster_manager, 512m heap, 10Gi) + `nodes` ×3 (data/ingest/ml, 2g heap / 4Gi, 50Gi) | `managers` ×3 (1g / 2Gi, 20Gi) + `nodes` ×3 (8g / 16Gi, 200Gi) |
+| Placement | one per kind worker | Terraform node group `opensearch` (3× r6i.large); hard per-host anti-affinity + zone `topologySpreadConstraints` (`DoNotSchedule`) per pool | same, 3–6× r6i.xlarge |
+| Shard placement | — | `cluster.routing.allocation.awareness.attributes: zone` (operator init container copies `topology.kubernetes.io/zone` into `node.attr.zone`) | same |
+| Storage | local PVs (`opensearch-local-path`) | gp3 `opensearch-gp3-retain` (bootstrap: `opensearch-gp3-ephemeral`, Delete) | same |
+| Secrets | `opensearch-local-vault` (seeded by `deploy-opensearch.sh`) | AWS SM `devenv-dev/opensearch` via ClusterSecretStore `aws-secrets-manager` | `devenv-prod/opensearch` |
+| Snapshots | — | repository `platform-s3` (operator) + SM policy daily, 14d | every 6h, 30d |
+| Audit retention (ISM) | 3d | 14d | 90d |
+| Hostnames | `opensearch.local`, `iam.local` | `opensearch.dev.example.com`, `iam.dev.example.com` | `opensearch.example.com`, `iam.example.com` |
+| ServiceAccount JWT issuer | `https://kubernetes.default.svc.cluster.local` (+ anonymous JWKS discovery binding) | EKS OIDC issuer (public; placeholder id) | same |
+| Data Prepper / MCP server / Dashboards replicas | 1 / 1 / 1 | 2 / 2 / 2 (zone spread) | same |
 
 ### Security model
 
@@ -285,6 +322,7 @@ operator (cluster-wide watch) reconciles it. Add your namespace to the AppProjec
 **Break-glass login**
 ```bash
 kubectl -n opensearch get secret opensearch-local-vault -o jsonpath='{.data.admin-password}' | base64 -d; echo   # kind
+aws secretsmanager get-secret-value --secret-id devenv-<env>/opensearch --query SecretString --output text | jq -r '."admin-password"'   # dev/prod
 kubectl -n opensearch port-forward svc/opensearch 9200:9200
 curl --cacert <(kubectl -n opensearch get cm platform-ca-bundle -o jsonpath='{.data.ca\.crt}') \
   -u admin:<password> https://localhost:9200/_plugins/_security/authinfo
@@ -353,6 +391,29 @@ then `GET rag-platform/_doc/doc-1-0` (has `embedding`). Data Prepper logs:
 `local_mount/opensearch-data/*` (cluster UUID + security index can't survive a fresh
 `OpenSearchCluster`) and sets `vm.max_map_count`.
 
+**Snapshots (dev/prod)** — repository `platform-s3` is registered by the operator
+(`general.snapshotRepositories`); the schedule is SM policy
+`platform-daily-snapshots` (config Job `50-*`). With the break-glass session above:
+```bash
+GET  _snapshot/platform-s3                                  # repository registered?
+POST _snapshot/platform-s3/_verify                          # every node can reach S3 (credentials!)
+GET  _plugins/_sm/policies/platform-daily-snapshots/_explain  # last creation/deletion + errors
+GET  _snapshot/platform-s3/_all?verbose=false               # list snapshots
+PUT  _snapshot/platform-s3/manual-$(date +%Y%m%d%H%M)?wait_for_completion=false   # ad-hoc (pre-upgrade)
+```
+Restore (destructive — close or delete the target indices first; never restore
+`.opendistro_security`, the security config is GitOps):
+`POST _snapshot/platform-s3/<snapshot>/_restore {"indices":"rag-*","include_global_state":false}`.
+A `_verify` 403/`AccessDenied` means the Pod Identity association or the bucket
+policy; a credentials error means the plugin did not pick up Pod Identity (§7).
+
+**Node group / taint changes (dev/prod)** — the `opensearch` node group is
+dedicated (`dedicated=opensearch:NoSchedule`); roll it one node at a time
+(`update_config.max_unavailable = 1` in Terraform): the PDBs (`minAvailable: 2`
+per pool) and `drainDataNodes` keep the cluster green. EBS volumes are AZ-bound,
+so a replacement node must come up in the SAME AZ — keep `min_size` ≥ 3 so every
+AZ always has a node.
+
 ## 7. Open verification items / known gaps (kept current)
 
 | Item | Status |
@@ -376,15 +437,19 @@ then `GET rag-platform/_doc/doc-1-0` (has `embedding`). Data Prepper logs:
 | Strimzi 1.1.0 OAuth-over-PLAIN (`JaasServerOauthOverPlainValidatorCallbackHandler`, `oauth.check.issuer=false`) | **verified**: `kafka-app` produced and `data-prepper` consumed `rag-documents` on `:9096` (probe chunk `probe-doc` left in the topic → expect `rag-platform/_doc/probe-doc-0` once Data Prepper runs) |
 | Data Prepper 2.16 sink client cert (PKCS#8 key) + Kafka truststore from Strimzi `ca.p12` | pending |
 | Data Prepper opensearch-sink startup permissions (`platform_rag_write`) | pending — added `cluster:monitor/*`, `indices:admin/get`; widen if the sink reports 403 |
-| `repository-s3` with EKS Pod Identity credentials | phase 3 (fallback: IRSA, `enable_irsa`) |
-| EKS AL2023 default `vm.max_map_count` | phase 3 |
-| Bootstrap PVC uses the cluster DEFAULT StorageClass | dev/prod: set `cluster.bootstrap.storageClass` |
+| `repository-s3` with EKS Pod Identity credentials | **researched, wired, pending on EKS**: OpenSearch's `S3Service` (no keystore keys, no IRSA settings) uses the SDK `ContainerCredentialsProvider` whenever `AWS_CONTAINER_CREDENTIALS_FULL_URI` is set — exactly what the Pod Identity agent injects — so Terraform binds `opensearch/opensearch` via Pod Identity. Open: the plugin's security policy grants no explicit read on the token file (`/var/run/secrets/pods.eks.amazonaws.com/...`); confirm with `POST _snapshot/platform-s3/_verify` on the first EKS run. Fallback: IRSA (the OIDC provider already exists, `enable_irsa`) — role trusting `system:serviceaccount:opensearch:opensearch`, `s3.client.default.role_arn` + `identity_token_file` pointing at a projected token mounted under the OpenSearch config dir |
+| EKS AL2023 default `vm.max_map_count` | **resolved**: the EKS AL2023 AMI's `/etc/sysctl.conf` sets `vm.max_map_count=524288` (awslabs/amazon-eks-ami); Terraform pins `ami_type = AL2023_x86_64_STANDARD`, so `setVMMaxMapCount: false` |
+| Bootstrap PVC uses the cluster DEFAULT StorageClass | **resolved** (dev/prod): `cluster.bootstrap.storageClass: opensearch-gp3-ephemeral` (Delete; EKS has no default class) |
+| EKS OIDC issuer in `securityconfig.yaml` (`openid_kubernetes_auth_domain`) | placeholder id `EXAMPLED539D4633E53DE1B71EXAMPLE` until `terraform output cluster_oidc_issuer_url`; JWKS fetched over public TLS with the JVM default trust store — verify a projected SA token (aud `opensearch`) → 200 on the first EKS run |
+| Zone awareness (`general.nodeAttributes` init container; the operator binds its `opensearch-node-attributes` ClusterRole to the cluster SA) | pending (EKS): `GET _cat/nodeattrs?v` must list `zone` for every node |
+| SM policy `platform-daily-snapshots` convergence on a real node | pending: the fake-server tests (`config-job/tests`, dev + prod payloads) converge; if a real 3.9 node echoes extra `snapshot_config` defaults the Job would report `update` each run (harmless — then declare them in `50-*`) |
+| Phase 3 end-to-end on EKS | pending — validated offline only: `validate-helm.sh kind dev prod`, CRD-schema checks of every new CR, kustomize builds, `terraform validate` (dev + prod) and a mocked `terraform test` of the node-group taints |
 | Operator auxiliary CRDs removed in v4 | mitigated: none are used |
 | `kind-opensearch-cluster` stuck OutOfSync → RollingSync never reached config/networking | **fixed** (full kind run): the operator writes empty refs (`tls.*.caSecret`, `dashboards.tls.*`, `config.operatorClientCert`) that the CRD defaults to `{name: ""}`, while Argo CD's predicted state has `{}`. `bootstrap/values.yaml` ignores those refs **only while empty**; re-run `scripts/bootstrap/deploy-argo-cd.sh <env>` to install it |
 
 ## 8. Roadmap
 
-- **Phase 1 (this change)** — cert-manager product; operator; shared cluster; TLS;
+- **Phase 1 (kind, delivered)** — cert-manager product; operator; shared cluster; TLS;
   securityconfig (4 authn modes, roles, audit); Dashboards + Keycloak SSO;
   REST config Job (templates, ISM); NetworkPolicies; custom images + CI; kind.
 - **Phase 2 (kind, delivered)** — agentgateway LLM egress (OpenAI); config Job
@@ -392,10 +457,15 @@ then `GET rag-platform/_doc/doc-1-0` (has `embedding`). Data Prepper logs:
   memory); `opensearch-mcp-server-py` Deployment; agentgateway MCP routes; kagent
   egress identity + `RemoteMCPServer`s + sample RAG agent; Data Prepper (Kafka →
   `rag-*`); realm-sync service-account roles.
-- **Phase 3** — dev/prod trees (cert-manager + opensearch, incl. the phase-2
-  components and the kagent/agentgateway/kafka pieces); Terraform (taints +
-  dedicated node group, S3 snapshot bucket + Pod Identity, ECR repos); snapshot
-  policy; ServiceMonitor/AMP scrape; HA topology with dedicated cluster managers.
+- **Phase 3 (dev/prod EKS, delivered — not yet run on a real cluster)** —
+  dev/prod trees (cert-manager + opensearch, incl. the phase-2 components and the
+  kagent/agentgateway/kafka pieces) with the ADDING-A-PRODUCT dev/prod transforms;
+  Terraform (node-group `taints` + `ami_type` in `modules/eks`, dedicated
+  `opensearch` node group, S3 snapshot bucket + Pod Identity role, ECR repos,
+  `cluster_oidc_issuer_url` output); S3 snapshot repository + SM policy; HA
+  topology with dedicated cluster managers, zone spread + shard allocation
+  awareness. **Not delivered**: ServiceMonitor/AMP scrape of the OpenSearch
+  nodes — needs an in-cluster Prometheus first (§2). Open items: §7.
 - **Phase 4** — OBO: user-JWT passthrough agentgateway → MCP → OpenSearch,
   DLS on `acl_groups`, demo with two users.
 
@@ -426,7 +496,23 @@ infrastructure/
   environments/kind/agentgateway/manifests/llm-egress{,-secrets}.yaml   # LLM egress (agentgateway tier)
   environments/kind/kagent/manifests/agentgateway-egress/               # kagent identity proxy overlay
   environments/kind/kafka/manifests/cluster/{kafka-cluster,kafka-topic,kafka-user,kafka-ca-readers}.yaml
-scripts/bootstrap/deploy-opensearch.sh            # kind vault seeder (+ /etc/hosts; + LLM gateway key, data-prepper secret)
+  environments/{dev,prod}/                        # phase 3 (EKS): same files as kind, with the dev/prod transforms
+    applicationsets/<env>-{cert-manager,opensearch}.yaml   (+ llm-egress / agentgateway-egress elements
+                                                  #  in <env>-agentgateway.yaml / <env>-kagent.yaml)
+    cert-manager/                                 # see platforms/cert-manager
+    opensearch/
+      operator-values.yaml  cluster-values.yaml   # managers + nodes pools, tolerations, zone awareness, S3 repo
+      manifests/prereq/{namespaces,argocd-rbac,storage}.yaml   # gp3 classes (no local PVs)
+      manifests/security/securityconfig.yaml      # no k8s-issuer-discovery (EKS issuer is public)
+      manifests/config/files/50-snapshot-policy-platform-daily.json        # SM policy (dev/prod only)
+      manifests/...                               # rest as kind; ExternalSecrets -> aws-secrets-manager
+    agentgateway/manifests/llm-egress{,-secrets}.yaml
+    kagent/manifests/agentgateway-egress/
+    kafka/manifests/cluster/{kafka-cluster,kafka-topic,kafka-user,kafka-ca-readers}.yaml
+  terraform/modules/eks/                          # node_groups[*].taints + ami_type (AL2023)
+  terraform/modules/platform/main.tf              # opensearch snapshot bucket + Pod Identity role
+  terraform/environments/{dev,prod}/main.tf       # `opensearch` node group, ECR repos
+scripts/bootstrap/deploy-opensearch.sh            # kind vault seeder (+ /etc/hosts; + LLM gateway key, data-prepper secret); no-op for dev/prod
 scripts/bootstrap/sync-keycloak-realm.sh          # realm roles/groups/scopes + client service-account roles
 scripts/staging/build-images.sh                   # builds images.yaml entries with `build:`
 .github/workflows/build-images.yml
@@ -457,4 +543,36 @@ scripts/bootstrap/sync-keycloak-realm.sh kind        # grants kagent's service a
 # Offline tests:
 python3 -m unittest discover -s infrastructure/products/opensearch/config-job/tests
 python3 -m unittest discover -s infrastructure/products/kagent/agentgateway-egress/tests
+```
+
+## 11. Deploy (dev / prod on EKS)
+
+Full environment runbook: [environments/dev/README.md](../../infrastructure/environments/dev/README.md)
+(prod: same with `prod`). OpenSearch-specific steps:
+
+```bash
+# 1. Terraform (infrastructure/terraform/environments/<env>): creates the dedicated
+#    `opensearch` node group (taint dedicated=opensearch:NoSchedule), the S3 bucket
+#    devenv-<env>-opensearch-snapshots + Pod Identity role (opensearch/opensearch),
+#    and the ECR repos (cert-manager-*, trust-manager, opensearch*, data-prepper,
+#    busybox, python).
+terraform apply
+terraform output cluster_oidc_issuer_url
+# 2. Replace the EKS OIDC placeholder (EXAMPLED539D4633E53DE1B71EXAMPLE) in
+#    environments/<env>/opensearch/manifests/security/securityconfig.yaml with that URL
+#    (required_issuer + jwks_uri = <issuer>/keys), and 111122223333 with the account id.
+# 3. Push the images into ECR devenv-<env>/<image> — opensearch and opensearch-mcp-server
+#    are platform-BUILT (build-images.yml), not the upstream tags.
+# 4. AWS Secrets Manager entry devenv-<env>/opensearch (keys: admin-password,
+#    kibanaserver-password, dashboards-oidc-client-secret, dashboards-cookie-password,
+#    llm-gateway-api-key, data-prepper-oidc-client-secret); devenv-<env>/kagent must
+#    hold OPENAI_API_KEY (agentgateway LLM egress).
+# 5. DNS/TLS: opensearch.<domain> on the kgateway listener certificate + Route53.
+# 6. Bootstrap (dev-cert-manager.yaml + dev-opensearch.yaml are in applicationSets.include):
+scripts/bootstrap/deploy-argo-cd.sh dev
+# 7. Once the KeycloakOIDCClients (kagent, data-prepper, opensearch-dashboards) exist:
+scripts/bootstrap/sync-keycloak-realm.sh dev
+# 8. Verify (break-glass session, §6): GET _cluster/health (green, 6 nodes),
+#    GET _cat/nodeattrs?v (zone), POST _snapshot/platform-s3/_verify,
+#    GET _plugins/_sm/policies/platform-daily-snapshots/_explain.
 ```

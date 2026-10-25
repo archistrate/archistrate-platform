@@ -1,0 +1,172 @@
+# ---------------------------------------------------------------------------
+# OpenSearch networking (prod / EKS) — North/South Dashboards route + NetworkPolicies.
+#
+# EXPOSURE: only OpenSearch Dashboards is published
+# (https://opensearch.example.com via the shared kgateway, TLS terminated at
+# the gateway — add the hostname to the gateway's CA-signed/ACM certificate and
+# a Route53 record, e.g. via ExternalDNS). The REST API (9200) is
+# deliberately IN-CLUSTER ONLY (no route) — external REST exposure is deferred
+# (platforms/opensearch/README.md). In-cluster clients reach
+# https://opensearch.opensearch.svc.cluster.local:9200 and verify it with the
+# platform CA bundle (ConfigMap platform-ca-bundle).
+#
+# Gateway API admission defaults (parentRefs group/kind, backendRefs
+# group/kind/weight, rule matches) are declared explicitly so Argo CD stays
+# Synced (ADDING-A-PRODUCT step 11a).
+#
+# NETWORK POLICY: default-deny ingress for the whole namespace, then:
+#   - nodes :9200 (REST)      <- opensearch (Dashboards, config Job, MCP server,
+#                                Data Prepper), opensearch-system (operator),
+#                                agentgateway (in-cluster MCP /_plugins/_ml/mcp)
+#   - nodes :9300 (transport) <- other OpenSearch nodes (both pools) and the
+#                                bootstrap pod only
+#   - Dashboards :5601        <- kgateway-system (the edge gateway) only
+#   - MCP server :9900        <- agentgateway (route /mcp/opensearch) only
+#   - Data Prepper            <- nothing (it only pulls from Kafka / pushes)
+# Wave 3: last, after every backend Service exists.
+# ---------------------------------------------------------------------------
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: opensearch-dashboards
+  namespace: opensearch
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - opensearch.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      # Long-running Discover/visualisation queries and report generation.
+      timeouts:
+        request: "120s"
+        backendRequest: "120s"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: opensearch-dashboards
+          port: 5601
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: opensearch-http-to-https
+  namespace: opensearch
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - opensearch.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opensearch-nodes
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  podSelector:
+    matchLabels:
+      opensearch.org/opensearch-cluster: opensearch
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - opensearch
+                  - opensearch-system
+                  - agentgateway
+      ports:
+        - protocol: TCP
+          port: 9200
+    - from:
+        - podSelector:
+            matchLabels:
+              opensearch.org/opensearch-cluster: opensearch
+      ports:
+        - protocol: TCP
+          port: 9300
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opensearch-dashboards
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  podSelector:
+    matchLabels:
+      opensearch.cluster.dashboards: opensearch
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kgateway-system
+      ports:
+        - protocol: TCP
+          port: 5601
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opensearch-mcp-server
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: opensearch-mcp-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agentgateway
+      ports:
+        - protocol: TCP
+          port: 9900

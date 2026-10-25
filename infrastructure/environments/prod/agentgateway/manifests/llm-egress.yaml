@@ -1,0 +1,110 @@
+# ---------------------------------------------------------------------------
+# agentgateway LLM egress — OpenAI (prod / EKS, wave 2). Centrally governed egress to
+# the external LLM provider for in-cluster workloads that are NOT agents with a
+# Keycloak identity — first consumer: OpenSearch ML Commons connectors
+# (embeddings, RAG answers, agentic-memory fact extraction; see
+# opensearch/manifests/config/files/12-*).
+#
+#   OpenSearch --x-api-key--> agentgateway:8080/llm/openai/v1/{embeddings,chat/completions}
+#             --Bearer <OpenAI key, injected here>--> api.openai.com
+#
+# AUTHN ON THIS ROUTE (route-level AgentgatewayPolicy llm-openai-auth):
+# agentgateway merges policies per FIELD, the most specific attachment winning
+# (Gateway < Listener < Route < Route rule). The Gateway-wide keycloak-jwt
+# policy sets traffic.jwtAuthentication (Strict); this route sets the SAME
+# field with mode Optional, which REPLACES it here only, and adds
+# traffic.apiKeyAuthentication (Strict, header x-api-key) — a field the gateway
+# policy doesn't set, so both apply. Net effect: an API key is required, a JWT
+# is optional (but still validated if sent). ML Commons connectors can only
+# send static headers, hence API keys rather than JWTs for this client.
+# (A Gateway policy could lock the field with strategy.inheritance: Override.)
+#
+# The OpenAI key never leaves agentgateway: clients hold only their own API key
+# (llm-egress-secrets.yaml); the OpenSearch side additionally restricts its
+# connectors to this URL (plugins.ml_commons.trusted_connector_endpoints_regex).
+# ---------------------------------------------------------------------------
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: openai
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentgateway-platform
+spec:
+  ai:
+    provider:
+      openai: {}
+  policies:
+    auth:
+      secretRef:
+        name: llm-openai
+    ai:
+      # Path suffix -> API format, so embeddings aren't parsed as chat.
+      routes:
+        "/v1/chat/completions": Completions
+        "/v1/embeddings": Embeddings
+        "/v1/models": Models
+        "*": Passthrough
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: llm-openai
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentgateway-platform
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      namespace: agentgateway
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /llm/openai
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      timeouts:
+        request: 300s
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: openai
+          weight: 1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: llm-openai-auth
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentgateway-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: llm-openai
+  traffic:
+    # Replaces the Gateway-level Strict JWT for this route only (see header).
+    jwtAuthentication:
+      mode: Optional
+      providers:
+        - issuer: https://iam.example.com/realms/platform
+          jwks:
+            remote:
+              url: http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs
+              cacheDuration: 5m
+    apiKeyAuthentication:
+      mode: Strict
+      location:
+        header:
+          name: x-api-key
+      secretRef:
+        name: llm-egress-api-keys

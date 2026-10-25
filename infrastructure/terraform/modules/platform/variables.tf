@@ -56,15 +56,21 @@ variable "public_access_cidrs" {
 }
 
 variable "node_groups" {
-  description = "Managed node groups keyed by name."
+  description = "Managed node groups keyed by name (see modules/eks for ami_type/taints semantics)."
   type = map(object({
     instance_types = list(string)
     capacity_type  = optional(string, "ON_DEMAND")
+    ami_type       = optional(string, "AL2023_x86_64_STANDARD")
     desired_size   = number
     min_size       = number
     max_size       = number
     disk_size      = optional(number, 50)
     labels         = optional(map(string), {})
+    taints = optional(list(object({
+      key    = string
+      value  = optional(string)
+      effect = string
+    })), [])
   }))
 }
 
@@ -82,6 +88,13 @@ variable "ecr_image_tag_mutability" {
 
 variable "ecr_force_delete" {
   description = "Allow deleting non-empty ECR repositories (dev convenience)."
+  type        = bool
+  default     = false
+}
+
+# --- OpenSearch ---------------------------------------------------------------
+variable "opensearch_snapshots_force_destroy" {
+  description = "Allow destroying the OpenSearch snapshot bucket while it still holds snapshots (dev convenience; keep false in prod)."
   type        = bool
   default     = false
 }

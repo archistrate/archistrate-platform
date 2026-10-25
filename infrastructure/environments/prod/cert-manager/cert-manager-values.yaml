@@ -1,0 +1,95 @@
+# ---------------------------------------------------------------------------
+# cert-manager (prod / EKS) — chart overrides.
+#
+# Platform PKI controller. CRDs are installed and owned by this release
+# (crds.enabled) and KEPT on uninstall (crds.keep) so deleting the Application
+# never cascades into every Certificate/Issuer in the cluster.
+#
+# prod differs from kind:
+#   - Images: ECR mirror (devenv-prod/cert-manager-*); pull auth is the node IAM
+#     role (AmazonEC2ContainerRegistryReadOnly), so no imagePullSecrets.
+#   - HA: 2 replicas of controller/webhook/cainjector (leader election keeps a
+#     single active controller/cainjector; the webhook serves from both) with
+#     PodDisruptionBudgets and a soft zone spread.
+#   - Metrics: the Terraform AMP managed scraper ignores ServiceMonitors (no
+#     Prometheus Operator CRDs). With prometheus.enabled + servicemonitor off,
+#     the chart itself stamps prometheus.io/* pod annotations (plain HTTP :9402,
+#     no auth), which the scraper's kubernetes-pods job picks up.
+# ---------------------------------------------------------------------------
+crds:
+  enabled: true
+  keep: true
+
+global:
+  leaderElection:
+    # Default is kube-system, which is NOT an AppProject destination; keep the
+    # leader-election Role/RoleBinding + Lease in the product's own namespace.
+    namespace: cert-manager
+
+replicaCount: 2
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+image:
+  repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/cert-manager-controller"
+  tag: "v1.21.3"
+resources:
+  requests: { cpu: 20m, memory: 96Mi }
+  limits: { memory: 384Mi }
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/instance: cert-manager
+        app.kubernetes.io/component: controller
+
+# Prometheus Operator CRDs are not installed (AMP managed scraper); keep the
+# ServiceMonitor off (the plain metrics Service is still rendered).
+prometheus:
+  enabled: true
+  servicemonitor:
+    enabled: false
+
+webhook:
+  replicaCount: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  image:
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/cert-manager-webhook"
+    tag: "v1.21.3"
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/instance: cert-manager
+          app.kubernetes.io/component: webhook
+
+cainjector:
+  replicaCount: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  image:
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/cert-manager-cainjector"
+    tag: "v1.21.3"
+  resources:
+    requests: { cpu: 10m, memory: 96Mi }
+    limits: { memory: 384Mi }
+
+acmesolver:
+  image:
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/cert-manager-acmesolver"
+    tag: "v1.21.3"
+
+startupapicheck:
+  image:
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/cert-manager-startupapicheck"
+    tag: "v1.21.3"

@@ -25,7 +25,7 @@ global:
 # applicationsets/; listed explicitly here for reviewability. Remove an entry to
 # hold a product back without deleting its file.
 applicationSets:
-  include: "{dev-shared-infra.yaml,dev-postgres.yaml,dev-keycloak.yaml,dev-kafka.yaml,dev-kagent.yaml,dev-agentgateway.yaml,dev-argo-workflows.yaml}"
+  include: "{dev-shared-infra.yaml,dev-cert-manager.yaml,dev-postgres.yaml,dev-keycloak.yaml,dev-kafka.yaml,dev-kagent.yaml,dev-agentgateway.yaml,dev-argo-workflows.yaml,dev-opensearch.yaml}"
   exclude: ""
 
 # AppProject destination namespaces for dev (must include argocd).
@@ -46,6 +46,13 @@ project:
     # CD still needs it whitelisted for the privileged prereq/storage elements.
     - keycloak-system
     - keycloak
+    # cert-manager product (cert-manager + trust-manager + platform PKI).
+    - cert-manager
+    # opensearch: operator (opensearch-system) + platform-shared cluster
+    # (opensearch). Its Keycloak clients land in the already-listed `keycloak`,
+    # its kagent RemoteMCPServers/Agent in `kagent`.
+    - opensearch-system
+    - opensearch
 
 # --- Scoped tenant AppProject(s) (bootstrap templates/additional-projects.yaml)
 # keycloak-tenant: the identity DATA-PLANE project. DEFAULT-DENY on cluster-

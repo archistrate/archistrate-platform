@@ -1,0 +1,33 @@
+# ---------------------------------------------------------------------------
+# OpenSearch — GitOps prerequisite bundle (Argo CD sync-wave "-2"; namespaces
+# "-3").
+#
+# Applied by the `<env>-opensearch` ApplicationSet's prereq component BEFORE
+# the operator (wave 0):
+#   opensearch-system - OpenSearch Kubernetes Operator (control plane)
+#   opensearch        - platform-shared OpenSearchCluster + Dashboards, security
+#                       config, certificates, config Job (data plane)
+# `opensearch` opts in to the platform CA bundle (trust-manager Bundle
+# platform-ca-bundle from the cert-manager product) so in-namespace clients
+# (config Job, Dashboards, MCP server) can verify the node certificates.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opensearch-system
+  labels:
+    kubernetes.io/metadata.name: opensearch-system
+    app.kubernetes.io/part-of: opensearch-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opensearch
+  labels:
+    kubernetes.io/metadata.name: opensearch
+    app.kubernetes.io/part-of: opensearch-platform
+    platform.devenv/trust-bundle: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

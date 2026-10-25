@@ -1,6 +1,9 @@
 # ---------------------------------------------------------------------------
 # EKS module — control plane + managed node groups + IRSA OIDC provider.
 #
+# Node groups default to the EKS-optimised AL2023 AMI (ami_type) and may carry
+# labels + taints so a group can be dedicated to one workload (OpenSearch).
+#
 # Pod Identity is the primary workload-identity mechanism (see the
 # pod-identity-role module); the OIDC provider here enables IRSA as a documented
 # fallback. The managed node role carries the three baseline worker policies plus
@@ -105,8 +108,19 @@ resource "aws_eks_node_group" "this" {
   subnet_ids      = var.subnet_ids
   instance_types  = each.value.instance_types
   capacity_type   = each.value.capacity_type
+  ami_type        = each.value.ami_type
   disk_size       = each.value.disk_size
   labels          = each.value.labels
+
+  # Dedicated groups (e.g. OpenSearch) repel everything without a toleration.
+  dynamic "taint" {
+    for_each = each.value.taints
+    content {
+      key    = taint.value.key
+      value  = taint.value.value
+      effect = taint.value.effect
+    }
+  }
 
   scaling_config {
     desired_size = each.value.desired_size

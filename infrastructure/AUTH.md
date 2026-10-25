@@ -565,7 +565,7 @@ sequenceDiagram
 | | Setting | File |
 | --- | --- | --- |
 | Identity | `kagent` client: `SERVICE_ACCOUNT` flow + annotation `platform.devenv/service-account-realm-roles: opensearch-rag-reader`. Keycloak 26.7's client API v2 treats `serviceAccountRoles` as read-only, so `scripts/bootstrap/sync-keycloak-realm.sh` grants the roles (kcadm); the operator enables the service account itself | [kind/kagent/manifests/keycloak-client.yaml](environments/kind/kagent/manifests/keycloak-client.yaml), [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh) |
-| Proxy | path allow-list `/mcp/`, token cache + refresh on 401, SSE streaming; **NetworkPolicy**: only `kagent`/`kagent-system` | [products/kagent/agentgateway-egress](products/kagent/agentgateway-egress), [kind overlay](environments/kind/kagent/manifests/agentgateway-egress) |
+| Proxy | path allow-list `/mcp/`, token cache + refresh on 401, SSE streaming; **NetworkPolicy**: only `kagent`/`kagent-system` | [products/kagent/agentgateway-egress](products/kagent/agentgateway-egress), overlays [kind](environments/kind/kagent/manifests/agentgateway-egress) / [dev](environments/dev/kagent/manifests/agentgateway-egress) / [prod](environments/prod/kagent/manifests/agentgateway-egress) |
 | Routes + authz | `HTTPRoute opensearch-mcp`, `AgentgatewayBackend opensearch-mcp`/`opensearch-ml-mcp` (`passthrough`, CA-verified TLS to OpenSearch), `AgentgatewayPolicy opensearch-mcp-access` | [kind/opensearch/manifests/agentgateway-mcp.yaml](environments/kind/opensearch/manifests/agentgateway-mcp.yaml) |
 | MCP server | no own credentials; `OPENSEARCH_DYNAMIC_CONNECTION=false` so callers can't redirect the forwarded token | [kind/opensearch/manifests/mcp-server.yaml](environments/kind/opensearch/manifests/mcp-server.yaml) |
 
@@ -587,7 +587,11 @@ The OpenAI key lives only in agentgateway (`AgentgatewayBackend openai`,
 `policies.auth.secretRef`); OpenSearch additionally pins its connectors to this
 URL (`trusted_connector_endpoints_regex` + `trusted_connector_private_endpoints_regex`).
 Files: [kind/agentgateway/manifests/llm-egress.yaml](environments/kind/agentgateway/manifests/llm-egress.yaml),
-[llm-egress-secrets.yaml](environments/kind/agentgateway/manifests/llm-egress-secrets.yaml).
+[llm-egress-secrets.yaml](environments/kind/agentgateway/manifests/llm-egress-secrets.yaml)
+(dev/prod: the same files under `environments/{dev,prod}/agentgateway/manifests/`;
+both keys come from AWS Secrets Manager — `devenv-<env>/kagent` `OPENAI_API_KEY`
+and `devenv-<env>/opensearch` `llm-gateway-api-key` — via the shared
+`aws-secrets-manager` ClusterSecretStore).
 
 ### 4.7 Data Prepper — Kafka OAuth-over-PLAIN in, mTLS out
 
@@ -602,7 +606,10 @@ read on `kafka-cluster-ca-cert` only). The OpenSearch sink authenticates with
 the cert-manager client certificate `CN=data-prepper` (→ `platform_rag_write`).
 Files: [kind/opensearch/manifests/data-prepper](environments/kind/opensearch/manifests/data-prepper),
 [kafka-cluster.yaml](environments/kind/kafka/manifests/cluster/kafka-cluster.yaml),
-[kafka-ca-readers.yaml](environments/kind/kafka/manifests/cluster/kafka-ca-readers.yaml).
+[kafka-ca-readers.yaml](environments/kind/kafka/manifests/cluster/kafka-ca-readers.yaml)
+(dev/prod: same layout; the PLAIN password comes from AWS SM
+`devenv-<env>/opensearch`, while the Strimzi CA copy keeps its in-cluster
+`kubernetes`-provider SecretStore).
 
 ---
 

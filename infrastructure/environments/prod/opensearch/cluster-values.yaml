@@ -1,0 +1,321 @@
+# ---------------------------------------------------------------------------
+# opensearch-cluster chart (prod / EKS) — the PLATFORM-SHARED OpenSearch cluster.
+#
+# Release `opensearch` in namespace `opensearch` renders ONE OpenSearchCluster
+# (opensearch.org/v1) reconciled by the operator in opensearch-system. Consumers
+# (kagent agentic RAG via MCP, Data Prepper ingestion, humans via Dashboards)
+# share it; an application that needs isolation instead deploys its OWN copy of
+# this chart in its own namespace (hybrid model, see
+# platforms/opensearch/README.md).
+#
+# prod differs from kind (ADDING-A-PRODUCT "dev/prod transforms"):
+#   - HA topology: 3 DEDICATED cluster managers (pool `managers`) + 3 data/
+#     ingest/ml nodes (pool `nodes`, PVCs data-opensearch-nodes-N as on kind),
+#     one of each per AZ (zone topology spread + hard per-host anti-affinity).
+#   - Placement: every OpenSearch pod runs on the DEDICATED memory-optimised
+#     node group (Terraform node_groups.opensearch: label workload=opensearch,
+#     taint dedicated=opensearch:NoSchedule). Dashboards/operator stay on the
+#     general group.
+#   - Zone awareness: general.nodeAttributes copies the node label
+#     topology.kubernetes.io/zone into node.attr.zone (operator init container;
+#     the operator itself binds its `opensearch-node-attributes` ClusterRole —
+#     get nodes — to the `opensearch` SA, since useRoleBindings is false) and
+#     cluster.routing.allocation.awareness.attributes=zone keeps a primary and
+#     its replica in different AZs.
+#   - Storage: dynamic gp3 (manifests/prereq/storage.yaml), Retain for data.
+#   - Snapshots: S3 repository `platform-s3` (Terraform bucket
+#     devenv-prod-opensearch-snapshots, EKS Pod Identity role for SA
+#     opensearch/opensearch); the schedule is the snapshot-management policy
+#     in manifests/config/files/50-*.
+#   - Images: ECR mirror; real hostnames (*.example.com), no TLS skips.
+#
+# The chart's auxiliary-CRD lists (roles, users, usersRoleBinding, tenants,
+# actionGroups, indexTemplates, componentTemplates, ismPolicies) are left EMPTY
+# on purpose: those CRDs are deprecated by operator 3.x (removed in v4). Security
+# objects live in manifests/security/securityconfig.yaml; templates/ISM/cluster
+# settings/snapshot policy are applied over REST by the opensearch-config Job.
+# ---------------------------------------------------------------------------
+apiGroup: opensearch.org
+
+# The pods' ServiceAccount (general.serviceAccount). The EKS Pod Identity
+# association for S3 snapshots (Terraform modules/platform: opensearch_snapshots
+# role) binds to opensearch/opensearch — keep the name in sync.
+serviceAccount:
+  create: true
+  name: opensearch
+
+cluster:
+  name: opensearch
+
+  general:
+    # Platform-built image (infrastructure/images/opensearch): upstream +
+    # repository-s3 + prometheus-exporter. Rendered as <image>:<version>, so the
+    # image tag IS the version.
+    image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/opensearch
+    version: "3.9.0"
+    imagePullPolicy: IfNotPresent
+    serviceName: opensearch
+    serviceAccount: opensearch
+    httpPort: 9200
+    # The EKS-optimised AL2023 AMI (pinned by Terraform: ami_type
+    # AL2023_x86_64_STANDARD) ships vm.max_map_count=524288 (>= 262144), so no
+    # privileged sysctl init container is needed.
+    setVMMaxMapCount: false
+    drainDataNodes: true
+    # Plugins are BAKED into the image; never downloaded at boot. Keep
+    # monitoring.enable OFF: it makes the operator run `opensearch-plugin install
+    # prometheus-exporter` on every start, which fails on the pre-installed
+    # plugin. The /_prometheus/metrics endpoint is served regardless.
+    pluginsList: []
+    monitoring:
+      enable: false
+    podSecurityContext:
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      runAsNonRoot: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    # node.attr.zone <- the hosting node's topology.kubernetes.io/zone label.
+    nodeAttributes:
+      - name: zone
+        nodeLabel: topology.kubernetes.io/zone
+    # S3 snapshot repository, registered by the operator once the cluster is up.
+    # Credentials: EKS Pod Identity (no keys in the keystore); the bucket must
+    # match Terraform's "<name_prefix>-opensearch-snapshots".
+    snapshotRepositories:
+      - name: platform-s3
+        type: s3
+        settings:
+          bucket: devenv-prod-opensearch-snapshots
+          base_path: opensearch
+    additionalConfig:
+      # --- ML Commons / AI (remote models only; data nodes carry the ml role) --
+      plugins.ml_commons.only_run_on_ml_node: "false"
+      plugins.ml_commons.allow_registering_model_via_url: "false"
+      plugins.ml_commons.model_access_control_enabled: "true"
+      # --- Hygiene -----------------------------------------------------------
+      # Indices are created by templates/pipelines or explicit APIs; only the
+      # audit log and system indices may be auto-created.
+      action.auto_create_index: "security-auditlog-*,.*,rag-*"
+      cluster.routing.allocation.disk.threshold_enabled: "true"
+      # --- Multi-AZ: never place a primary and its replica in the same zone ---
+      cluster.routing.allocation.awareness.attributes: "zone"
+      # --- repository-s3 client (region of the snapshot bucket) --------------
+      s3.client.default.region: "us-east-1"
+      # (audit.type internal_opensearch, restapi roles, cert hot-reload and the
+      # TLS file paths are set by the operator.)
+
+  bootstrap:
+    # Short-lived first-formation pod. EKS has no default StorageClass, so pin
+    # the Delete-policy gp3 class (a Retain class would orphan its EBS volume).
+    storageClass: opensearch-gp3-ephemeral
+    jvm: "-Xms512m -Xmx512m"
+    resources:
+      requests: { cpu: 100m, memory: 1Gi }
+      limits: { memory: 1536Mi }
+    nodeSelector:
+      workload: opensearch
+    tolerations:
+      - key: dedicated
+        operator: Equal
+        value: opensearch
+        effect: NoSchedule
+
+  initHelper:
+    image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/busybox
+    version: "1.37.0"
+    resources:
+      requests: { cpu: 10m, memory: 16Mi }
+      limits: { memory: 64Mi }
+
+  nodePools:
+    # Dedicated cluster managers: small heap, tiny disk (cluster state only),
+    # never hold shards — a heavy query/merge on a data node can't stall the
+    # elected manager.
+    - component: managers
+      replicas: 3
+      diskSize: "20Gi"
+      jvm: "-Xms1g -Xmx1g"
+      roles:
+        - cluster_manager
+      resources:
+        requests: { cpu: 500m, memory: 2Gi }
+        limits: { cpu: "1", memory: 2Gi }
+      persistence:
+        pvc:
+          storageClass: opensearch-gp3-retain
+          accessModes: [ReadWriteOnce]
+      priorityClassName: opensearch-data
+      pdb:
+        enable: true
+        minAvailable: 2
+      nodeSelector:
+        workload: opensearch
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: opensearch
+          effect: NoSchedule
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              opensearch.org/opensearch-cluster: opensearch
+              opensearch.org/opensearch-nodepool: managers
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  opensearch.org/opensearch-cluster: opensearch
+                  opensearch.org/opensearch-nodepool: managers
+              topologyKey: kubernetes.io/hostname
+    # Data/ingest/ml nodes (pool name kept as `nodes`, like kind).
+    # prod sizing (r6i.xlarge: 4 vCPU / 32 GiB): heap 8g = 50% of the 16Gi
+    # limit, the rest is page cache for Lucene + k-NN graphs.
+    - component: nodes
+      replicas: 3
+      diskSize: "200Gi"
+      jvm: "-Xms8g -Xmx8g"
+      roles:
+        - data
+        - ingest
+        - ml
+      resources:
+        requests: { cpu: 1500m, memory: 16Gi }
+        limits: { cpu: "3", memory: 16Gi }
+      persistence:
+        pvc:
+          storageClass: opensearch-gp3-retain
+          accessModes: [ReadWriteOnce]
+      priorityClassName: opensearch-data
+      pdb:
+        enable: true
+        minAvailable: 2
+      nodeSelector:
+        workload: opensearch
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: opensearch
+          effect: NoSchedule
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              opensearch.org/opensearch-cluster: opensearch
+              opensearch.org/opensearch-nodepool: nodes
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  opensearch.org/opensearch-cluster: opensearch
+                  opensearch.org/opensearch-nodepool: nodes
+              topologyKey: kubernetes.io/hostname
+
+  security:
+    config:
+      securityConfigSecret:
+        name: opensearch-securityconfig
+      adminSecret:
+        name: opensearch-admin-tls
+      adminCredentialsSecret:
+        name: opensearch-admin-credentials
+      updateJob:
+        resources:
+          requests: { cpu: 100m, memory: 512Mi }
+          limits: { memory: 768Mi }
+    tls:
+      # Certificates come from cert-manager (manifests/certificates.yaml); the
+      # operator does NOT generate a CA. One node cert serves HTTP + transport
+      # for BOTH pools (its SANs cover opensearch-managers + opensearch-nodes).
+      transport:
+        enabled: true
+        generate: false
+        perNode: false
+        secret:
+          name: opensearch-node-tls
+        nodesDn:
+          - "CN=opensearch-node"
+      http:
+        enabled: true
+        generate: false
+        secret:
+          name: opensearch-node-tls
+        adminDn:
+          - "CN=opensearch-admin"
+
+  dashboards:
+    enable: true
+    image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/opensearch-dashboards
+    version: "3.9.0"
+    imagePullPolicy: IfNotPresent
+    replicas: 2
+    opensearchCredentialsSecret:
+      name: opensearch-dashboards-credentials
+    # TLS terminates at kgateway; in-cluster hop is HTTP restricted by the
+    # opensearch-dashboards NetworkPolicy (Dashboards TLS = deferred hardening).
+    # Declared in full: the chart default `secret:` renders as null, which the
+    # v3 CRD rejects ("spec.dashboards.tls.secret must be of type object").
+    tls:
+      enable: false
+      generate: false
+      secret: {}
+      caSecret: {}
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            opensearch.cluster.dashboards: opensearch
+    # No NODE_TLS_REJECT_UNAUTHORIZED (kind-only): iam.example.com carries a
+    # CA-signed certificate, so server-side OIDC discovery verifies normally.
+    env:
+      - name: OPENID_CLIENT_SECRET
+        valueFrom:
+          secretKeyRef:
+            name: opensearch-dashboards-oidc
+            key: OPENID_CLIENT_SECRET
+      - name: COOKIE_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: opensearch-dashboards-oidc
+            key: COOKIE_PASSWORD
+    # Platform CA bundle (trust-manager -> ConfigMap platform-ca-bundle).
+    additionalVolumes:
+      - name: platform-ca
+        path: /usr/share/opensearch-dashboards/config/platform-ca
+        configMap:
+          name: platform-ca-bundle
+    additionalConfig:
+      # Verify the OpenSearch node cert against the platform CA (operator
+      # default is verificationMode: none).
+      opensearch.ssl.verificationMode: "full"
+      opensearch.ssl.certificateAuthorities: '["/usr/share/opensearch-dashboards/config/platform-ca/ca.crt"]'
+      opensearch.requestHeadersAllowlist: '["securitytenant","Authorization"]'
+      # Keycloak SSO (native OIDC; client opensearch-dashboards).
+      opensearch_security.auth.type: "openid"
+      opensearch_security.openid.connect_url: "https://iam.example.com/realms/platform/.well-known/openid-configuration"
+      opensearch_security.openid.client_id: "opensearch-dashboards"
+      opensearch_security.openid.client_secret: "${OPENID_CLIENT_SECRET}"
+      opensearch_security.openid.scope: "openid profile email microprofile-jwt"
+      opensearch_security.openid.base_redirect_url: "https://opensearch.example.com"
+      opensearch_security.openid.logout_url: "https://iam.example.com/realms/platform/protocol/openid-connect/logout"
+      opensearch_security.cookie.secure: "true"
+      opensearch_security.cookie.password: "${COOKIE_PASSWORD}"
+      # Dashboards multi-tenancy is out of scope (deferred; see README).
+      opensearch_security.multitenancy.enabled: "false"

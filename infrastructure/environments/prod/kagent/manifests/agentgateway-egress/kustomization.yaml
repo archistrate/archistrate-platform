@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# kagent-agentgateway-egress (prod overlay) — kagent's M2M identity for calls
+# to the agentgateway East/West Gateway (MCP tools behind a Strict Keycloak-JWT
+# policy). Base: infrastructure/products/kagent/agentgateway-egress.
+#
+#   agents / controller --http--> kagent-agentgateway-egress.kagent:8080/mcp/...
+#        --Bearer <kagent client-credentials token>--> agentgateway:8080/mcp/...
+#
+# The token belongs to the `kagent` Keycloak client's SERVICE ACCOUNT
+# (service-account-kagent), whose realm roles are declared on the client
+# (../keycloak-client.yaml annotation; applied by
+# scripts/bootstrap/sync-keycloak-realm.sh prod). Its secret is the SAME AWS SM
+# key as the client + oauth2-proxy (devenv-prod/kagent oidc-client-secret).
+#
+# TOKEN_FORWARDED_HOST=iam.example.com: the proxy calls Keycloak in-cluster
+# over HTTP but sends X-Forwarded-Host/Proto/Port so Keycloak
+# (proxy-headers=xforwarded) stamps iss=https://iam.example.com/realms/
+# platform — the issuer agentgateway and
+# OpenSearch validate (split-horizon, like their JWKS settings).
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kagent
+resources:
+  - ../../../../../products/kagent/agentgateway-egress
+  - external-secret.yaml
+images:
+  - name: python
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/python
+    newTag: "3.13-slim"
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: kagent-agentgateway-egress
+        annotations:
+          argocd.argoproj.io/sync-wave: "1"
+      spec:
+        template:
+          spec:
+            containers:
+              - name: proxy
+                env:
+                  - name: TOKEN_FORWARDED_HOST
+                    value: iam.example.com

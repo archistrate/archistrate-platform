@@ -1,0 +1,122 @@
+# ---------------------------------------------------------------------------
+# opensearch-owned Keycloak OIDC client (OpenSearch Dashboards SSO) + its
+# ESO-sourced secret.
+#
+# OpenSearch owns its OWN client registration (not the shared realm import),
+# delivered by the opensearch ApplicationSet (prod-opensearch-keycloak-client)
+# into the `keycloak` namespace — the only place the Keycloak operator
+# reconciles clients (keycloakCRName + namespace-local auth.secretRef).
+#
+# prod differs from kind: the client secrets are materialised by ESO from the
+# SAME AWS Secrets Manager entry Dashboards / Data Prepper read
+# (`devenv-prod/opensearch`) through the shared `aws-secrets-manager`
+# ClusterSecretStore — one source of truth, both sides match, and no
+# keycloak-namespace SA/SecretStore/RoleBinding plumbing.
+#
+# AUTHZ: Dashboards requests the built-in optional `microprofile-jwt` scope;
+# its `groups` claim carries the user's REALM ROLES (opensearch-admin,
+# opensearch-user, opensearch-rag-reader, opensearch-rag-writer — defined +
+# scope-mapped in keycloak/manifests/realm-import.yaml). The security plugin
+# reads them as backend roles (roles_key: groups) and roles_mapping.yml maps
+# them to OpenSearch roles.
+#
+# data-prepper (SERVICE_ACCOUNT): Data Prepper's Kafka identity. Its Kafka
+# source only speaks SASL/PLAIN, so it sends clientId/secret as PLAIN
+# credentials on the Kafka `internal` listener and the BROKER exchanges them for
+# a Keycloak token (Strimzi OAuth-over-PLAIN); the principal is the token's
+# `azp` (= data-prepper) -> KafkaUser data-prepper ACLs (kafka tier). The secret
+# is shared with Data Prepper from one AWS SM key (data-prepper-oidc-client-
+# secret). No realm roles needed (Kafka authorizes via KafkaUser ACLs).
+# ---------------------------------------------------------------------------
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: opensearch-dashboards-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: opensearch-dashboards-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: devenv-prod/opensearch
+        property: dashboards-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: opensearch-dashboards
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: OpenSearch Dashboards
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: opensearch-dashboards-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      # Dashboards security plugin OIDC callback (+ post-logout landing page).
+      - "https://opensearch.example.com/auth/openid/login"
+      - "https://opensearch.example.com/app/home"
+    webOrigins:
+      - "https://opensearch.example.com"
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: data-prepper-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: data-prepper-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: devenv-prod/opensearch
+        property: data-prepper-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (= the Kafka principal via `azp`).
+  name: data-prepper
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: OpenSearch Data Prepper (Kafka ingestion)
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: data-prepper-oidc-client
+        key: client-secret
+    loginFlows:
+      - SERVICE_ACCOUNT

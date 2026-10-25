@@ -23,6 +23,16 @@ output "argo_workflows_artifacts_bucket" {
   value       = module.platform.argo_workflows_artifacts_bucket
 }
 
+output "cluster_oidc_issuer_url" {
+  description = "Cluster OIDC issuer URL — paste into the openid_kubernetes_auth_domain (required_issuer + jwks_uri) of environments/<env>/opensearch/manifests/security/securityconfig.yaml."
+  value       = module.platform.cluster_oidc_issuer_url
+}
+
+output "opensearch_snapshots_bucket" {
+  description = "S3 bucket backing the OpenSearch snapshot repository platform-s3."
+  value       = module.platform.opensearch_snapshots_bucket
+}
+
 output "oidc_provider_arn" {
   description = "IRSA OIDC provider ARN (fallback to Pod Identity)."
   value       = module.platform.oidc_provider_arn

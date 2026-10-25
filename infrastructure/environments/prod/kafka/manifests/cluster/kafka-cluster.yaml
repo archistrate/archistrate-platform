@@ -1,6 +1,7 @@
 # KRaft Kafka cluster (prod / EKS). The KafkaNodePool supplies broker/controller
 # nodes. External OAuth access is fronted by kgateway (TLS passthrough + SNI),
-# same as kind but on real *.example.com hostnames.
+# same as kind but on real *.example.com hostnames. In-cluster consumers
+# (OpenSearch Data Prepper) use the `internal` listener (:9096).
 apiVersion: kafka.strimzi.io/v1
 kind: Kafka
 metadata:
@@ -62,6 +63,61 @@ spec:
             - broker: 2
               advertisedHost: kafka-oauth-broker-2.example.com
               advertisedPort: 9095
+      # In-cluster OAuth listener for platform consumers (first: OpenSearch Data
+      # Prepper, Kafka rag-documents -> OpenSearch rag-*). The `oauth` listener
+      # above advertises the public SNI hosts behind kgateway (hairpin through
+      # the edge for in-cluster callers), so in-cluster clients get their own
+      # listener (advertises the Services: bootstrap
+      # kafka-kafka-bootstrap.kafka.svc:9096).
+      #
+      # Same Keycloak identity model, two SASL mechanisms:
+      #   OAUTHBEARER  client brings its own Keycloak token (as on `oauth`).
+      #   PLAIN        "OAuth over PLAIN" (strimzi-kafka-oauth): clients that
+      #                only speak SASL/PLAIN (Data Prepper's kafka source) send
+      #                Keycloak clientId/secret as username/password and the
+      #                BROKER runs the client-credentials grant against
+      #                Keycloak, then validates the token like OAUTHBEARER.
+      # Either way the principal is the token's `azp` (= Keycloak clientId) and
+      # authorization is the KafkaUser ACLs (kafka-user.yaml). The broker fetches
+      # those tokens from the in-cluster Keycloak Service, where Keycloak derives
+      # the issuer from the request (not the public iam.example.com), so the PLAIN
+      # mechanism skips the issuer check — the signature (JWKS) and expiry are
+      # still verified, and the token endpoint is the broker's own trusted config.
+      - name: internal
+        port: 9096
+        type: internal
+        tls: true
+        # Strimzi's generated NetworkPolicy: only the listed client pods.
+        networkPolicyPeers:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: opensearch
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: data-prepper
+        authentication:
+          type: custom
+          sasl: true
+          listenerConfig:
+            sasl.enabled.mechanisms: OAUTHBEARER,PLAIN
+            oauthbearer.sasl.server.callback.handler.class: io.strimzi.kafka.oauth.server.JaasServerOauthValidatorCallbackHandler
+            oauthbearer.connections.max.reauth.ms: "3600000"
+            # unsecuredLoginStringClaim_sub: see the `oauth` listener above.
+            oauthbearer.sasl.jaas.config: >-
+              org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required
+              oauth.valid.issuer.uri="https://iam.example.com/realms/platform"
+              oauth.jwks.endpoint.uri="http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs"
+              oauth.username.claim="azp"
+              oauth.check.audience="false"
+              unsecuredLoginStringClaim_sub="kafka-broker" ;
+            plain.sasl.server.callback.handler.class: io.strimzi.kafka.oauth.server.plain.JaasServerOauthOverPlainValidatorCallbackHandler
+            plain.sasl.jaas.config: >-
+              org.apache.kafka.common.security.plain.PlainLoginModule required
+              oauth.token.endpoint.uri="http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/token"
+              oauth.jwks.endpoint.uri="http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs"
+              oauth.check.issuer="false"
+              oauth.username.claim="azp"
+              oauth.check.audience="false" ;
     config:
       offsets.topic.replication.factor: 3
       transaction.state.log.replication.factor: 3

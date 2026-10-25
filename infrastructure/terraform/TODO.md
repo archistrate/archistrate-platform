@@ -48,7 +48,11 @@ what is still **placeholder, unverified, or not built yet**.
 ### Service quotas (request increases early — approval can take days)
 
 - [ ] **EC2 On-Demand Standard vCPUs**: new accounts are often low. Need ≥ 24 (dev max 6× m6i.large)
-      and ≥ 36 (prod max 9× m6i.xlarge), plus headroom for rolling node upgrades.
+      and ≥ 36 (prod max 9× m6i.xlarge), plus headroom for rolling node upgrades. The quota covers
+      the memory-optimised OpenSearch group too (R family is "Standard"): + 6 vCPU dev (3× r6i.large),
+      + 12–24 vCPU prod (3–6× r6i.xlarge).
+- [ ] Confirm `r6i.large` / `r6i.xlarge` are offered in **all three AZs** of the region (the
+      `opensearch` node group must have a node per AZ; EBS volumes are AZ-bound).
 - [ ] **Elastic IPs** (default 5/region): dev uses 1 NAT EIP, prod 3.
 - [ ] VPCs per region (5), NAT gateways per AZ (5) — fine unless other stacks share the account.
 - [ ] AMP managed scrapers (10/region/account) — fine for one cluster per account.
@@ -109,19 +113,34 @@ what is still **placeholder, unverified, or not built yet**.
 - [ ] cert-manager / ACM certificates for the gateway TLS listeners.
 - [ ] AWS Secrets Manager entries `devenv-<env>/{keycloak,kafka,kagent,agentgateway,argo-workflows,opensearch}`
       (`opensearch`: `admin-password`, `kibanaserver-password`, `dashboards-oidc-client-secret`,
-      `dashboards-cookie-password` — see platforms/opensearch/README.md).
-- [ ] OpenSearch (phase 3): dedicated tainted memory-optimised node group (extend `modules/eks`
-      `node_groups` with `taints`; `vm.max_map_count=262144` via launch-template user data if the
-      AL2023 default is lower), S3 snapshot bucket + `pod-identity-role` for SA `opensearch/opensearch`
-      (verify `repository-s3` honours Pod Identity; fallback IRSA), ECR repos `opensearch`,
-      `opensearch-dashboards`, `opensearch-operator`, `opensearch-mcp-server`, `busybox`, `python`,
-      `data-prepper`, and cert-manager's (`cert-manager-{controller,webhook,cainjector,startupapicheck,acmesolver}`,
-      `trust-manager`).
+      `dashboards-cookie-password`, `llm-gateway-api-key`, `data-prepper-oidc-client-secret` — see
+      environments/<env>/opensearch/manifests/external-secrets.yaml).
+- [x] OpenSearch (phase 3) Terraform: `modules/eks` `node_groups[*].taints` + `ami_type` (pinned
+      `AL2023_x86_64_STANDARD`, whose `/etc/sysctl.conf` already sets `vm.max_map_count=524288` — no
+      launch-template user data needed); dedicated `opensearch` node group in both env roots
+      (label `workload=opensearch`, taint `dedicated=opensearch:NO_SCHEDULE`); S3 bucket
+      `<prefix>-opensearch-snapshots` (SSE-S3, BucketOwnerEnforced, TLS-only policy, public access
+      blocked, abort-incomplete-MPU lifecycle) + `pod-identity-role` for SA `opensearch/opensearch`;
+      ECR repos `opensearch`, `opensearch-dashboards`, `opensearch-operator`, `opensearch-mcp-server`,
+      `busybox`, `python`, `data-prepper`, `cert-manager-{controller,webhook,cainjector,startupapicheck,acmesolver}`,
+      `trust-manager`; outputs `cluster_oidc_issuer_url`, `opensearch_snapshots_bucket`.
+- [ ] OpenSearch on the first EKS run: confirm `repository-s3` picks up the Pod Identity credentials
+      (`POST _snapshot/platform-s3/_verify`; fallback IRSA — see platforms/opensearch/README.md §7),
+      paste `terraform output cluster_oidc_issuer_url` into
+      `environments/<env>/opensearch/manifests/security/securityconfig.yaml`, push the platform-BUILT
+      `opensearch` / `opensearch-mcp-server` images (not the upstream tags) to ECR.
+- [ ] Cluster Autoscaler + the multi-AZ `opensearch` node group: scaling a single ASG across AZs can
+      pick the wrong AZ for an AZ-bound EBS volume. Keep `min_size` = 3 (one node per AZ) or split the
+      group per AZ (`balance-similar-node-groups`) before enabling scale-up for it.
 - [ ] Argo CD OIDC client secret seeded into `argocd-secret`, then `scripts/bootstrap/deploy-argo-cd.sh <env>`.
 
 ## 5. GitOps placeholders (`infrastructure/environments/{dev,prod}`)
 
-- [ ] ECR account id `111122223333` → real account id (13 files in dev, same in prod).
+- [ ] ECR account id `111122223333` → real account id (22 files in dev, same in prod).
+- [ ] EKS OIDC issuer id `EXAMPLED539D4633E53DE1B71EXAMPLE` → `terraform output cluster_oidc_issuer_url`
+      in `environments/<env>/opensearch/manifests/security/securityconfig.yaml`.
+- [ ] OpenSearch node metrics: not scraped by AMP (secured REST port; the managed scraper can't
+      authenticate) — needs Option 2 (in-cluster Prometheus) below + a ServiceMonitor with a client cert.
 - [ ] `*.dev.example.com` / `*.example.com` hostnames → real domain.
 - [ ] Add `prometheus.io/scrape|port|path` pod annotations to workloads whose metrics you want in AMP
       (the managed scraper ignores `ServiceMonitor`/`PodMonitor`).
@@ -134,8 +153,8 @@ what is still **placeholder, unverified, or not built yet**.
 
 ## 6. Terraform still to build
 
-Already present: VPC (`modules/vpc`), EKS, ECR (`modules/ecr`), Pod Identity roles,
-S3 bucket for Argo Workflows artifacts, AMP/AMG.
+Already present: VPC (`modules/vpc`), EKS (incl. node-group taints), ECR (`modules/ecr`), Pod
+Identity roles, S3 buckets for Argo Workflows artifacts and OpenSearch snapshots, AMP/AMG.
 
 - [ ] **Route53** hosted zone(s) + **ACM** certificates (DNS-validated) for the gateway hostnames.
 - [ ] **S3** buckets: CloudNativePG backups (Barman → S3 + Pod Identity role), Velero cluster backups,

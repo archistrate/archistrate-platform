@@ -1,0 +1,83 @@
+{
+  "kind": "component_template",
+  "name": "platform-rag-base",
+  "body": {
+    "_meta": {
+      "managed_by": "opensearch-config Job (devenv GitOps)",
+      "description": "Agentic-RAG chunk schema. embedding = OpenAI text-embedding-3-small (1536 dims, unit-normalised -> cosine). acl_groups carries Keycloak groups/roles for document-level security (OBO, phase 4). Settings and mappings share ONE component template: a knn_vector `method` only validates where index.knn=true is set in the same template. index.default_pipeline embeds `content` server-side (platform-rag-ingest, applied by 13-*); index.search.default_pipeline normalises hybrid queries (platform-rag-hybrid, 14-*)."
+    },
+    "template": {
+      "settings": {
+        "index.knn": true,
+        "index.number_of_shards": 1,
+        "index.number_of_replicas": 1,
+        "index.refresh_interval": "5s",
+        "index.default_pipeline": "platform-rag-ingest",
+        "index.search.default_pipeline": "platform-rag-hybrid"
+      },
+      "mappings": {
+        "dynamic": false,
+        "properties": {
+          "document_id": {
+            "type": "keyword"
+          },
+          "chunk_id": {
+            "type": "keyword"
+          },
+          "chunk_index": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "text",
+            "fields": {
+              "raw": {
+                "type": "keyword",
+                "ignore_above": 512
+              }
+            }
+          },
+          "content": {
+            "type": "text"
+          },
+          "source": {
+            "type": "keyword"
+          },
+          "uri": {
+            "type": "keyword"
+          },
+          "content_type": {
+            "type": "keyword"
+          },
+          "acl_groups": {
+            "type": "keyword"
+          },
+          "tags": {
+            "type": "keyword"
+          },
+          "metadata": {
+            "type": "flat_object"
+          },
+          "created_at": {
+            "type": "date"
+          },
+          "updated_at": {
+            "type": "date"
+          },
+          "embedding": {
+            "type": "knn_vector",
+            "dimension": 1536,
+            "method": {
+              "name": "hnsw",
+              "engine": "faiss",
+              "space_type": "cosinesimil",
+              "parameters": {
+                "m": 16,
+                "ef_construction": 128
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

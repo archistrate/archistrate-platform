@@ -310,7 +310,8 @@ compatibility row of the operator's matrix
    deprecations — the auxiliary CRDs (users/roles/ISM/templates/snapshot
    policies) are removed in v4; the platform does not use them.
 2. **OpenSearch / Dashboards version** (data plane):
-   - Snapshot first (dev/prod), and **never downgrade** (Lucene indices are not
+   - Snapshot first (dev/prod: `PUT _snapshot/platform-s3/pre-upgrade-<date>`,
+     see platforms/opensearch/README.md §6 "Snapshots"), and **never downgrade** (Lucene indices are not
      backward compatible). Majors (`3.x → 4.x`) need the upstream
      breaking-changes review and usually an operator bump.
    - Bump `images/opensearch/images.yaml`: the `opensearch` entry's `tag` **and**

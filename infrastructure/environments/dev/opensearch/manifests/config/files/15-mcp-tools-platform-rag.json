@@ -1,0 +1,56 @@
+{
+  "kind": "mcp_tools",
+  "name": "platform-rag",
+  "body": {
+    "tools": [
+      {
+        "name": "RagSemanticSearch",
+        "type": "VectorDBTool",
+        "description": "Semantic (vector) search over the platform knowledge base (rag-* indices). Pass a natural-language question as `input`; returns the most relevant chunks with title, content, uri and source.",
+        "parameters": {
+          "model_id": "${ref:ml_model/platform-embedding}",
+          "index": "rag-*",
+          "embedding_field": "embedding",
+          "source_field": ["title", "content", "uri", "source", "document_id", "chunk_index"],
+          "doc_size": "8",
+          "k": "8"
+        },
+        "attributes": {
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string",
+                "description": "The natural-language question to search the knowledge base for."
+              }
+            },
+            "required": ["input"],
+            "additionalProperties": false
+          }
+        }
+      },
+      {
+        "name": "RagQuerySearch",
+        "type": "SearchIndexTool",
+        "description": "Run an OpenSearch query DSL search against a rag-* knowledge-base index (e.g. rag-platform): keyword match, filters on source/tags, or a `hybrid` query. Results are limited to what the caller may read.",
+        "attributes": {
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "string",
+                "description": "A rag-* index name or pattern, e.g. rag-platform or rag-*."
+              },
+              "query": {
+                "type": "object",
+                "description": "The search request body, e.g. {\"size\": 5, \"query\": {\"match\": {\"content\": \"argo cd sso\"}}}."
+              }
+            },
+            "required": ["index", "query"],
+            "additionalProperties": false
+          }
+        }
+      }
+    ]
+  }
+}

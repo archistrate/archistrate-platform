@@ -1,0 +1,46 @@
+{
+  "kind": "ism_policy",
+  "name": "platform-audit-retention",
+  "body": {
+    "policy": {
+      "description": "Delete security audit-log indices after 90 days (prod retention).",
+      "default_state": "hot",
+      "states": [
+        {
+          "name": "hot",
+          "actions": [],
+          "transitions": [
+            {
+              "state_name": "delete",
+              "conditions": {
+                "min_index_age": "90d"
+              }
+            }
+          ]
+        },
+        {
+          "name": "delete",
+          "actions": [
+            {
+              "retry": {
+                "count": 3,
+                "backoff": "exponential",
+                "delay": "1m"
+              },
+              "delete": {}
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "ism_template": [
+        {
+          "index_patterns": [
+            "security-auditlog-*"
+          ],
+          "priority": 100
+        }
+      ]
+    }
+  }
+}

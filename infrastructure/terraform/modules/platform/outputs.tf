@@ -13,6 +13,16 @@ output "cluster_certificate_authority_data" {
   value       = module.eks.cluster_certificate_authority_data
 }
 
+output "cluster_oidc_issuer_url" {
+  description = "Cluster OIDC issuer URL (= the `iss` of projected ServiceAccount tokens). OpenSearch's openid_kubernetes_auth_domain pins it (environments/<env>/opensearch/manifests/security/securityconfig.yaml)."
+  value       = module.eks.oidc_provider_url
+}
+
+output "opensearch_snapshots_bucket" {
+  description = "S3 bucket backing the OpenSearch snapshot repository platform-s3."
+  value       = aws_s3_bucket.opensearch_snapshots.bucket
+}
+
 output "oidc_provider_arn" {
   description = "IRSA OIDC provider ARN (fallback to Pod Identity)."
   value       = module.eks.oidc_provider_arn
@@ -43,6 +53,7 @@ output "workload_identity_role_arns" {
     external_dns       = module.external_dns_role.role_arn
     argo_workflows     = module.argo_workflows_workflow_role.role_arn
     argo_server        = module.argo_workflows_server_role.role_arn
+    opensearch         = module.opensearch_snapshots_role.role_arn
   }
 }
 

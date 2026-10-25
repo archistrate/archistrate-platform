@@ -3,8 +3,10 @@
 
 Runs the real script (subprocess, plain http) over the kind payloads and checks
 that it converges: the first run creates every object, a second run makes NO
-mutating ML/ISM/MCP/memory calls, and rotating the gateway API key updates the
-connectors (with the dependent models undeployed + redeployed). The fake mimics
+mutating ML/ISM/SM/MCP/memory calls, and rotating the gateway API key updates the
+connectors (with the dependent models undeployed + redeployed). The dev/prod
+payload sets (incl. the S3 snapshot-management policy) get the same
+create-then-converge check. The fake mimics
 the server behaviours the script relies on (connector GET without `credential`,
 upper-case action_type, string parameters, generated ids).
 
@@ -25,7 +27,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "opensearch_config.py")
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", "..", ".."))
-PAYLOADS = os.path.join(REPO, "infrastructure", "environments", "kind", "opensearch", "manifests", "config", "files")
+def payloads(env):
+    return os.path.join(REPO, "infrastructure", "environments", env, "opensearch", "manifests", "config", "files")
+
+
+PAYLOADS = payloads("kind")
 
 # ML Commons StringUtils.SAFE_INPUT_PATTERN: model group / connector / model
 # names and descriptions are rejected with HTTP 400 otherwise.
@@ -38,6 +44,7 @@ class FakeOpenSearch:
         self.calls = []
         self.simple = {}
         self.ism = {}
+        self.sm = {}
         self.groups, self.connectors, self.models, self.memory = {}, {}, {}, {}
         self.tools = {}
 
@@ -94,6 +101,18 @@ class FakeOpenSearch:
             return 200, {}
         if p.startswith("/_plugins/_ism/add/"):
             return 200, {"updated_indices": 0}
+        if p.startswith("/_plugins/_sm/policies/"):
+            name = p.rsplit("/", 1)[1]
+            if m == "GET":
+                if name not in self.sm:
+                    return 404, {}
+                return 200, {"_id": f"{name}-sm-policy", "_seq_no": 1, "_primary_term": 1,
+                             "sm_policy": self.sm[name]}
+            # Server-managed fields come back on GET (name, schema_version,
+            # job-scheduler interval, timestamps).
+            self.sm[name] = {**b, "name": name, "schema_version": 1, "last_updated_time": 2,
+                             "enabled_time": 2, "schedule": {"interval": {"period": 1, "unit": "Minutes"}}}
+            return 200, {"_id": f"{name}-sm-policy"}
 
         ml = "/_plugins/_ml"
         if p == f"{ml}/model_groups/_search":
@@ -202,12 +221,16 @@ def is_mutation(method, path):
         return False
     if "/_plugins/_ism/policies/" in path:
         return method == "PUT"
+    if "/_plugins/_sm/policies/" in path:
+        return True
     if "/_plugins/_ml" not in path or path.endswith("/_search") or path.endswith("/_list"):
         return False
     return True
 
 
 class ConfigJobTest(unittest.TestCase):
+    payloads = PAYLOADS
+
     def setUp(self):
         self.fake = FakeOpenSearch()
         self.server = serve(self.fake)
@@ -225,7 +248,7 @@ class ConfigJobTest(unittest.TestCase):
     def run_job(self):
         self.fake.calls.clear()
         env = {**os.environ, "OS_URL": f"http://127.0.0.1:{self.server.server_port}",
-               "CONFIG_DIR": PAYLOADS, "SECRETS_DIR": self.secrets, "POLL_SECONDS": "0", "WAIT_SECONDS": "5"}
+               "CONFIG_DIR": self.payloads, "SECRETS_DIR": self.secrets, "POLL_SECONDS": "0", "WAIT_SECONDS": "5"}
         out = subprocess.run([sys.executable, SCRIPT], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertNotIn("-key", out.stdout + out.stderr)
@@ -271,10 +294,37 @@ class ConfigJobTest(unittest.TestCase):
     def test_missing_secret_fails(self):
         os.remove(os.path.join(self.secrets, "llm-gateway-api-key"))
         env = {**os.environ, "OS_URL": f"http://127.0.0.1:{self.server.server_port}",
-               "CONFIG_DIR": PAYLOADS, "SECRETS_DIR": self.secrets, "POLL_SECONDS": "0", "WAIT_SECONDS": "5"}
+               "CONFIG_DIR": self.payloads, "SECRETS_DIR": self.secrets, "POLL_SECONDS": "0", "WAIT_SECONDS": "5"}
         out = subprocess.run([sys.executable, SCRIPT], env=env, capture_output=True, text=True, timeout=60)
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("llm-gateway-api-key", out.stderr)
+
+
+class EksPayloadsTest(ConfigJobTest):
+    """dev/prod payloads: same AI objects as kind + the S3 snapshot policy."""
+
+    def _check_env(self, env):
+        self.payloads = payloads(env)
+        self.run_job()
+        policy = self.fake.sm["platform-daily-snapshots"]
+        self.assertEqual(policy["snapshot_config"]["repository"], "platform-s3")
+        self.assertIn("platform-audit-retention", self.fake.ism)
+        self.assertEqual(len(self.fake.models), 3)
+        out = self.run_job()
+        self.assertEqual(self.mutations(), [], out)
+        self.assertIn("unchanged: snapshot policy platform-daily-snapshots", out)
+
+    def test_dev_converges(self):
+        self._check_env("dev")
+
+    def test_prod_converges(self):
+        self._check_env("prod")
+
+    # The kind-specific assertions of the parent class are covered there.
+    test_first_run_creates_everything = None
+    test_second_run_converges = None
+    test_rotated_secret_updates_connectors = None
+    test_missing_secret_fails = None
 
 
 if __name__ == "__main__":

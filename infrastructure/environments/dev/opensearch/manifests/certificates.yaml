@@ -1,0 +1,141 @@
+# ---------------------------------------------------------------------------
+# OpenSearch certificates (dev / EKS) — issued by the cert-manager PRODUCT's
+# ClusterIssuer `platform-internal-ca` (cross-tier prerequisite). Wave 0, so
+# RollingSync only creates the OpenSearchCluster (wave 1) once every Secret is
+# Ready (Argo CD's built-in cert-manager Certificate health check).
+#
+# Each Secret carries tls.crt / tls.key / ca.crt (the platform CA). OpenSearch
+# requires PKCS#8 private keys.
+#
+# | Secret                       | DN                     | Used for                              |
+# |------------------------------|------------------------|---------------------------------------|
+# | opensearch-node-tls          | CN=opensearch-node     | HTTP (9200) + transport (9300), all   |
+# |                              |                        | nodes (spec.security.tls.*.secret);   |
+# |                              |                        | nodesDn = this DN                     |
+# | opensearch-admin-tls         | CN=opensearch-admin    | securityadmin (securityconfig update  |
+# |                              |                        | Job); adminDn = this DN (super-admin) |
+# | opensearch-config-client-tls | CN=opensearch-config   | opensearch-config Job, clientcert     |
+# |                              |                        | authc -> role all_access (NOT admin)  |
+# | data-prepper-client-tls      | CN=data-prepper        | Data Prepper opensearch sink,         |
+# |                              |                        | clientcert -> platform_rag_write      |
+#
+# adminDn MUST NOT match nodesDn, otherwise OpenSearch rejects the admin cert.
+# Leaf certs rotate automatically (renewBefore); the nodes hot-reload them
+# (plugins.security.ssl.certificates_hot_reload.enabled, operator default on 3.x).
+# ---------------------------------------------------------------------------
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: opensearch-node
+  namespace: opensearch
+spec:
+  secretName: opensearch-node-tls
+  commonName: opensearch-node
+  duration: 2160h # 90d
+  renewBefore: 720h # 30d
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS8
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+    - client auth
+  dnsNames:
+    # REST Service (operator: general.serviceName) + discovery/STS DNS.
+    - opensearch
+    - opensearch.opensearch
+    - opensearch.opensearch.svc
+    - opensearch.opensearch.svc.cluster.local
+    - "*.opensearch.opensearch.svc"
+    - "*.opensearch.opensearch.svc.cluster.local"
+    - opensearch-discovery.opensearch.svc
+    - opensearch-discovery.opensearch.svc.cluster.local
+    - "*.opensearch-discovery.opensearch.svc.cluster.local"
+    - opensearch-nodes.opensearch.svc
+    - opensearch-nodes.opensearch.svc.cluster.local
+    - "*.opensearch-nodes.opensearch.svc.cluster.local"
+    # dev/prod: dedicated cluster-manager pool (StatefulSet opensearch-managers).
+    - opensearch-managers.opensearch.svc
+    - opensearch-managers.opensearch.svc.cluster.local
+    - "*.opensearch-managers.opensearch.svc.cluster.local"
+    - localhost
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: opensearch-admin
+  namespace: opensearch
+spec:
+  secretName: opensearch-admin-tls
+  commonName: opensearch-admin
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS8
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - client auth
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: opensearch-config-client
+  namespace: opensearch
+spec:
+  secretName: opensearch-config-client-tls
+  commonName: opensearch-config
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS8
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - client auth
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: data-prepper-client
+  namespace: opensearch
+spec:
+  secretName: data-prepper-client-tls
+  commonName: data-prepper
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS8
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - client auth
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca

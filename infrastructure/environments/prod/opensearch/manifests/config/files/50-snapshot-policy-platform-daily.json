@@ -1,0 +1,40 @@
+{
+  "kind": "snapshot_policy",
+  "name": "platform-daily-snapshots",
+  "body": {
+    "description": "Snapshot of the platform-shared cluster to S3 (platform-s3) every 6 hours, kept 30 days. Security config is GitOps (securityconfig Secret) and is not snapshotted.",
+    "creation": {
+      "schedule": {
+        "cron": {
+          "expression": "0 */6 * * *",
+          "timezone": "UTC"
+        }
+      },
+      "time_limit": "1h"
+    },
+    "deletion": {
+      "schedule": {
+        "cron": {
+          "expression": "0 3 * * *",
+          "timezone": "UTC"
+        }
+      },
+      "condition": {
+        "max_age": "30d",
+        "max_count": 120,
+        "min_count": 28
+      },
+      "time_limit": "1h"
+    },
+    "snapshot_config": {
+      "repository": "platform-s3",
+      "indices": "*,-.opendistro_security",
+      "ignore_unavailable": "true",
+      "include_global_state": "false",
+      "partial": "true",
+      "date_format": "yyyy-MM-dd-HH:mm",
+      "timezone": "UTC"
+    },
+    "enabled": true
+  }
+}

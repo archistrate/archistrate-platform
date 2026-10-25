@@ -1,0 +1,57 @@
+# ---------------------------------------------------------------------------
+# OpenSearch prod (EKS) storage + scheduling priority (cluster-scoped, wave -2).
+#
+# Unlike kind (static local PVs pre-bound to each worker), prod provisions EBS
+# gp3 volumes dynamically through the AWS EBS CSI addon (Terraform eks-addons):
+#   opensearch-gp3-retain     data + manager PVCs (data-opensearch-{nodes,
+#                             managers}-N). Retain: Lucene data / cluster state
+#                             survive PVC deletion; expandable (raise
+#                             nodePools[].diskSize). WaitForFirstConsumer
+#                             creates each volume in the AZ of its pod.
+#   opensearch-gp3-ephemeral  the operator's short-lived BOOTSTRAP pod PVC
+#                             (cluster.bootstrap.storageClass). Delete, so the
+#                             volume goes away with the bootstrap pod — EKS has
+#                             no default StorageClass to fall back on.
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: opensearch-gp3-retain
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Retained gp3 storage for OpenSearch data/manager nodes"
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+  encrypted: "true"
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: opensearch-gp3-ephemeral
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Throw-away gp3 storage for the OpenSearch bootstrap pod"
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+parameters:
+  type: gp3
+  encrypted: "true"
+---
+# Stateful data tier: scheduled ahead of (and never evicted for) best-effort
+# workloads; does not preempt running pods itself.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: opensearch-data
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+value: 100000
+globalDefault: false
+preemptionPolicy: Never
+description: "OpenSearch data nodes (stateful search/vector tier)."

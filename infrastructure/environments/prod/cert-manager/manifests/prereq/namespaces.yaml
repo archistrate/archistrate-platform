@@ -1,0 +1,17 @@
+# ---------------------------------------------------------------------------
+# cert-manager — GitOps prerequisite bundle (Argo CD sync-wave "-2").
+#
+# Applied by the `<env>-cert-manager` ApplicationSet's prereq component BEFORE
+# the charts (wave 0). One namespace holds the whole PKI product:
+#   cert-manager - cert-manager controller/webhook/cainjector, trust-manager,
+#                  the platform CA Secret, and trust-manager's trust namespace.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cert-manager
+  labels:
+    kubernetes.io/metadata.name: cert-manager
+    app.kubernetes.io/part-of: cert-manager-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

@@ -24,8 +24,9 @@
 # special, >= 8 chars). The OPERATOR bcrypt-hashes admin/kibanaserver into the
 # generated securityconfig — no hashes are stored anywhere.
 #
-# dev/prod do NOT use this script: the same keys live in the AWS Secrets
-# Manager entry devenv-<env>/opensearch (shared ClusterSecretStore).
+# dev/prod do NOT use this script (it exits as a no-op there): the same keys
+# live in the AWS Secrets Manager entry devenv-<env>/opensearch (shared
+# ClusterSecretStore).
 #
 # Usage:
 #   scripts/bootstrap/deploy-opensearch.sh [environment]  # kind default
@@ -35,6 +36,15 @@ set -euo pipefail
 ENVIRONMENT="${1:-kind}"
 NAMESPACE="opensearch"
 VAULT="opensearch-local-vault"
+
+# dev/prod (EKS) read AWS Secrets Manager; deploy-applicationsets.sh calls every
+# active product's seeder, so this must be a no-op there (no mock vault, no
+# /etc/hosts entry on the operator's workstation).
+if [[ "$ENVIRONMENT" != "kind" ]]; then
+  echo "==> opensearch [$ENVIRONMENT]: nothing to seed — secrets come from AWS Secrets Manager"
+  echo "    entry devenv-${ENVIRONMENT}/opensearch (keys: environments/${ENVIRONMENT}/opensearch/manifests/external-secrets.yaml)."
+  exit 0
+fi
 
 command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required."; exit 1; }
 command -v openssl >/dev/null 2>&1 || { echo "Error: openssl is required."; exit 1; }

@@ -1,0 +1,35 @@
+# In-cluster clients of the `internal` listener verify the brokers with the
+# Strimzi CLUSTER CA (not the platform CA). This grants named consumers' ESO
+# ServiceAccounts read access to that ONE public Secret (ca.crt/ca.p12/
+# ca.password — no private key), so they can copy it into their namespace.
+#   opensearch/external-secrets-kafka-ca -> Data Prepper (opensearch tier,
+#   opensearch/manifests/data-prepper/external-secrets.yaml)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kafka-cluster-ca-reader
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+    resourceNames: ["kafka-cluster-ca-cert"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kafka-cluster-ca-reader
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kafka-cluster-ca-reader
+subjects:
+  - kind: ServiceAccount
+    name: external-secrets-kafka-ca
+    namespace: opensearch

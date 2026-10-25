@@ -977,6 +977,7 @@ product — e.g. [`environments/dev/keycloak`](environments/dev/keycloak) — an
 | **Hostnames** | `*.local` + `/etc/hosts` + self-signed kgateway cert | real `*.dev.example.com` (Route53) + CA-signed ACM/cert-manager TLS. Keep the **same kgateway** `HTTPRoute`/`TLSRoute` shape; only the `hostnames` change (drop `ssl-insecure-skip-verify`, OIDC `tls.insecure.skip.verify`) |
 | **Replicas / resources** | single-node footprint | HA counts + real requests/limits (multi-node/multi-AZ anti-affinity) |
 | **AWS API access** | n/a | if the product's controller calls an AWS API (Secrets Manager, S3, Route53…), add a **Pod Identity role** for its ServiceAccount in Terraform — see below |
+| **Dedicated nodes** (optional) | kind workers | memory/IO-heavy stateful tiers get their own Terraform node group with `labels` + `taints` (`modules/eks` `node_groups`); the workload adds the matching `nodeSelector` + `tolerations` and a zone `topologySpreadConstraints` (e.g. OpenSearch: `workload=opensearch`, `dedicated=opensearch:NoSchedule`) |
 
 **ESO simplification (important):** because dev uses one `ClusterSecretStore`,
 the kind pattern of a `SecretStore` + `ServiceAccount` + reader `Role` **per
@@ -984,7 +985,13 @@ namespace** collapses to just the `ExternalSecret`s. A product that materialises
 a secret in namespace `X` only needs an `ExternalSecret` in `X` whose
 `secretStoreRef` is `{ name: aws-secrets-manager, kind: ClusterSecretStore }`.
 Cross-namespace sourcing (e.g. a product-owned Keycloak client secret in the
-`keycloak` namespace) is free — no RBAC plumbing.
+`keycloak` namespace) is free — no RBAC plumbing. **Exception:** secrets whose
+source is an in-cluster object owned by another operator (not a vault entry) —
+e.g. Data Prepper copying the Strimzi cluster CA from `kafka` — keep their
+`kubernetes`-provider `SecretStore` + reader RBAC on EKS too. When a dev/prod
+`ExternalSecret` omits the `remoteRef` defaults (`conversionStrategy`,
+`decodingStrategy`, `metadataPolicy`), either declare them explicitly (step 11a)
+or give its ApplicationSet the ESO `ignoreDifferences` (see `dev-kagent.yaml`).
 
 ### If the product needs an AWS IAM identity (Terraform)
 
@@ -1014,6 +1021,14 @@ assumes a least-privilege IAM role — no static keys:
 > (`workflow.serviceAccount.name`) so they can't drift from the Terraform
 > associations, and keep the bucket name in values in sync with Terraform.
 
+> **Worked example — OpenSearch S3 snapshots.** `modules/platform` creates
+> `<prefix>-opensearch-snapshots` + a `pod-identity-role` for `opensearch/opensearch`
+> (the opensearch-cluster chart's `serviceAccount.name`, pinned in values); the
+> operator registers the repository from `general.snapshotRepositories` and the
+> config Job applies the snapshot-management policy. Verify an SDK's credential
+> chain actually honours Pod Identity (`AWS_CONTAINER_CREDENTIALS_FULL_URI`)
+> before relying on it — keep IRSA (`enable_irsa`) as the fallback.
+
 > ESO itself already has its Pod Identity role (`external-secrets`) wired in the
 > platform module, so **secret-only** products need **no** Terraform change —
 > just the `ExternalSecret` + the `devenv-<env>/<product>` AWS SM entry.
@@ -1030,6 +1045,11 @@ assumes a least-privilege IAM role — no static keys:
 - [ ] namespace(s) added to `environments/dev/bootstrap/values.yaml`
       `project.destinationNamespaces`
 - [ ] Pod Identity role added in Terraform **only if** the product calls an AWS API
+- [ ] dedicated node group (labels + taints) **only if** the tier needs isolation;
+      pods carry the matching `nodeSelector` + `tolerations`
+- [ ] the product's images added to `ecr_repositories` in both Terraform env roots
+- [ ] a kind-only secrets seeder (`scripts/bootstrap/deploy-<product>.sh`) exits as
+      a no-op for dev/prod (`deploy-applicationsets.sh` runs it for every active product)
 - [ ] `scripts/staging/validate-helm.sh dev` passes
 
 ---

@@ -2,9 +2,9 @@
 # prod environment root — thin wrapper over the `platform` composition module.
 #
 # Mirrors environments/dev with production-sized inputs: HA NAT gateways, larger
-# node group, immutable ECR tags, no force-delete. The corresponding GitOps tree
-# (infrastructure/environments/prod) is still the legacy/placeholder shape —
-# migrate it to the ApplicationSet structure (like dev) before using this.
+# node groups (general + dedicated opensearch), immutable ECR tags, no
+# force-delete. The corresponding GitOps tree is infrastructure/environments/prod
+# (same ApplicationSet structure as dev).
 # ===========================================================================
 
 locals {
@@ -32,6 +32,24 @@ locals {
       max_size       = 9
       disk_size      = 100
       labels         = { "workload" = "general" }
+    }
+    # Dedicated memory-optimised group for OpenSearch (3 managers + 3 data
+    # nodes, one of each per AZ). Only pods tolerating dedicated=opensearch land
+    # here; the AL2023 AMI provides vm.max_map_count=524288. Must match the
+    # nodeSelector/tolerations in environments/prod/opensearch/cluster-values.yaml.
+    opensearch = {
+      instance_types = ["r6i.xlarge"]
+      capacity_type  = "ON_DEMAND"
+      desired_size   = 3
+      min_size       = 3
+      max_size       = 6
+      disk_size      = 50
+      labels         = { "workload" = "opensearch" }
+      taints = [{
+        key    = "dedicated"
+        value  = "opensearch"
+        effect = "NO_SCHEDULE"
+      }]
     }
   }
 
@@ -64,6 +82,22 @@ locals {
     "nats",
     "prometheus-nats-exporter",
     "nats-server-config-reloader",
+    # cert-manager product
+    "cert-manager-controller",
+    "cert-manager-webhook",
+    "cert-manager-cainjector",
+    "cert-manager-startupapicheck",
+    "cert-manager-acmesolver",
+    "trust-manager",
+    # opensearch product (opensearch + opensearch-mcp-server are platform-BUILT
+    # images: push the CI build, not the upstream tag)
+    "opensearch",
+    "opensearch-dashboards",
+    "opensearch-operator",
+    "opensearch-mcp-server",
+    "data-prepper",
+    "busybox",
+    "python",
   ]
 
   # Amazon Managed Grafana access: IAM Identity Center group IDs per role.
@@ -97,6 +131,8 @@ module "platform" {
   ecr_force_delete         = false
 
   secrets_manager_prefix = local.name_prefix
+
+  opensearch_snapshots_force_destroy = false
 
   observability_log_retention_days = 365
   grafana_role_group_ids           = local.grafana_role_group_ids

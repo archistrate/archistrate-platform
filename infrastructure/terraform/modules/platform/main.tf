@@ -6,8 +6,9 @@
 # differ. It builds: VPC -> EKS -> baseline addons -> ECR repos -> the
 # workload-identity IAM roles (EKS Pod Identity) that GitOps workloads assume
 # (External Secrets, EBS CSI, AWS Load Balancer Controller, Cluster Autoscaler,
-# ExternalDNS, Argo Workflows artifacts) + the Argo Workflows artifact bucket
-# + observability (AMP workspace/scraper/alerting + Amazon Managed Grafana).
+# ExternalDNS, Argo Workflows artifacts, OpenSearch snapshots) + the Argo
+# Workflows artifact and OpenSearch snapshot buckets + observability (AMP
+# workspace/scraper/alerting + Amazon Managed Grafana).
 # ===========================================================================
 
 data "aws_caller_identity" "current" {}
@@ -21,6 +22,13 @@ locals {
   # environments/<env>/argo-workflows/argo-workflows-values.yaml.
   argo_workflows_artifacts_bucket = "${var.name_prefix}-argo-workflows-artifacts"
   argo_workflows_namespace        = "argo-workflows-system"
+
+  # Must match general.snapshotRepositories[platform-s3].settings.bucket in
+  # environments/<env>/opensearch/cluster-values.yaml; the SA is the
+  # opensearch-cluster chart's serviceAccount.name.
+  opensearch_snapshots_bucket = "${var.name_prefix}-opensearch-snapshots"
+  opensearch_namespace        = "opensearch"
+  opensearch_service_account  = "opensearch"
 }
 
 # --- Networking -------------------------------------------------------------
@@ -340,6 +348,125 @@ module "argo_workflows_server_role" {
   namespace       = local.argo_workflows_namespace
   service_account = "argo-workflows-server"
   policy_json     = data.aws_iam_policy_document.argo_workflows_artifacts_ro.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# --- OpenSearch snapshot repository (S3) --------------------------------------
+# Target of the operator-registered repository `platform-s3` and the
+# snapshot-management policy applied by the opensearch-config Job. No bucket
+# versioning: snapshot blobs are incremental and their lifecycle is owned by the
+# SM policy's deletion schedule (versioning would only keep deleted blobs).
+resource "aws_s3_bucket" "opensearch_snapshots" {
+  bucket        = local.opensearch_snapshots_bucket
+  force_destroy = var.opensearch_snapshots_force_destroy
+  tags          = var.tags
+}
+
+resource "aws_s3_bucket_ownership_controls" "opensearch_snapshots" {
+  bucket = aws_s3_bucket.opensearch_snapshots.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "opensearch_snapshots" {
+  bucket = aws_s3_bucket.opensearch_snapshots.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "opensearch_snapshots" {
+  bucket                  = aws_s3_bucket.opensearch_snapshots.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "opensearch_snapshots" {
+  bucket = aws_s3_bucket.opensearch_snapshots.id
+  rule {
+    id     = "abort-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
+data "aws_iam_policy_document" "opensearch_snapshots_bucket" {
+  statement {
+    sid     = "DenyInsecureTransport"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.opensearch_snapshots.arn,
+      "${aws_s3_bucket.opensearch_snapshots.arn}/*",
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "opensearch_snapshots" {
+  bucket = aws_s3_bucket.opensearch_snapshots.id
+  policy = data.aws_iam_policy_document.opensearch_snapshots_bucket.json
+
+  depends_on = [aws_s3_bucket_public_access_block.opensearch_snapshots]
+}
+
+# repository-s3 permissions (OpenSearch docs "Register repository - Amazon S3"),
+# scoped to this one bucket.
+data "aws_iam_policy_document" "opensearch_snapshots" {
+  statement {
+    effect = "Allow"
+    actions = [
+      "s3:ListBucket",
+      "s3:GetBucketLocation",
+      "s3:ListBucketMultipartUploads",
+      "s3:ListBucketVersions",
+    ]
+    resources = [aws_s3_bucket.opensearch_snapshots.arn]
+  }
+  statement {
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject",
+      "s3:AbortMultipartUpload",
+      "s3:ListMultipartUploadParts",
+    ]
+    resources = ["${aws_s3_bucket.opensearch_snapshots.arn}/*"]
+  }
+}
+
+# Every OpenSearch node pod runs as opensearch/opensearch. repository-s3 falls
+# back to the SDK ContainerCredentialsProvider when the Pod Identity agent's
+# AWS_CONTAINER_CREDENTIALS_FULL_URI is set (no keystore keys, no IRSA settings).
+# IRSA fallback (if the plugin cannot read the Pod Identity token on the first
+# EKS run): see platforms/opensearch/README.md §7.
+module "opensearch_snapshots_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-opensearch-snapshots"
+  namespace       = local.opensearch_namespace
+  service_account = local.opensearch_service_account
+  policy_json     = data.aws_iam_policy_document.opensearch_snapshots.json
   tags            = var.tags
 
   depends_on = [module.eks_addons]

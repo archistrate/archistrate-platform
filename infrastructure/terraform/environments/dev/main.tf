@@ -34,6 +34,24 @@ locals {
       disk_size      = 50
       labels         = { "workload" = "general" }
     }
+    # Dedicated memory-optimised group for OpenSearch (3 managers + 3 data
+    # nodes, one of each per AZ). Only pods tolerating dedicated=opensearch land
+    # here; the AL2023 AMI provides vm.max_map_count=524288. Must match the
+    # nodeSelector/tolerations in environments/dev/opensearch/cluster-values.yaml.
+    opensearch = {
+      instance_types = ["r6i.large"]
+      capacity_type  = "ON_DEMAND"
+      desired_size   = 3
+      min_size       = 3
+      max_size       = 3
+      disk_size      = 50
+      labels         = { "workload" = "opensearch" }
+      taints = [{
+        key    = "dedicated"
+        value  = "opensearch"
+        effect = "NO_SCHEDULE"
+      }]
+    }
   }
 
   # ECR repositories mirroring every image the dev GitOps values reference
@@ -67,6 +85,22 @@ locals {
     "nats",
     "prometheus-nats-exporter",
     "nats-server-config-reloader",
+    # cert-manager product
+    "cert-manager-controller",
+    "cert-manager-webhook",
+    "cert-manager-cainjector",
+    "cert-manager-startupapicheck",
+    "cert-manager-acmesolver",
+    "trust-manager",
+    # opensearch product (opensearch + opensearch-mcp-server are platform-BUILT
+    # images: push the CI build, not the upstream tag)
+    "opensearch",
+    "opensearch-dashboards",
+    "opensearch-operator",
+    "opensearch-mcp-server",
+    "data-prepper",
+    "busybox",
+    "python",
   ]
 
   # Amazon Managed Grafana access: IAM Identity Center group IDs per role.
@@ -99,6 +133,8 @@ module "platform" {
   ecr_force_delete         = true
 
   secrets_manager_prefix = local.name_prefix
+
+  opensearch_snapshots_force_destroy = true
 
   observability_log_retention_days = 30
   grafana_role_group_ids           = local.grafana_role_group_ids

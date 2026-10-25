@@ -2,7 +2,7 @@
 
 The platform's **PKI service**: CNCF **cert-manager** (X.509 certificate
 controller) + **trust-manager** (CA-bundle distribution), delivered as its own
-Argo CD-managed product (`kind-cert-manager` ApplicationSet). It issues every
+Argo CD-managed product (`<env>-cert-manager` ApplicationSet: kind, dev, prod). It issues every
 internal TLS certificate from one **platform internal CA** and publishes that CA
 to the namespaces that need to trust it.
 
@@ -17,16 +17,20 @@ to the namespaces that need to trust it.
 
 ## Capabilities
 
+Legend: ✅ implemented · 🧪 verified on a throwaway kind cluster · 📦 delivered
+(GitOps tree rendered/validated offline), not yet run on EKS · 🟡 partial ·
+⏸ deferred · ⏳ planned.
+
 | Capability | kind | dev | prod | Notes |
 |---|---|---|---|---|
-| cert-manager v1.21.3 (controller, webhook, cainjector), CRDs kept on uninstall | 🧪 | ⏳ phase 3 | ⏳ phase 3 | verified on a throwaway kind cluster |
-| trust-manager v0.25.0 (no public-CA default package) | 🧪 | ⏳ | ⏳ | |
-| Platform internal CA (`platform-internal-ca`, ECDSA P-256, 10y) | 🧪 | ⏳ | ⏳ | |
-| CA bundle distribution (`Bundle platform-ca-bundle`) | 🧪 | ⏳ | ⏳ | synced to labelled namespaces |
+| cert-manager v1.21.3 (controller, webhook, cainjector), CRDs kept on uninstall | 🧪 | 📦 | 📦 | dev/prod: 2 replicas each + PDBs, zone spread, ECR images |
+| trust-manager v0.25.0 (no public-CA default package) | 🧪 | 📦 | 📦 | dev/prod: 2 replicas + PDB |
+| Platform internal CA (`platform-internal-ca`, ECDSA P-256, 10y) | 🧪 | 📦 | 📦 | in-cluster self-signed root (internal trust domain) |
+| CA bundle distribution (`Bundle platform-ca-bundle`) | 🧪 | 📦 | 📦 | synced to labelled namespaces |
 | Argo CD health for `Bundle` (Lua) | ✅ | ✅ | ✅ | Certificates/Issuers use Argo CD built-ins |
 | **Deferred**: ACME (Let's Encrypt) / Route53 DNS-01 or ACM for public gateway certs | ⏸ | ⏸ | ⏸ | kgateway still uses the self-signed kind cert / ACM in dev/prod (terraform/TODO.md) |
 | **Deferred**: CA private key in an external KMS/Vault issuer (e.g. AWS Private CA issuer) | ⏸ | ⏸ | ⏸ | prod hardening |
-| **Deferred**: ServiceMonitor (needs Prometheus Operator CRDs) | ⏸ | ⏳ | ⏳ | metrics Service is rendered |
+| Metrics scraping | ⏸ | 🟡 | 🟡 | no Prometheus on kind. dev/prod: the AMP managed scraper picks up the `prometheus.io/*` pod annotations the chart stamps when its ServiceMonitor is off (HTTP :9402, no auth). ServiceMonitor itself still needs Prometheus Operator CRDs |
 
 ## Architecture
 
@@ -40,9 +44,23 @@ to the namespaces that need to trust it.
 Bootstrap ClusterRole additions: `cert-manager.io/clusterissuers`,
 `trust.cert-manager.io/bundles` (cluster-scoped CRs).
 
-Images (`infrastructure/images/cert-manager/images.yaml`, mirrored to GHCR):
-controller, webhook, cainjector, startupapicheck, acmesolver (referenced by flag
-only), trust-manager.
+Images (`infrastructure/images/cert-manager/images.yaml`, mirrored to GHCR for
+kind and to ECR `devenv-<env>/<image>` for dev/prod): controller, webhook,
+cainjector, startupapicheck, acmesolver (referenced by flag only), trust-manager.
+
+### dev / prod (EKS) deltas
+
+Same four waves and the same PKI chain (`dev-cert-manager` / `prod-cert-manager`
+ApplicationSets). Following the
+[ADDING-A-PRODUCT dev/prod transforms](../../infrastructure/ADDING-A-PRODUCT.md#adding-a-product-to-devprod-eks--environment-transforms):
+ECR images (node IAM role pull auth, no `imagePullSecrets`); HA — 2 replicas of
+controller/webhook/cainjector/trust-manager with PodDisruptionBudgets
+(`minAvailable: 1`) and a soft zone spread; root CN `devenv-<env>-platform-internal-ca`.
+cert-manager calls no AWS API, so there is **no Terraform/Pod Identity** change
+beyond its ECR repositories. The root stays an in-cluster self-signed CA (an
+internal trust domain — public hostnames use ACM/CA-signed certs at the
+gateway); back up Secret `platform-internal-ca` (losing it re-issues every leaf),
+or swap the ClusterIssuer for an AWS Private CA issuer later (deferred row above).
 
 ## Using it from a product
 
@@ -65,7 +83,7 @@ spec:
 - Clients: label the namespace `platform.devenv/trust-bundle: "true"` and mount
   ConfigMap `platform-ca-bundle`.
 - Java/OpenSearch need **PKCS#8** keys (`encoding: PKCS8`).
-- Keep `kind-cert-manager.yaml` in `applicationSets.include` whenever a consumer is
+- Keep `<env>-cert-manager.yaml` in `applicationSets.include` whenever a consumer is
   deployed (cross-tier prerequisite).
 
 ## CA rotation
@@ -93,8 +111,8 @@ for leaf certs; (4) drop the old CA from the Bundle.
 ```
 infrastructure/charts/{cert-manager,trust-manager}/           # vendored
 infrastructure/images/cert-manager/images.yaml
-infrastructure/environments/kind/applicationsets/kind-cert-manager.yaml
-infrastructure/environments/kind/cert-manager/
+infrastructure/environments/<env>/applicationsets/<env>-cert-manager.yaml   # env = kind | dev | prod
+infrastructure/environments/<env>/cert-manager/
   cert-manager-values.yaml  trust-manager-values.yaml
   manifests/prereq/{namespaces,argocd-rbac}.yaml
   manifests/pki/platform-pki.yaml

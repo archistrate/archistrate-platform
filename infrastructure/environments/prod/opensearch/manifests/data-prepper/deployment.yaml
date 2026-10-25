@@ -1,0 +1,123 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: data-prepper
+  namespace: opensearch
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: data-prepper
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  # prod: two replicas in one Kafka consumer group (rag-documents has 3
+  # partitions) — survives a node/AZ loss; set 0 to pause ingestion.
+  replicas: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: data-prepper
+  template:
+    metadata:
+      labels:
+        # Matched by the Kafka `internal` listener's networkPolicyPeers.
+        app.kubernetes.io/name: data-prepper
+        app.kubernetes.io/part-of: opensearch-platform
+    spec:
+      automountServiceAccountToken: false
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: data-prepper
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: render-pipelines
+          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/busybox:1.37.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -ec
+            - |
+              sasl="$(cat /secrets/kafka-credentials/password)"
+              store="$(cat /secrets/kafka-ca/ca.password)"
+              sed -e "s|__KAFKA_SASL_PASSWORD__|${sasl}|" \
+                  -e "s|__KAFKA_TRUSTSTORE_PASSWORD__|${store}|" \
+                  /template/pipelines.yaml.tmpl > /pipelines/pipelines.yaml
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: config, mountPath: /template, readOnly: true }
+            - { name: pipelines, mountPath: /pipelines }
+            - { name: kafka-credentials, mountPath: /secrets/kafka-credentials, readOnly: true }
+            - { name: kafka-ca, mountPath: /secrets/kafka-ca, readOnly: true }
+      containers:
+        - name: data-prepper
+          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/data-prepper:2.16.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: JAVA_OPTS
+              value: "-Xms256m -Xmx384m"
+          ports:
+            - name: api
+              containerPort: 4900
+              protocol: TCP
+          readinessProbe:
+            tcpSocket: { port: api }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: api }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: pipelines, mountPath: /usr/share/data-prepper/pipelines, readOnly: true }
+            - name: config
+              mountPath: /usr/share/data-prepper/config/data-prepper-config.yaml
+              subPath: data-prepper-config.yaml
+              readOnly: true
+            - { name: kafka-ca, mountPath: /usr/share/data-prepper/kafka-ca, readOnly: true }
+            - { name: client-tls, mountPath: /usr/share/data-prepper/client-tls, readOnly: true }
+            - { name: platform-ca, mountPath: /usr/share/data-prepper/platform-ca, readOnly: true }
+      volumes:
+        - name: config
+          configMap:
+            name: data-prepper-config
+        - name: pipelines
+          emptyDir:
+            sizeLimit: 1Mi
+        - name: kafka-credentials
+          secret:
+            secretName: data-prepper-kafka-credentials
+        - name: kafka-ca
+          secret:
+            secretName: data-prepper-kafka-ca
+        # cert-manager Certificate data-prepper-client (../certificates.yaml):
+        # CN=data-prepper -> platform_rag_write.
+        - name: client-tls
+          secret:
+            secretName: data-prepper-client-tls
+        - name: platform-ca
+          configMap:
+            name: platform-ca-bundle

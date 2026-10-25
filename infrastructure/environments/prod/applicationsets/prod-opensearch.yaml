@@ -1,0 +1,297 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — opensearch tier (prod). EXPLICIT / static.
+#
+# OpenSearch = shared operator (opensearch-system) + the PLATFORM-SHARED
+# cluster (opensearch). Hybrid model: apps that need isolation deploy their own
+# OpenSearchCluster with the same vendored chart in their own namespace.
+#
+#   wave -2  prereq          namespaces, Argo CD RBAC, gp3 StorageClasses,
+#                            PriorityClass opensearch-data
+#   wave  0  operator        opensearch-operator chart (CRDs, webhook)
+#   wave  0  keycloak-client product-owned KeycloakOIDCClient (Dashboards SSO),
+#                            lands in `keycloak`
+#   wave  0  secrets         ExternalSecrets (AWS SM devenv-prod/opensearch via the
+#                            shared ClusterSecretStore): admin / kibanaserver /
+#                            Dashboards OIDC / LLM-gateway key
+#   wave  0  certificates    cert-manager Certificates (node, admin, config client)
+#   wave  0  security        securityconfig Secret (authn chain, roles, mappings,
+#                            audit; EKS OIDC issuer for ServiceAccount JWTs)
+#   wave  1  cluster         opensearch-cluster chart -> OpenSearchCluster
+#                            `opensearch` (3 dedicated managers + 3 data nodes on
+#                            the tainted opensearch node group, multi-AZ) +
+#                            Dashboards + S3 snapshot repository
+#   wave  2  config          opensearch-config Job (REST: settings, templates, ISM,
+#                            ML connectors/models via agentgateway, ingest/search
+#                            pipelines, MCP tools, agentic memory container,
+#                            S3 snapshot-management policy)
+#   wave  2  mcp-server      standalone opensearch-mcp-server-py (caller-token
+#                            passthrough, no own credentials)
+#   wave  3  networking      Dashboards HTTPRoutes + NetworkPolicies
+#   wave  3  agentgateway-mcp  /mcp/opensearch + /mcp/opensearch-ml routes on the
+#                            agentgateway East/West Gateway (+ role authz)
+#   wave  3  data-prepper    Kafka rag-documents -> rag-platform (mTLS sink)
+#   wave  4  kagent          RemoteMCPServers + sample opensearch-rag-agent,
+#                            delivered into `kagent`
+#
+# RollingSync gates each wave on Healthy: Certificates/ExternalSecrets (built-in
+# health) gate the cluster; the OpenSearchCluster Lua health check
+# (bootstrap/values.yaml) gates the config Job until the cluster is RUNNING.
+#
+# CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
+#   - prod-cert-manager.yaml    ClusterIssuer platform-internal-ca, CA bundle,
+#                              cert-manager CRDs (operator webhook cert)
+#   - prod-keycloak.yaml        realm `platform` (Dashboards SSO, JWT authn)
+#   - prod-shared-infra.yaml    External Secrets Operator
+#   Phase 2 (AI) elements additionally need — and only they degrade without:
+#   - prod-agentgateway.yaml    East/West Gateway (MCP routes) + OpenAI LLM
+#                              egress (ML connectors; config Job wave 2)
+#   - prod-kagent.yaml          kagent CRDs, egress identity proxy, the OpenAI
+#                              key (AWS SM devenv-prod/kagent; wave 4 element)
+#   - prod-kafka.yaml           `internal` listener, rag-documents, KafkaUser
+#                              data-prepper, cluster CA reader (data-prepper)
+# AWS prerequisites (Terraform, infrastructure/terraform): the dedicated
+# `opensearch` node group (label workload=opensearch, taint
+# dedicated=opensearch:NoSchedule, AL2023 => vm.max_map_count 524288), the S3
+# bucket devenv-prod-opensearch-snapshots + Pod Identity role for
+# opensearch/opensearch, and the ECR repos. Secrets: AWS SM entry
+# devenv-prod/opensearch (keys in manifests/external-secrets.yaml) — there is NO
+# local seeder on EKS. After the first sync of the Keycloak clients run
+# scripts/bootstrap/sync-keycloak-realm.sh prod once (grants kagent's service
+# account opensearch-rag-reader).
+#
+# Branch: each element's `targetRevision` is `main`. To track a pushed branch,
+# either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
+# via ARGOCD_TARGET_REVISION=<branch>.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: prod-opensearch
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: prod
+    argocd.argoproj.io/tier: opensearch
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w4"] }]
+  generators:
+    - list:
+        elements:
+          - name: prod-opensearch-prereq
+            namespace: opensearch
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests/prereq
+          - name: prod-opensearch-operator
+            namespace: opensearch-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/opensearch-operator
+            releaseName: opensearch-operator
+            valuesFile: infrastructure/environments/prod/opensearch/operator-values.yaml
+          # opensearch OWNS its Keycloak OIDC client (delivered into the keycloak
+          # namespace), instead of embedding it in the shared realm import.
+          - name: prod-opensearch-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests
+            directoryInclude: keycloak-client.yaml
+          - name: prod-opensearch-secrets
+            namespace: opensearch
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests
+            directoryInclude: external-secrets.yaml
+          - name: prod-opensearch-certificates
+            namespace: opensearch
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests
+            directoryInclude: certificates.yaml
+          - name: prod-opensearch-security
+            namespace: opensearch
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests/security
+          - name: prod-opensearch-cluster
+            namespace: opensearch
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/opensearch-cluster
+            releaseName: opensearch
+            valuesFile: infrastructure/environments/prod/opensearch/cluster-values.yaml
+          # Kustomize overlay over infrastructure/products/opensearch/config-job.
+          - name: prod-opensearch-config
+            namespace: opensearch
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests/config
+          # Standalone MCP server (opensearch-mcp-server-py); reached only via
+          # agentgateway (route below, NetworkPolicy in networking.yaml).
+          - name: prod-opensearch-mcp-server
+            namespace: opensearch
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests
+            directoryInclude: mcp-server.yaml
+          - name: prod-opensearch-networking
+            namespace: opensearch
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests
+            directoryInclude: networking.yaml
+          # Product-owned agentgateway routes/backends for both MCP servers.
+          - name: prod-opensearch-agentgateway-mcp
+            namespace: opensearch
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests
+            directoryInclude: agentgateway-mcp.yaml
+          - name: prod-opensearch-data-prepper
+            namespace: opensearch
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests/data-prepper
+          # kagent integration (RemoteMCPServers + sample RAG agent), delivered
+          # into `kagent` — like the Keycloak client lands in `keycloak`.
+          - name: prod-opensearch-kagent
+            namespace: kagent
+            wave: "4"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/opensearch/manifests
+            directoryInclude: kagent-rag.yaml
+  template:
+    metadata:
+      name: prod-opensearch-placeholder
+      labels:
+        argocd.argoproj.io/environment: prod
+        argocd.argoproj.io/tier: opensearch
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: prod
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

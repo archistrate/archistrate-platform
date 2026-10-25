@@ -12,15 +12,18 @@ Every real kind product is present (kind-only test helpers `mock-oauth` and
 
 ```
 environments/dev/
-├── applicationsets/      dev-{shared-infra,postgres,keycloak,kafka,kagent,agentgateway,argo-workflows}.yaml
+├── applicationsets/      dev-{shared-infra,cert-manager,postgres,keycloak,kafka,kagent,agentgateway,argo-workflows,opensearch}.yaml
 ├── bootstrap/values.yaml Argo CD overlay (HA, Keycloak SSO, ECR image, *.dev.example.com)
 ├── external-secrets/     ESO operator + shared AWS Secrets Manager ClusterSecretStore
+├── cert-manager/         cert-manager + trust-manager + platform internal CA (HA)
 ├── postgres/             CloudNativePG operator (cluster-wide)
 ├── keycloak/             operator + dedicated CNPG DB + realm (two-project split)
-├── kafka/                Strimzi operator + KRaft cluster (OAuth listener)
-├── kagent/               controller + UI + oauth2-proxy + dedicated CNPG DB
-├── agentgateway/         East/West AI gateway + Keycloak JWT policy
-└── argo-workflows/       Workflows + Events + dedicated CNPG archive DB
+├── kafka/                Strimzi operator + KRaft cluster (OAuth + in-cluster `internal` listener)
+├── kagent/               controller + UI + oauth2-proxy + dedicated CNPG DB + M2M egress proxy
+├── agentgateway/         East/West AI gateway + Keycloak JWT policy + OpenAI LLM egress
+├── argo-workflows/       Workflows + Events + dedicated CNPG archive DB
+└── opensearch/           operator + shared cluster (3 managers + 3 data nodes) + Dashboards,
+                          config Job, MCP server, Data Prepper, S3 snapshots
 ```
 
 ## How dev differs from kind
@@ -35,6 +38,10 @@ environments/dev/
 | Argo CD OIDC | self-signed dev cert (`insecure.skip.verify`) | CA-signed cert, no skip-verify |
 | Argo Workflows SSO | local dev client secret, `insecureSkipVerify: true` | client secret from AWS SM via ESO, CA-signed cert |
 | Argo Workflows artifacts | none | **S3** (`devenv-dev-argo-workflows-artifacts`) via EKS Pod Identity |
+| OpenSearch placement | one node per kind worker | dedicated tainted node group `opensearch` (Terraform), 3 dedicated cluster managers + 3 data nodes across 3 AZs, zone awareness |
+| OpenSearch snapshots | none | **S3** (`devenv-dev-opensearch-snapshots`) via EKS Pod Identity + SM policy (daily, 14d) |
+| OpenSearch ServiceAccount-JWT issuer | in-cluster API server (+ anonymous JWKS binding) | the public **EKS OIDC issuer** (placeholder id — see below) |
+| Platform PKI (cert-manager) | 1 replica each | 2 replicas + PDBs |
 
 Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
 `SecretStore`/`ServiceAccount`/reader-`Role` plumbing kind needs — each
@@ -61,9 +68,10 @@ Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
    | --- | --- |
    | `devenv-dev/keycloak` | `db-username`, `db-password`, `db-superuser-username`, `db-superuser-password`, `admin-username`, `admin-password`, `operator-client-id`, `operator-client-secret` |
    | `devenv-dev/kafka` | `client-secret` |
-   | `devenv-dev/kagent` | `OPENAI_API_KEY`, `oidc-client-secret`, `oidc-cookie-secret` |
+   | `devenv-dev/kagent` | `OPENAI_API_KEY` (also injected by agentgateway's OpenAI LLM egress), `oidc-client-secret` (also the `kagent` client's service-account secret used by the egress proxy), `oidc-cookie-secret` |
    | `devenv-dev/agentgateway` | `client-secret`, `ui-oidc-client-secret` (UI SSO — feeds both the `agentgateway-ui` Keycloak client and the oauth2-proxy), `ui-cookie-secret` (16/24/32 bytes) |
    | `devenv-dev/argo-workflows` | `oidc-client-secret` (Argo Workflows UI SSO — feeds both the Keycloak client and `argo-server-sso`), `webhook-token` (bearer token for the public Argo Events webhook) |
+   | `devenv-dev/opensearch` | `admin-password`, `kibanaserver-password` (security-plugin policy: upper, lower, digit, special, ≥ 8), `dashboards-oidc-client-secret`, `dashboards-cookie-password` (≥ 32 chars), `llm-gateway-api-key` (OpenSearch → agentgateway LLM egress), `data-prepper-oidc-client-secret` (Data Prepper's Kafka SASL/PLAIN password = its Keycloak client secret) |
 
    Example:
    ```bash
@@ -83,7 +91,17 @@ Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
    Artifacts go to the S3 bucket `devenv-dev-argo-workflows-artifacts`, created
    by Terraform together with the Pod Identity roles for the `argo-workflows`
    (read/write) and `argo-workflows-server` (read) ServiceAccounts.
-7. **Argo Events webhook security.** `https://events.dev.example.com/trigger` is
+7. **OpenSearch on EKS.** Terraform creates the dedicated `opensearch` node group
+   (label `workload=opensearch`, taint `dedicated=opensearch:NoSchedule`, AL2023 ⇒
+   `vm.max_map_count=524288`), the snapshot bucket `devenv-dev-opensearch-snapshots`
+   and its Pod Identity role for `opensearch/opensearch`. Replace the EKS OIDC
+   placeholder `EXAMPLED539D4633E53DE1B71EXAMPLE` in
+   `opensearch/manifests/security/securityconfig.yaml` with
+   `terraform output cluster_oidc_issuer_url`; after the first sync run
+   `scripts/bootstrap/sync-keycloak-realm.sh dev` (grants kagent's service account
+   `opensearch-rag-reader`). Details:
+   [platforms/opensearch/README.md §11](../../../platforms/opensearch/README.md#11-deploy-dev--prod-on-eks).
+8. **Argo Events webhook security.** `https://events.dev.example.com/trigger` is
    publicly reachable; the `webhook` EventSource rejects requests without
    `Authorization: Bearer <webhook-token>`. Generate a strong random token
    (`openssl rand -hex 32`), store it only in `devenv-dev/argo-workflows`, share
@@ -107,7 +125,13 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
 ## Still placeholder (wire before go-live)
 
 - `*.dev.example.com` → your real domain; the ECR account id `111122223333` →
-  your account; `us-east-1` → your region.
+  your account; `us-east-1` → your region (also `s3.client.default.region` in
+  `opensearch/cluster-values.yaml`).
+- The EKS OIDC issuer id in `opensearch/manifests/security/securityconfig.yaml`.
+- **OpenSearch metrics are not scraped**: the AMP managed scraper cannot
+  authenticate to OpenSearch's secured REST port — needs an in-cluster Prometheus
+  (see [platforms/opensearch/README.md §2](../../../platforms/opensearch/README.md)).
+  cert-manager's metrics ARE scraped (chart-stamped `prometheus.io/*` annotations).
 - AWS LB Controller IAM policy → the pinned upstream `iam_policy.json`.
 - ESO secret values, ACM/CA certificates, Route53 hosted zone.
 - **Argo Workflows / Argo Events `ServiceMonitor`s are off** (`controller.metrics.serviceMonitor.enabled`

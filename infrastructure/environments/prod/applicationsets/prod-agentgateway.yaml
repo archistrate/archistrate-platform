@@ -13,6 +13,11 @@
 #    1 controller (needs its CRDs Established first)
 #    2 East/West data plane: the Gateway CR + the Keycloak JWT AgentgatewayPolicy
 #      + the read-only UI behind Keycloak SSO (oauth2-proxy + edge HTTPRoutes, ui.yaml)
+#      + OpenAI LLM egress (llm-egress.yaml: AgentgatewayBackend openai, route
+#        /llm/openai, route-level API-key authn for OpenSearch ML connectors)
+#        + its credentials (llm-egress-secrets.yaml: the OpenAI key from AWS SM
+#        devenv-prod/kagent, client API keys from devenv-prod/opensearch). Wave 2
+#        (last) on purpose: a missing AWS SM key can never block the core gateway.
 #
 # Single privileged `prod` project: agentgateway legitimately creates cluster-
 # scoped resources (its CRDs, the controller ClusterRole, the GatewayClass).
@@ -83,6 +88,17 @@ spec:
             type: path
             path: infrastructure/environments/prod/agentgateway/manifests
             directoryInclude: ui-secrets.yaml
+          - name: prod-agentgateway-llm-egress-secrets
+            namespace: agentgateway
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/agentgateway/manifests
+            directoryInclude: llm-egress-secrets.yaml
           - name: prod-agentgateway-controller
             namespace: agentgateway-system
             wave: "1"
@@ -128,6 +144,17 @@ spec:
             type: path
             path: infrastructure/environments/prod/agentgateway/manifests
             directoryInclude: ui.yaml
+          - name: prod-agentgateway-llm-egress
+            namespace: agentgateway
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/agentgateway/manifests
+            directoryInclude: llm-egress.yaml
   template:
     metadata:
       name: prod-agentgateway-placeholder

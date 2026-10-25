@@ -1,0 +1,39 @@
+# ---------------------------------------------------------------------------
+# trust-manager (prod / EKS) — chart overrides.
+#
+# Distributes the platform internal CA (Secret platform-internal-ca in the
+# trust namespace `cert-manager`) to consumer namespaces as a ConfigMap via the
+# `platform-ca-bundle` Bundle (manifests/pki/platform-pki.yaml). Its webhook
+# serving cert is issued by cert-manager, so trust-manager syncs AFTER
+# cert-manager (wave 1 vs 0).
+#
+# prod differs from kind: ECR image (node IAM role pull auth), 2 replicas + PDB
+# (leader election keeps one active reconciler; the webhook serves from both).
+# ---------------------------------------------------------------------------
+replicaCount: 2
+
+image:
+  repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/trust-manager"
+  tag: "v0.25.0"
+
+# No public-CA package: bundles carry ONLY the platform CA (no useDefaultCAs),
+# so the cert-manager-package-debian init image is neither needed nor mirrored.
+defaultPackage:
+  enabled: false
+
+app:
+  trust:
+    namespace: cert-manager
+  # Prometheus Operator CRDs are not installed (AMP managed scraper).
+  metrics:
+    service:
+      servicemonitor:
+        enabled: false
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { memory: 256Mi }

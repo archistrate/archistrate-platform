@@ -264,10 +264,13 @@ dropped; `/mcp/` paths only; token cached and refreshed on 401; SSE streamed).
 - The `kagent` client gains the `SERVICE_ACCOUNT` flow; its service account's
   realm roles are listed in the annotation
   `platform.devenv/service-account-realm-roles` (today `opensearch-rag-reader`)
-  and applied by `scripts/bootstrap/sync-keycloak-realm.sh kind` (Keycloak 26.7's
+  and applied by `scripts/bootstrap/sync-keycloak-realm.sh <env>` (Keycloak 26.7's
   client API can't). Run it once after the client exists.
-- Secret: `kagent-agentgateway-egress-client` via ESO from the same
-  `kagent-local-vault/kagent-oidc-client-secret` entry as the client.
+- Secret: `kagent-agentgateway-egress-client` via ESO from the same entry as the
+  client — kind: `kagent-local-vault/kagent-oidc-client-secret`; dev/prod: AWS SM
+  `devenv-<env>/kagent` `oidc-client-secret` (shared ClusterSecretStore).
+- Overlays: `environments/<env>/kagent/manifests/agentgateway-egress` (kind, dev,
+  prod; `TOKEN_FORWARDED_HOST` = the env's public Keycloak host).
 - NetworkPolicy: only `kagent` and `kagent-system` (agents + controller tool
   discovery) may reach it — everything that can, acts as `service-account-kagent`.
 - Tests: `python3 -m unittest discover -s infrastructure/products/kagent/agentgateway-egress/tests`.
