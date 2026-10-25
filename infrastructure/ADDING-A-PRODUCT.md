@@ -327,6 +327,12 @@ Ship it as **data** and apply it with an idempotent Job:
   `hook-delete-policy: BeforeHookCreation`: it runs on every sync of that element
   (i.e. whenever a payload changes) and a failure fails the sync (retried).
 - Authenticate with a cert-manager **client certificate** (no shared password).
+- Objects with server-generated ids (e.g. ML Commons connectors/models) are
+  looked up by name; later payloads reference them as `${ref:<kind>/<name>}`,
+  and secrets are injected as `${secret:<key>}` from an optional mounted Secret
+  — never inline credentials in the payload ConfigMap. Keep offline tests
+  next to the script (OpenSearch: `config-job/tests`, a fake server proving
+  re-runs are no-ops).
 - Make every operation idempotent (PUT, or read-compare-update with optimistic
   concurrency) and **declare server-side defaults** in the payload (e.g. ISM
   action `retry`), otherwise the "unchanged" comparison never converges.
@@ -452,6 +458,18 @@ JWT (mode `Strict`). Two split-horizon-aware settings matter:
   to avoid both the self-signed kgateway dev cert and the split-horizon DNS
   rewrite. In dev/prod use the real CA-signed public JWKS URL.
 
+**Static-header clients** (e.g. OpenSearch ML connectors calling the LLM egress
+route) can't send a short-lived JWT. agentgateway merges policies **per field**
+and the most specific attachment wins (Gateway < Listener < Route < Route rule),
+so a route-level `AgentgatewayPolicy` may set `traffic.jwtAuthentication`
+(`mode: Optional`) to replace the Gateway's Strict setting for that route only
+and add `traffic.apiKeyAuthentication` (per-client keys from a Secret) — see
+[agentgateway/manifests/llm-egress.yaml](environments/kind/agentgateway/manifests/llm-egress.yaml).
+Workloads that *have* a Keycloak client but can only send static headers (kagent
+`RemoteMCPServer`s) go through an identity proxy that injects a fresh
+client-credentials token instead
+([products/kagent/agentgateway-egress](products/kagent/agentgateway-egress)).
+
 The product still **owns its Keycloak client** (see below) — a
 `SERVICE_ACCOUNT` client for M2M/A2A egress — even though inbound validation is
 JWKS-based and does not consume the client secret in-cluster yet.
@@ -545,6 +563,17 @@ product's own manifests**, delivered by the product's ApplicationSet into the
   automatically with `--if-ready` from `deploy-applicationsets.sh`. Example:
   Argo Workflows (`argo-workflows-admin` role, `argo-workflows-admins` group,
   `customGroupClaimName: groups`).
+- **Service-account (M2M) clients.** Keycloak 26.7's client admin API v2 (used
+  by the operator) **ignores `SERVICE_ACCOUNT` in `loginFlows`** and treats
+  `spec.client.serviceAccountRoles` as read-only, so a client-credentials client
+  is created with its service account disabled. List the realm roles its service
+  account needs in the annotation
+  `platform.devenv/service-account-realm-roles: "role-a, role-b"` on the
+  product-owned `KeycloakOIDCClient`, and run
+  `scripts/bootstrap/sync-keycloak-realm.sh <env>` once the client exists (also
+  on fresh clusters): it enables the service account and grants the roles,
+  idempotently. Example: kagent → `opensearch-rag-reader`
+  ([kagent/manifests/keycloak-client.yaml](environments/kind/kagent/manifests/keycloak-client.yaml)).
 - **Keep [platforms/keycloak/README.md](../platforms/keycloak/README.md) current.**
   It is the identity tier's record of every product that depends on the realm.
   Whenever a product adds or changes a `KeycloakOIDCClient`, realm roles,
@@ -867,6 +896,16 @@ servers and controllers can write default values into live resources; if those
 values are omitted from Git, Argo CD repeatedly reports `OutOfSync` despite a
 healthy workload. Declare stable defaults explicitly in the source manifest
 rather than broadly ignoring differences.
+
+Exception — **CRD-defaulted fields written by an operator**: if the operator
+writes empty structs back (e.g. `caSecret: {}`) and the CRD schema defaults a
+field inside them (`name: ""`), Argo CD's predicted state never contains the
+default, so declaring it doesn't help. Add a narrow
+`resource.customizations.ignoreDifferences.<group>_<Kind>` with a `jq` path that
+matches only the defaulted value, next to the health check in
+[bootstrap/values.yaml](bootstrap/values.yaml) (example: OpenSearchCluster's
+empty refs, `select((.name // "") == "")`). A stuck `OutOfSync` app blocks
+RollingSync at its step even when Healthy.
 
 Examples: Gateway API admission can default route `parentRefs.group`/`kind` and
 `backendRefs.group`/`kind`/`weight`; External Secrets Operator can default

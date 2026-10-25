@@ -8,6 +8,9 @@
 #    1 dedicated CloudNativePG database (kagent-db, 2 HA replicas)
 #    2 controller/UI/oauth2-proxy + UI HTTPRoute (depend on the DB being Healthy)
 #      + controller API route via agentgateway (strict JWT; needs the agentgateway tier)
+#      + agentgateway-egress: kagent's M2M identity proxy (Keycloak client-
+#        credentials token of the `kagent` client) for agents' MCP calls through
+#        the agentgateway East/West Gateway (e.g. the opensearch MCP servers)
 #
 # Wave 0 includes kagent-secrets (the ExternalSecret); it is Healthy only when
 # ESO has materialised kagent-openai, so the controller won't start until ESO
@@ -182,6 +185,16 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: controller-gateway.yaml
+          - name: kind-kagent-agentgateway-egress
+            namespace: kagent
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests/agentgateway-egress
   template:
     metadata:
       name: kind-kagent-placeholder

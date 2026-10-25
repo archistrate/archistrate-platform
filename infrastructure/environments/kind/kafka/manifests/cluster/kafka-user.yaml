@@ -22,6 +22,15 @@ spec:
           - Read
           - Write
           - Describe
+      # Test/demo producer for the RAG ingestion bus (oauth-smoke-test.sh);
+      # real ingestion apps get their own KafkaUser.
+      - resource:
+          type: topic
+          name: rag-documents
+          patternType: literal
+        operations:
+          - Write
+          - Describe
       - resource:
           type: group
           name: app-
@@ -29,3 +38,34 @@ spec:
         operations:
           - Read
           - Describe
+---
+# OpenSearch Data Prepper (opensearch tier): consumes rag-documents. Principal =
+# Keycloak client `data-prepper` (azp), authenticated via OAuth-over-PLAIN on
+# the `internal` listener (kafka-cluster.yaml).
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: data-prepper
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  authorization:
+    type: simple
+    acls:
+      - resource:
+          type: topic
+          name: rag-documents
+          patternType: literal
+        operations:
+          - Read
+          - Describe
+      - resource:
+          type: group
+          name: data-prepper
+          patternType: prefix
+        operations:
+          - Read
+          - Describe
+

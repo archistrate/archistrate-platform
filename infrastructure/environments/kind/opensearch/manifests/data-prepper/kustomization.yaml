@@ -1,0 +1,37 @@
+# ---------------------------------------------------------------------------
+# OpenSearch Data Prepper (kind) — agentic-RAG ingestion, wave 3:
+#
+#   Kafka topic rag-documents (kafka tier, `internal` listener :9096)
+#     --SASL/PLAIN (Keycloak client data-prepper; the broker exchanges it for a
+#       token: Strimzi OAuth-over-PLAIN) + TLS (Strimzi cluster CA)-->
+#   Data Prepper pipeline rag-documents (chunk_id + updated_at)
+#     --mTLS client cert CN=data-prepper (clientcert authc -> platform_rag_write)-->
+#   OpenSearch index rag-platform (template platform-rag: the default ingest
+#   pipeline embeds `content` server-side via the OpenAI model behind agentgateway)
+#
+# Why these auth choices (platforms/opensearch/README.md §7): Data Prepper's
+# kafka source supports only SASL/PLAIN or AWS MSK IAM — no OAUTHBEARER, no
+# client certs — so Keycloak identity is kept via OAuth-over-PLAIN; its
+# opensearch sink supports client certificates since 2.16.0.
+#
+# Secrets (external-secrets.yaml, wave 0 within this app): the PLAIN password
+# (= the data-prepper Keycloak client secret, opensearch-local-vault) and the
+# Strimzi cluster CA truststore (copied from `kafka`; the kafka tier grants
+# read via kafka/manifests/cluster/kafka-ca-readers.yaml). The data-prepper
+# client certificate is in ../certificates.yaml. Data Prepper's pipeline file
+# has no secret references, so a busybox init container renders the two
+# passwords into it at start-up (pod-local emptyDir).
+# Cross-tier: needs kind-kafka.yaml (listener/topic/user/CA) — the Deployment
+# waits (Argo retries) until the Kafka CA Secret exists.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: opensearch
+resources:
+  - external-secrets.yaml
+  - deployment.yaml
+configMapGenerator:
+  - name: data-prepper-config
+    files:
+      - pipelines.yaml.tmpl=pipelines.yaml
+      - data-prepper-config.yaml

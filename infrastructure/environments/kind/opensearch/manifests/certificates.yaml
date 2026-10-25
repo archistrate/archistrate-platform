@@ -16,6 +16,8 @@
 # |                              |                        | Job); adminDn = this DN (super-admin) |
 # | opensearch-config-client-tls | CN=opensearch-config   | opensearch-config Job, clientcert     |
 # |                              |                        | authc -> role all_access (NOT admin)  |
+# | data-prepper-client-tls      | CN=data-prepper        | Data Prepper opensearch sink,         |
+# |                              |                        | clientcert -> platform_rag_write      |
 #
 # adminDn MUST NOT match nodesDn, otherwise OpenSearch rejects the admin cert.
 # Leaf certs rotate automatically (renewBefore); the nodes hot-reload them
@@ -94,6 +96,30 @@ metadata:
 spec:
   secretName: opensearch-config-client-tls
   commonName: opensearch-config
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS8
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - client auth
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: data-prepper-client
+  namespace: opensearch
+spec:
+  secretName: data-prepper-client-tls
+  commonName: data-prepper
   duration: 2160h
   renewBefore: 720h
   privateKey:

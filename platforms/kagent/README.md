@@ -248,6 +248,35 @@ via ESO**.
 
 ---
 
+## M2M identity for MCP tools behind agentgateway (`kagent-agentgateway-egress`)
+
+MCP servers behind the agentgateway East/West Gateway (e.g. OpenSearch's
+`/mcp/opensearch`, `/mcp/opensearch-ml`) require a Keycloak JWT on every
+request, but `RemoteMCPServer` only supports static headers. The kagent tier
+therefore runs `kagent-agentgateway-egress` (Deployment + Service in `kagent`,
+base [infrastructure/products/kagent/agentgateway-egress](../../infrastructure/products/kagent/agentgateway-egress)):
+point a `RemoteMCPServer` at
+`http://kagent-agentgateway-egress.kagent.svc.cluster.local:8080/mcp/<route>` and
+the proxy forwards to agentgateway with a client-credentials token of the
+**`kagent`** Keycloak client (scope `microprofile-jwt`; caller `Authorization`
+dropped; `/mcp/` paths only; token cached and refreshed on 401; SSE streamed).
+
+- The `kagent` client gains the `SERVICE_ACCOUNT` flow; its service account's
+  realm roles are listed in the annotation
+  `platform.devenv/service-account-realm-roles` (today `opensearch-rag-reader`)
+  and applied by `scripts/bootstrap/sync-keycloak-realm.sh kind` (Keycloak 26.7's
+  client API can't). Run it once after the client exists.
+- Secret: `kagent-agentgateway-egress-client` via ESO from the same
+  `kagent-local-vault/kagent-oidc-client-secret` entry as the client.
+- NetworkPolicy: only `kagent` and `kagent-system` (agents + controller tool
+  discovery) may reach it — everything that can, acts as `service-account-kagent`.
+- Tests: `python3 -m unittest discover -s infrastructure/products/kagent/agentgateway-egress/tests`.
+
+The kagent vault's `OPENAI_API_KEY` is also read by the agentgateway tier for
+its OpenAI LLM-egress route (RoleBinding `external-secrets-secret-reader-agentgateway`).
+
+---
+
 ## Argo CD delivery: ApplicationSet + sync waves
 
 kagent is a static ApplicationSet reconciled by the self-managed

@@ -1,0 +1,27 @@
+# Whoever reaches this proxy acts as kagent's service account, so only kagent's
+# own namespaces may: agents (kagent) and the controller's MCP tool discovery
+# (kagent-system).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kagent-agentgateway-egress
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kagent-agentgateway-egress
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - kagent
+                  - kagent-system
+      ports:
+        - protocol: TCP
+          port: 8080

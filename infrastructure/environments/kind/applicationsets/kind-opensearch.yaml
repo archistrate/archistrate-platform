@@ -16,8 +16,17 @@
 #                            audit) + kind-only SA-issuer discovery binding
 #   wave  1  cluster         opensearch-cluster chart -> OpenSearchCluster
 #                            `opensearch` (3 nodes) + Dashboards
-#   wave  2  config          opensearch-config Job (REST: settings, templates, ISM)
+#   wave  2  config          opensearch-config Job (REST: settings, templates, ISM,
+#                            ML connectors/models via agentgateway, ingest/search
+#                            pipelines, MCP tools, agentic memory container)
+#   wave  2  mcp-server      standalone opensearch-mcp-server-py (caller-token
+#                            passthrough, no own credentials)
 #   wave  3  networking      Dashboards HTTPRoutes + NetworkPolicies
+#   wave  3  agentgateway-mcp  /mcp/opensearch + /mcp/opensearch-ml routes on the
+#                            agentgateway East/West Gateway (+ role authz)
+#   wave  3  data-prepper    Kafka rag-documents -> rag-platform (mTLS sink)
+#   wave  4  kagent          RemoteMCPServers + sample opensearch-rag-agent,
+#                            delivered into `kagent`
 #
 # RollingSync gates each wave on Healthy: Certificates/ExternalSecrets (built-in
 # health) gate the cluster; the OpenSearchCluster Lua health check
@@ -28,13 +37,19 @@
 #                              cert-manager CRDs (operator webhook cert)
 #   - kind-keycloak.yaml       realm `platform` (Dashboards SSO, JWT authn)
 #   - kind-shared-infra.yaml   External Secrets Operator
+#   Phase 2 (AI) elements additionally need — and only they degrade without:
+#   - kind-agentgateway.yaml   East/West Gateway (MCP routes) + OpenAI LLM
+#                              egress (ML connectors; config Job wave 2)
+#   - kind-kagent.yaml         kagent CRDs, egress identity proxy, the OpenAI
+#                              key vault (wave 4 element)
+#   - kind-kafka.yaml          `internal` listener, rag-documents, KafkaUser
+#                              data-prepper, cluster CA reader (data-prepper)
 # Host prerequisite: vm.max_map_count >= 262144 (kind/scripts/deploy-kind-argocd.sh).
 # Local secrets: scripts/bootstrap/deploy-opensearch.sh (auto-run by
-# scripts/argocd/deploy-applicationsets.sh).
-#
-# PHASE 2 (not yet enabled; see platforms/opensearch/README.md): AI config
-# payloads (OpenAI connector via agentgateway, pipelines, MCP tools), the
-# standalone opensearch-mcp-server-py, agentgateway MCP routes, Data Prepper.
+# scripts/argocd/deploy-applicationsets.sh). After the first sync of the
+# Keycloak clients run scripts/bootstrap/sync-keycloak-realm.sh kind once
+# (enables the kagent/data-prepper service accounts + kagent's
+# opensearch-rag-reader grant — not expressible in KeycloakOIDCClient).
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
 # either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
@@ -61,6 +76,7 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w4"] }]
   generators:
     - list:
         elements:
@@ -154,6 +170,19 @@ spec:
             valuesRef: values
             type: path
             path: infrastructure/environments/kind/opensearch/manifests/config
+          # Standalone MCP server (opensearch-mcp-server-py); reached only via
+          # agentgateway (route below, NetworkPolicy in networking.yaml).
+          - name: kind-opensearch-mcp-server
+            namespace: opensearch
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests
+            directoryInclude: mcp-server.yaml
           - name: kind-opensearch-networking
             namespace: opensearch
             wave: "3"
@@ -165,6 +194,41 @@ spec:
             type: path
             path: infrastructure/environments/kind/opensearch/manifests
             directoryInclude: networking.yaml
+          # Product-owned agentgateway routes/backends for both MCP servers.
+          - name: kind-opensearch-agentgateway-mcp
+            namespace: opensearch
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests
+            directoryInclude: agentgateway-mcp.yaml
+          - name: kind-opensearch-data-prepper
+            namespace: opensearch
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests/data-prepper
+          # kagent integration (RemoteMCPServers + sample RAG agent), delivered
+          # into `kagent` — like the Keycloak client lands in `keycloak`.
+          - name: kind-opensearch-kagent
+            namespace: kagent
+            wave: "4"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests
+            directoryInclude: kagent-rag.yaml
   template:
     metadata:
       name: kind-opensearch-placeholder

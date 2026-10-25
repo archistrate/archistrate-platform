@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------------------
+# kagent-agentgateway-egress — environment-agnostic Kustomize BASE (products/:
+# shared across kind/dev/prod). An identity-injecting HTTP proxy that lets
+# kagent agents (and the kagent controller's tool discovery) call MCP tools
+# behind the agentgateway East/West Gateway, whose AgentgatewayPolicy requires a
+# Keycloak JWT on every request: it attaches a client-credentials token of the
+# `kagent` Keycloak client (see egress_proxy.py).
+#
+# Each environment overlay (environments/<env>/kagent/manifests/
+# agentgateway-egress/) sets the namespace, pins the mirrored python image
+# (`images:`), patches env (upstream / Keycloak URLs) and materialises Secret
+# kagent-agentgateway-egress-client (key client-secret).
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml
+  - networkpolicy.yaml
+configMapGenerator:
+  - name: kagent-agentgateway-egress
+    files:
+      - egress_proxy.py

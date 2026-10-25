@@ -67,12 +67,21 @@ This is **KRaft**, not ZooKeeper. The cluster-wide replication factors in the
 `kind/scripts/deploy-kind.sh` creates `/opt/strimzi-kafka-data/node-{0,1,2}` as
 bind-mounts in the kind worker (persisted across `kind delete`) before Argo CD
 applies the local PVs. The kubelet uses its mounted registry config to pull the
-mirrored broker image. There are **no unauthenticated listeners**: the only
-client listener is the OAuth one (`:9095`, SASL/OAUTHBEARER), reachable only
-from kgateway (`networkPolicyPeers` on Strimzi's generated NetworkPolicy).
-Brokers, controllers and Strimzi operators use Strimzi's internal mTLS listeners
-(`:9090`/`:9091`). If an in-cluster app needs Kafka, add an authenticated
-internal listener (OAuth or `authentication: type: tls`) rather than a plain one.
+mirrored broker image. There are **no unauthenticated listeners**. Client
+listeners:
+
+| Listener | Port | Who | Auth |
+| --- | --- | --- | --- |
+| `oauth` (cluster-ip, advertised `*.local` SNI hosts) | `:9095` | external clients via kgateway only | SASL/OAUTHBEARER (Keycloak token) |
+| `internal` (type internal) | `:9096` | in-cluster clients listed in `networkPolicyPeers` (today: OpenSearch Data Prepper) | SASL/OAUTHBEARER **or OAuth-over-PLAIN**: PLAIN-only clients send their Keycloak clientId/secret and the broker runs the client-credentials grant (issuer check off for PLAIN only — the broker fetches the token itself from in-cluster Keycloak) |
+
+Either way the principal is the token's `azp` and authorization is the
+KafkaUser ACLs. Brokers, controllers and Strimzi operators use Strimzi's
+internal mTLS listeners (`:9090`/`:9091`). New in-cluster consumers: add their
+pods to the `internal` listener's `networkPolicyPeers`, a KafkaUser named after
+their Keycloak client, and (for TLS trust) read access to `kafka-cluster-ca-cert`
+in `kafka-ca-readers.yaml`. The `rag-documents` topic is the OpenSearch RAG
+ingestion bus (see [platforms/opensearch/README.md](../opensearch/README.md)).
 Strimzi issues no client credential Secret for OAuth — clients present a
 Keycloak access token instead (see [infrastructure/AUTH.md](../../infrastructure/AUTH.md)).
 

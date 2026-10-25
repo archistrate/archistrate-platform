@@ -18,6 +18,15 @@
 # scope-mapped in keycloak/manifests/realm-import.yaml). The security plugin
 # reads them as backend roles (roles_key: groups) and roles_mapping.yml maps
 # them to OpenSearch roles.
+#
+# data-prepper (SERVICE_ACCOUNT): Data Prepper's Kafka identity. Its Kafka
+# source only speaks SASL/PLAIN, so it sends clientId/secret as PLAIN
+# credentials on the Kafka `internal` listener and the BROKER exchanges them for
+# a Keycloak token (Strimzi OAuth-over-PLAIN); the principal is the token's
+# `azp` (= data-prepper) -> KafkaUser data-prepper ACLs (kafka tier). The secret
+# is shared with Data Prepper from one vault entry (data-prepper-oidc-client-
+# secret). Keycloak 26.7's v2 client API ignores SERVICE_ACCOUNT on write:
+# scripts/bootstrap/sync-keycloak-realm.sh enables the service account.
 # ---------------------------------------------------------------------------
 ---
 apiVersion: v1
@@ -93,3 +102,46 @@ spec:
       - "https://opensearch.local/app/home"
     webOrigins:
       - "https://opensearch.local"
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: data-prepper-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: opensearch-keycloak-local
+    kind: SecretStore
+  target:
+    name: data-prepper-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: opensearch-local-vault
+        property: data-prepper-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (= the Kafka principal via `azp`).
+  name: data-prepper
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: OpenSearch Data Prepper (Kafka ingestion)
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: data-prepper-oidc-client
+        key: client-secret
+    loginFlows:
+      - SERVICE_ACCOUNT

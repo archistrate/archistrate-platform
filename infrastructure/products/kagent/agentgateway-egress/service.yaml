@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: kagent-agentgateway-egress
+  labels:
+    app.kubernetes.io/name: kagent-agentgateway-egress
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: kagent-agentgateway-egress
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

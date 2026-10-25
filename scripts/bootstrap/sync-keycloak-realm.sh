@@ -21,9 +21,23 @@
 #                              users (password set ONLY on create) and join
 #                              their groups. dev/prod users come from a
 #                              federated corporate IdP, never from Git.
-# NOT managed here: clients (the `argocd` client lives in the import; every
-# product owns its KeycloakOIDCClient), realm settings, deletions/renames
-# (remove stale roles/groups by hand with kcadm).
+#   client service accounts    for every product-owned KeycloakOIDCClient in
+#                              environments/<env>/*/manifests/**/keycloak-client*.yaml
+#                              whose loginFlows contain SERVICE_ACCOUNT:
+#                              enable the client's service account (Keycloak
+#                              26.7's client admin API v2 — used by the
+#                              operator — IGNORES SERVICE_ACCOUNT on write),
+#                              then grant the realm roles listed in the
+#                              client's annotation
+#                                platform.devenv/service-account-realm-roles
+#                              (comma/space separated) to its service-account
+#                              user (the CRD's spec.client.serviceAccountRoles
+#                              is read-only in v2, so it can't be used).
+#                              A client the operator hasn't created yet is
+#                              skipped — re-run once the product has synced.
+# NOT managed here: client registration itself (the `argocd` client lives in
+# the import; every product owns its KeycloakOIDCClient), realm settings,
+# deletions/renames (remove stale roles/groups/grants by hand with kcadm).
 #
 # Usage:
 #   scripts/bootstrap/sync-keycloak-realm.sh [env] [--dry-run] [--with-users] [--if-ready]
@@ -45,6 +59,8 @@
 #   KCADM_EXEC          override the kcadm launcher (testing), e.g.
 #                       "docker exec kc /opt/keycloak/bin/kcadm.sh"
 #   READY_TIMEOUT       seconds to wait for Keycloak + realm (default 300)
+#   CLIENTS_DIR         where to look for keycloak-client*.yaml (default
+#                       infrastructure/environments/<env>; testing)
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -57,7 +73,7 @@ for arg in "$@"; do
     --dry-run) DRY_RUN=1 ;;
     --with-users) WITH_USERS=1 ;;
     --if-ready) IF_READY=1 ;;
-    -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo pipefail/{/^set -euo/!p}' "$0"; exit 0 ;;
     -*) echo "Unknown option: $arg"; exit 2 ;;
     *) ENVIRONMENT="$arg" ;;
   esac
@@ -258,6 +274,58 @@ if [[ "$WITH_USERS" == "1" && "$n" != "0" ]]; then
 elif [[ "$n" != "0" ]]; then
   echo "--> users: skipped (env=$ENVIRONMENT; pass --with-users to force)"
 fi
+
+# --- 5) client service accounts (product-owned KeycloakOIDCClients) -------------
+SA_ROLES_ANNOTATION="platform.devenv/service-account-realm-roles"
+CLIENTS_DIR="${CLIENTS_DIR:-$REPO_ROOT/infrastructure/environments/$ENVIRONMENT}"
+echo "--> client service accounts"
+live_roles="$(kc get roles -r "$REALM" --fields name)"
+declared=0
+while IFS= read -r file; do
+  # One TSV line per KeycloakOIDCClient (this realm) that asks for SERVICE_ACCOUNT:
+  # <clientId> \t <roles annotation>
+  while IFS=$'\t' read -r client roles_csv; do
+    [[ -z "$client" ]] && continue
+    declared=$((declared + 1))
+    rel="${file#$REPO_ROOT/}"
+    cjson="$(kc get clients -r "$REALM" -q "clientId=$client" --fields id,clientId,serviceAccountsEnabled)"
+    cid="$(C="$client" yq -p json -r '.[] | select(.clientId == strenv(C)) | .id' <<<"$cjson")"
+    if [[ -z "$cid" ]]; then
+      echo "    ! client $client ($rel) not in realm yet — skipped (re-run after the product syncs)"; continue
+    fi
+    sa_enabled="$(C="$client" yq -p json -r '.[] | select(.clientId == strenv(C)) | .serviceAccountsEnabled // false' <<<"$cjson")"
+    if [[ "$sa_enabled" == "true" ]]; then
+      echo "    = $client service account enabled"
+    else
+      echo "    + $client service account (enable)"; changes=$((changes + 1))
+      mut update "clients/$cid" -r "$REALM" -s serviceAccountsEnabled=true
+    fi
+    read -r -a roles <<<"${roles_csv//,/ }"
+    (( ${#roles[@]} == 0 )) && continue
+    sa_uid=""; live_sa_roles="[]"
+    # In a dry run a not-yet-enabled client has no service-account user to read.
+    if [[ "$sa_enabled" == "true" || "$DRY_RUN" != "1" ]]; then
+      sa_uid="$(kc get "clients/$cid/service-account-user" -r "$REALM" --fields id | yq -p json -r '.id // ""')"
+      [[ -n "$sa_uid" ]] && live_sa_roles="$(kc get "users/$sa_uid/role-mappings/realm" -r "$REALM" --fields name)"
+    fi
+    for role in "${roles[@]}"; do
+      if [[ -z "$(R="$role" yq -p json -r '.[] | select(.name == strenv(R)) | .name' <<<"$live_roles")" && "$DRY_RUN" != "1" ]]; then
+        echo "      ! $client -> $role: realm role does not exist (add it to $(basename "$REALM_FILE")) — skipped"; continue
+      fi
+      if [[ -n "$(R="$role" yq -p json -r '.[] | select(.name == strenv(R)) | .name' <<<"$live_sa_roles")" ]]; then
+        echo "      = service-account-$client -> $role"
+      else
+        echo "      + service-account-$client -> $role"; changes=$((changes + 1))
+        if [[ "$DRY_RUN" == "1" || -z "$sa_uid" ]]; then
+          echo "    [dry-run] kcadm add-roles --uusername service-account-$client --rolename $role"
+        else
+          kc add-roles -r "$REALM" --uid "$sa_uid" --rolename "$role" >/dev/null
+        fi
+      fi
+    done
+  done < <(R="$REALM" yq -r "select(.kind == \"KeycloakOIDCClient\" and .spec.realm == strenv(R) and ((.spec.client.loginFlows // []) | contains([\"SERVICE_ACCOUNT\"]))) | [.metadata.name, (.metadata.annotations[\"$SA_ROLES_ANNOTATION\"] // \"\")] | @tsv" "$file")
+done < <(find "$CLIENTS_DIR" -path '*/manifests/*' -name 'keycloak-client*.yaml' -type f 2>/dev/null | sort)
+(( declared == 0 )) && echo "    (no KeycloakOIDCClient requests SERVICE_ACCOUNT under ${CLIENTS_DIR#$REPO_ROOT/})"
 
 if [[ "$DRY_RUN" == "1" ]]; then
   echo "==> Dry run complete: $changes change(s) would be applied."

@@ -17,7 +17,7 @@ nodes:
   kubeadmConfigPatches:
   - |
     kind: ClusterConfiguration
-    apiVersion: kubeadm.k8s.io/v1beta
+    apiVersion: kubeadm.k8s.io/v1beta4
     apiServer:
       certSANs:
         - "192.168.1.47" # Hostname for external access from another computer on same network (en1 IP)

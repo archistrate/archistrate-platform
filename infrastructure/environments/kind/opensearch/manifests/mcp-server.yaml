@@ -1,0 +1,125 @@
+# ---------------------------------------------------------------------------
+# Standalone OpenSearch MCP server (opensearch-mcp-server-py 0.12.0, platform-
+# built image infrastructure/images/opensearch-mcp-server) — wave 2.
+#
+# Reached ONLY through agentgateway (route /mcp/opensearch, agentgateway-mcp.yaml;
+# NetworkPolicy in networking.yaml). It holds NO OpenSearch credentials of its
+# own: OPENSEARCH_HEADER_AUTH=true forwards the caller's `Authorization: Bearer
+# <Keycloak JWT>` (re-attached by agentgateway's `passthrough` backend auth) to
+# OpenSearch, so every tool runs with the CALLER's roles (openid_keycloak authc;
+# e.g. kagent's service account -> opensearch-rag-reader -> platform_rag_read).
+# The same mechanism carries end-user tokens for OBO in phase 4.
+#
+# Hardening: the URL is pinned (OPENSEARCH_DYNAMIC_CONNECTION=false — callers
+# can't redirect the server, and with it any forwarded token, elsewhere) and
+# the node certificate is verified against the platform CA bundle.
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opensearch-mcp-server
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/name: opensearch-mcp-server
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opensearch-mcp-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: opensearch-mcp-server
+        app.kubernetes.io/part-of: opensearch-platform
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp-server
+          image: ghcr.io/senglehardt/images/opensearch-mcp-server:0.12.0
+          imagePullPolicy: IfNotPresent
+          # Image default CMD: --transport stream --host 0.0.0.0 --port 9900
+          # (Streamable HTTP at /mcp).
+          env:
+            - name: OPENSEARCH_URL
+              value: "https://opensearch.opensearch.svc.cluster.local:9200"
+            - name: OPENSEARCH_HEADER_AUTH
+              value: "true"
+            - name: OPENSEARCH_DYNAMIC_CONNECTION
+              value: "false"
+            - name: OPENSEARCH_SSRF_GUARD
+              value: "true"
+            - name: OPENSEARCH_SSL_VERIFY
+              value: "true"
+            - name: OPENSEARCH_CA_CERT_PATH
+              value: /etc/platform-ca/ca.crt
+            - name: OPENSEARCH_TIMEOUT
+              value: "30"
+            - name: OPENSEARCH_QUERY_TIMEOUT
+              value: "30s"
+            # GenericOpenSearchApiTool can call ANY endpoint (still bounded by
+            # the caller's roles) — keep the LLM's tool surface to the typed tools.
+            - name: OPENSEARCH_DISABLED_TOOLS
+              value: GenericOpenSearchApiTool
+            # Agentic-memory tools, pre-filled with the platform container
+            # (config Job 16-*); usable by callers holding opensearch-agent-memory.
+            - name: OPENSEARCH_ENABLED_CATEGORIES
+              value: agentic_memory
+            - name: OPENSEARCH_MEMORY_CONTAINER_ID
+              value: platform-agents
+          ports:
+            - name: mcp
+              containerPort: 9900
+              protocol: TCP
+          readinessProbe:
+            tcpSocket: { port: mcp }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: mcp }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 20m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: platform-ca, mountPath: /etc/platform-ca, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        # trust-manager Bundle platform-ca-bundle (namespace opts in via the
+        # platform.devenv/trust-bundle label).
+        - name: platform-ca
+          configMap:
+            name: platform-ca-bundle
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch-mcp-server
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/name: opensearch-mcp-server
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: opensearch-mcp-server
+  ports:
+    - name: mcp
+      port: 9900
+      targetPort: mcp
+      protocol: TCP
+      appProtocol: mcp

@@ -15,6 +15,11 @@
 #   kibanaserver-password          Dashboards -> OpenSearch server user
 #   dashboards-oidc-client-secret  KeycloakOIDCClient opensearch-dashboards
 #   dashboards-cookie-password     Dashboards session cookie encryption (>=32)
+#   llm-gateway-api-key            agentgateway LLM-egress API key: sent by the
+#                                  ML connectors (opensearch-config Job), validated
+#                                  by agentgateway (read cross-namespace by ESO)
+#   data-prepper-oidc-client-secret  KeycloakOIDCClient data-prepper = Data
+#                                  Prepper's Kafka SASL/PLAIN password
 # Passwords satisfy the security plugin's default policy (upper, lower, digit,
 # special, >= 8 chars). The OPERATOR bcrypt-hashes admin/kibanaserver into the
 # generated securityconfig — no hashes are stored anywhere.
@@ -79,6 +84,8 @@ seed_if_absent admin-password "Os-Adm1n-$(openssl rand -hex 12)!"
 seed_if_absent kibanaserver-password "Os-Kbn1-$(openssl rand -hex 12)!"
 seed_if_absent dashboards-oidc-client-secret "$(openssl rand -hex 32)"
 seed_if_absent dashboards-cookie-password "$(openssl rand -hex 24)"
+seed_if_absent llm-gateway-api-key "osgw-$(openssl rand -hex 32)"
+seed_if_absent data-prepper-oidc-client-secret "$(openssl rand -hex 32)"
 
 echo "Done. Argo CD manages OpenSearch; ExternalSecrets now materialise from $VAULT."
 echo "Break-glass admin password:"

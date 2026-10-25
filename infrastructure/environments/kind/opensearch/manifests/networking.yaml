@@ -16,9 +16,11 @@
 # NETWORK POLICY: default-deny ingress for the whole namespace, then:
 #   - nodes :9200 (REST)      <- opensearch (Dashboards, config Job, MCP server,
 #                                Data Prepper), opensearch-system (operator),
-#                                agentgateway (in-cluster MCP, phase 2)
+#                                agentgateway (in-cluster MCP /_plugins/_ml/mcp)
 #   - nodes :9300 (transport) <- other OpenSearch nodes/bootstrap pod only
 #   - Dashboards :5601        <- kgateway-system (the edge gateway) only
+#   - MCP server :9900        <- agentgateway (route /mcp/opensearch) only
+#   - Data Prepper            <- nothing (it only pulls from Kafka / pushes)
 # Wave 3: last, after every backend Service exists.
 # ---------------------------------------------------------------------------
 ---
@@ -144,3 +146,25 @@ spec:
       ports:
         - protocol: TCP
           port: 5601
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opensearch-mcp-server
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: opensearch-mcp-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agentgateway
+      ports:
+        - protocol: TCP
+          port: 9900

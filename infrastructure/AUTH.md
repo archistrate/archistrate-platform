@@ -156,14 +156,18 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **kagent** → Postgres | controller → CNPG `kagent-db` | SCRAM-SHA-256 | CNPG-generated `kagent-db-app` (URI file) | DB owner role | — |
 | **agentgateway** UI | Human → oauth2-proxy → proxy admin `:15000/ui` | OIDC auth code at **oauth2-proxy** (PKCE) | `agentgateway-ui-oauth2-proxy` (inline on kind; ESO `ui-oidc-client-secret`/`ui-cookie-secret`) | Proxy `allowed-groups: agentgateway-ui-viewer` (realm role via group `agentgateway-ui-users`); edge path allow-list; **NetworkPolicy** on :15000; UI read-only | `agentgateway-ui` (STANDARD, `microprofile-jwt`) |
 | **agentgateway** East/West | Agent / MCP / A2A caller → `agentgateway:8080` | **JWT bearer**, validated via JWKS (`mode: Strict`) | Caller's Keycloak token | `AgentgatewayPolicy` (valid realm token; CEL `authorization` rules ready but commented) | `agentgateway` (SERVICE_ACCOUNT, DIRECT_GRANT) for its own M2M identity |
+| **agentgateway** LLM egress (OpenAI) | OpenSearch ML connectors → `agentgateway:8080/llm/openai/*` → api.openai.com | **API key** (`x-api-key`) on the route — the route-level policy replaces the Gateway's Strict JWT with `mode: Optional` (field-level merge) and adds `apiKeyAuthentication` | Client keys: `llm-egress-api-keys` via ESO (opensearch: `opensearch-local-vault/llm-gateway-api-key`); OpenAI key `llm-openai` via ESO from `kagent-local-vault` — **injected by the gateway**, never held by clients | Possession of a listed key (`metadata.client` usable in CEL) | — |
+| **kagent** agents → MCP tools | Agent / controller tool discovery → `kagent-agentgateway-egress` → agentgateway `/mcp/*` | **Keycloak JWT** (client credentials of `kagent`, scope `microprofile-jwt`) added by the identity proxy; caller `Authorization` dropped | `kagent-agentgateway-egress-client` via ESO (`kagent-local-vault/kagent-oidc-client-secret`) | agentgateway Strict JWT + route CEL; downstream OpenSearch roles of `service-account-kagent` (realm role `opensearch-rag-reader`, granted by `sync-keycloak-realm.sh`); **NetworkPolicy**: proxy reachable from `kagent`, `kagent-system` only | `kagent` (STANDARD + SERVICE_ACCOUNT) |
+| **OpenSearch MCP servers** | agentgateway `/mcp/opensearch` → `opensearch-mcp-server:9900`; `/mcp/opensearch-ml` → `opensearch:9200/_plugins/_ml/mcp` | Caller's Keycloak JWT, re-attached by agentgateway backend auth **`passthrough`**; the py server forwards it (`OPENSEARCH_HEADER_AUTH`) — **no credentials of its own** | Caller's token | Route CEL: `opensearch-rag-reader`/`-writer`/`opensearch-admin` in `groups`; then OpenSearch `roles_mapping.yml` (tools run as the caller); **NetworkPolicy** :9900 from `agentgateway` only | (caller's client) |
 | **Kafka** external | App → kgateway (TLS passthrough) → broker `oauth` listener :9095 | **SASL/OAUTHBEARER**; token from **client credentials**; broker validates via JWKS + `iss` | `kafka-app-oidc-client` (inline on kind; ESO `devenv-<env>/kafka`) | Strimzi **simple ACLs** on `KafkaUser` named after the client (`principal = azp`) | `kafka-app` (SERVICE_ACCOUNT, DIRECT_GRANT) |
-| **Kafka** internal | — | **No client listeners inside the cluster** (unauthenticated `plain`/`tls` removed); the `oauth` listener only accepts kgateway (`networkPolicyPeers`) | — | Add an OAuth or mTLS internal listener when an in-cluster app needs Kafka | — |
+| **Kafka** internal (`internal` :9096, TLS) | In-cluster consumers (Data Prepper) → `kafka-kafka-bootstrap.kafka.svc:9096` | **SASL/OAUTHBEARER** or **OAuth-over-PLAIN** (client sends Keycloak clientId/secret as PLAIN credentials; the broker runs client credentials and validates the token via JWKS — issuer check off for PLAIN only) | `data-prepper-kafka-credentials` = `data-prepper` client secret via ESO (`opensearch-local-vault`) | KafkaUser ACLs on principal = `azp` (`data-prepper`: Read `rag-documents`); `networkPolicyPeers`: `opensearch` pods `app.kubernetes.io/name=data-prepper` only | `data-prepper` (SERVICE_ACCOUNT) |
 | **Kafka** inter-broker / operators | Brokers, Strimzi operators | mTLS (Strimzi-managed internal listener + cluster CA) | Strimzi-generated certs | Strimzi super users | — |
 | **OpenSearch Dashboards** | Human → kgateway → Dashboards `:5601` | OIDC auth code (native, OpenSearch security plugin `openid`) | `opensearch-dashboards-oidc` (client secret + cookie password) via ESO (`opensearch-local-vault` → AWS SM `devenv-<env>/opensearch`) | Realm roles in `groups` (`microprofile-jwt`) → backend roles → `roles_mapping.yml`: `opensearch-admin` → `all_access`, `opensearch-user` → `readall`; **NetworkPolicy**: :5601 only from `kgateway-system` | `opensearch-dashboards` (STANDARD, `microprofile-jwt`) |
-| **OpenSearch** REST (in-cluster only, `:9200`, TLS) | Agents / MCP / ingest / pods → `opensearch.opensearch.svc:9200` | Ordered authc chain: **mTLS client cert** (`clientcert`, CN) · **Keycloak JWT** (`openid`, JWKS in-cluster, `required_issuer`) · **Kubernetes ServiceAccount JWT** (`openid`, `required_audience: opensearch`) · basic (internal users) | cert-manager client certs; caller's Keycloak token; projected SA token | `roles_mapping.yml` (backend roles / users / CNs) → roles `platform_rag_read`/`_write`, `all_access`; **NetworkPolicy** :9200 from `opensearch`, `opensearch-system`, `agentgateway` | consumer's own client (e.g. kagent SA client with realm role `opensearch-rag-reader`) |
+| **OpenSearch** REST (in-cluster only, `:9200`, TLS) | Agents / MCP / ingest / pods → `opensearch.opensearch.svc:9200` | Ordered authc chain: **mTLS client cert** (`clientcert`, CN) · **Keycloak JWT** (`openid`, JWKS in-cluster, `required_issuer`) · **Kubernetes ServiceAccount JWT** (`openid`, `required_audience: opensearch`) · basic (internal users) | cert-manager client certs; caller's Keycloak token; projected SA token | `roles_mapping.yml` (backend roles / users / CNs) → roles `platform_rag_read`/`_write`, `all_access`; **NetworkPolicy** :9200 from `opensearch`, `opensearch-system`, `agentgateway` | consumer's own client (e.g. `kagent`: service account with realm role `opensearch-rag-reader`) |
 | **OpenSearch** break-glass / system | Human / operator / Dashboards server → REST | Basic auth, internal users DB (only `admin`, `kibanaserver`) | `opensearch-admin-credentials`, `opensearch-dashboards-credentials` via ESO; **operator** writes the bcrypt hashes | `admin` → `all_access`; `kibanaserver` → `kibana_server` | — |
 | **OpenSearch** securityconfig / platform config | `securityadmin` Job, `opensearch-config` Job → REST | mTLS: `CN=opensearch-admin` (`adminDn`, super-admin), `CN=opensearch-config` (→ `all_access`) | cert-manager Certificates from `platform-internal-ca` | `plugins.security.authcz.admin_dn`; `roles_mapping.yml` | — |
 | **OpenSearch** node ↔ node | transport `:9300` | mTLS (`nodesDn: CN=opensearch-node`) | cert-manager `opensearch-node-tls` (hot-reloaded) | `plugins.security.nodes_dn` | — |
+| **Data Prepper** → OpenSearch | opensearch sink → `opensearch:9200` (`rag-platform`) | **mTLS client cert** `CN=data-prepper` (clientcert authc; sink `authentication.client_certificate`, Data Prepper ≥ 2.16) | cert-manager `data-prepper-client-tls` | `roles_mapping.yml` user `data-prepper` → `platform_rag_write` | — |
 | **cert-manager** (platform PKI) | Products → `ClusterIssuer platform-internal-ca`; clients trust via `platform-ca-bundle` | X.509 issuance (root CA in `cert-manager`), trust-manager CA distribution | Secret `platform-internal-ca` (root key, never leaves `cert-manager`) | Namespace label `platform.devenv/trust-bundle: "true"` selects bundle targets | — |
 | **External Secrets** | ESO → secret backend | kind: K8s ServiceAccount token (`kubernetes` provider). dev/prod: **EKS Pod Identity** | — | kind: `Role` granting `get` on the `*-local-vault` Secret only. dev/prod: IAM on `devenv-<env>/*` | — |
 | **kgateway** (edge) | Browser/CLI → `*.local` / `*.<env>.example.com` | TLS server auth only (self-signed on kind; CA-signed in dev/prod); TLS **passthrough** for Kafka | `distributed-tls` Secret (kind) | None at the edge — auth is per app behind it | — |
@@ -453,7 +457,7 @@ sequenceDiagram
 | AuthZ | `authorization.type: simple`; `KafkaUser kafka-app` ACL-only (no `authentication` block → no Strimzi credential) — Read/Write/Describe `app-events`, Read/Describe group prefix `app-` | [kafka-user.yaml](environments/kind/kafka/manifests/cluster/kafka-user.yaml) |
 | Client | `kafka-app` (SERVICE_ACCOUNT, DIRECT_GRANT) | [kind/kafka/manifests/keycloak-client.yaml](environments/kind/kafka/manifests/keycloak-client.yaml) |
 | Edge | `TLSRoute` per bootstrap/broker SNI, passthrough; listener `networkPolicyPeers` admit only `kgateway-system` | [kafka-kgateway.yaml](environments/kind/kafka/manifests/cluster/kafka-kgateway.yaml) |
-| Internal listeners | **None for clients.** The old unauthenticated `plain` :9092 / `tls` :9093 were removed; brokers, controllers and Strimzi operators use Strimzi's mTLS listeners :9090/:9091 | kafka-cluster.yaml |
+| Internal listeners | `internal` :9096 (`type: internal`, TLS) for in-cluster clients: OAUTHBEARER + **OAuth-over-PLAIN** (`JaasServerOauthOverPlainValidatorCallbackHandler`) for PLAIN-only clients such as Data Prepper; `networkPolicyPeers` list each client's pods. The old unauthenticated `plain` :9092 / `tls` :9093 stay removed; brokers, controllers and Strimzi operators use Strimzi's mTLS listeners :9090/:9091 | kafka-cluster.yaml |
 | Smoke test | Client credentials → produce/consume 3 messages through kgateway (`GATEWAY_IP=` for a remote kind host) | [kind/kafka/oauth-smoke-test.sh](environments/kind/kafka/oauth-smoke-test.sh) |
 
 ### 4.2 agentgateway East/West — JWT on every request
@@ -517,8 +521,9 @@ flowchart LR
 - Verified on a throwaway kind cluster: admin → `all_access`, mTLS
   `opensearch-config` → `all_access`, SA token → authenticated, SA token with the
   wrong audience → 401, anonymous → 401.
-- Phase 2: MCP servers reach OpenSearch with the caller's Keycloak token
-  (agentgateway Bearer passthrough); phase 4 adds DLS on `acl_groups`.
+- MCP servers reach OpenSearch with the **caller's** Keycloak token (agentgateway
+  `passthrough` → MCP server → OpenSearch, §4.5); Data Prepper writes with
+  `CN=data-prepper` (§4.7); phase 4 adds DLS on `acl_groups`.
 
 ### 4.3 Static secrets (no IdP)
 
@@ -526,6 +531,78 @@ flowchart LR
 | --- | --- | --- |
 | Webhook caller → Argo Events `/trigger` | `Authorization: Bearer <token>` checked by EventSource `authSecret` | `argo-events-webhook-auth` ([webhook-eventsource.yaml](environments/kind/argo-workflows/manifests/webhook-eventsource.yaml)) |
 | kagent agents → OpenAI | API key on `ModelConfig.apiKeySecret` | `kagent-openai` ([modelconfig.yaml](environments/kind/kagent/manifests/modelconfig.yaml)) |
+| OpenSearch ML connectors → agentgateway `/llm/openai` | `x-api-key` gateway API key (§4.6); the OpenAI key is injected by agentgateway | `opensearch-config-secrets` → connector `credential` (config Job); `llm-egress-api-keys` (agentgateway) |
+
+### 4.5 kagent → MCP tools — identity proxy + token passthrough
+
+kagent's `RemoteMCPServer` only sends **static** headers, but the East/West
+Gateway requires a fresh Keycloak JWT. The kagent tier therefore runs
+`kagent-agentgateway-egress`, a tiny proxy that attaches a client-credentials
+token of the **`kagent`** client (its service account `service-account-kagent`
+holds the realm role `opensearch-rag-reader`). agentgateway validates it, checks
+the route's role rule and **passes the same token through**; the MCP server
+forwards it to OpenSearch, which authorizes the tools as that identity.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as kagent agent (or controller tool discovery)
+  participant P as kagent-agentgateway-egress (kagent ns)
+  participant K as Keycloak (in-cluster :8080)
+  participant G as agentgateway :8080
+  participant M as MCP server (py :9900 or /_plugins/_ml/mcp)
+  participant O as OpenSearch :9200
+  A->>P: POST /mcp/opensearch (no credentials)
+  P->>K: client_credentials kagent, scope microprofile-jwt (X-Forwarded-Host iam.local)
+  K-->>P: JWT iss=https://iam.local/realms/platform, groups=[opensearch-rag-reader]
+  P->>G: same request + Bearer JWT (caller Authorization dropped)
+  G->>G: keycloak-jwt Strict + route CEL (rag reader/writer/admin in groups)
+  G->>M: forward + Bearer JWT (backend auth passthrough)
+  M->>O: API call + Bearer JWT (OPENSEARCH_HEADER_AUTH)
+  O->>O: openid_keycloak -> service-account-kagent -> platform_rag_read
+```
+
+| | Setting | File |
+| --- | --- | --- |
+| Identity | `kagent` client: `SERVICE_ACCOUNT` flow + annotation `platform.devenv/service-account-realm-roles: opensearch-rag-reader`. Keycloak 26.7's client API v2 ignores `SERVICE_ACCOUNT` on write and treats `serviceAccountRoles` as read-only, so `scripts/bootstrap/sync-keycloak-realm.sh` enables the service account and grants the roles (kcadm) | [kind/kagent/manifests/keycloak-client.yaml](environments/kind/kagent/manifests/keycloak-client.yaml), [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh) |
+| Proxy | path allow-list `/mcp/`, token cache + refresh on 401, SSE streaming; **NetworkPolicy**: only `kagent`/`kagent-system` | [products/kagent/agentgateway-egress](products/kagent/agentgateway-egress), [kind overlay](environments/kind/kagent/manifests/agentgateway-egress) |
+| Routes + authz | `HTTPRoute opensearch-mcp`, `AgentgatewayBackend opensearch-mcp`/`opensearch-ml-mcp` (`passthrough`, CA-verified TLS to OpenSearch), `AgentgatewayPolicy opensearch-mcp-access` | [kind/opensearch/manifests/agentgateway-mcp.yaml](environments/kind/opensearch/manifests/agentgateway-mcp.yaml) |
+| MCP server | no own credentials; `OPENSEARCH_DYNAMIC_CONNECTION=false` so callers can't redirect the forwarded token | [kind/opensearch/manifests/mcp-server.yaml](environments/kind/opensearch/manifests/mcp-server.yaml) |
+
+Anything that can reach the proxy acts as kagent's service account — that is the
+trust boundary (kagent's own namespaces). End-user tokens (OBO) reuse the same
+passthrough chain in phase 4.
+
+### 4.6 agentgateway LLM egress — API keys for static-header clients
+
+OpenSearch ML Commons connectors can only send static headers, so the OpenAI
+route `/llm/openai` authenticates **API keys** instead of JWTs. agentgateway
+merges policies **per field**, the most specific attachment winning (Gateway <
+Listener < Route < Route rule): the route-level `llm-openai-auth` sets
+`traffic.jwtAuthentication` (`mode: Optional`) — replacing the Gateway's Strict
+setting on this route only — and adds `traffic.apiKeyAuthentication` (Strict,
+header `x-api-key`), a field the Gateway policy doesn't set, so both apply. A
+Gateway policy could forbid such overrides with `strategy.inheritance: Override`.
+The OpenAI key lives only in agentgateway (`AgentgatewayBackend openai`,
+`policies.auth.secretRef`); OpenSearch additionally pins its connectors to this
+URL (`trusted_connector_endpoints_regex` + `trusted_connector_private_endpoints_regex`).
+Files: [kind/agentgateway/manifests/llm-egress.yaml](environments/kind/agentgateway/manifests/llm-egress.yaml),
+[llm-egress-secrets.yaml](environments/kind/agentgateway/manifests/llm-egress-secrets.yaml).
+
+### 4.7 Data Prepper — Kafka OAuth-over-PLAIN in, mTLS out
+
+Data Prepper's Kafka source supports only SASL/PLAIN or AWS MSK IAM (no
+OAUTHBEARER, no client certificates). To keep Keycloak as the Kafka identity
+source, the `internal` listener also enables **OAuth over PLAIN**: Data Prepper
+sends the `data-prepper` client id/secret as PLAIN credentials and the broker
+performs the client-credentials grant, validates the token (JWKS) and uses
+`azp` as the principal (KafkaUser `data-prepper` ACLs). Brokers are verified
+with the Strimzi cluster CA (copied from `kafka` via ESO; the kafka tier grants
+read on `kafka-cluster-ca-cert` only). The OpenSearch sink authenticates with
+the cert-manager client certificate `CN=data-prepper` (→ `platform_rag_write`).
+Files: [kind/opensearch/manifests/data-prepper](environments/kind/opensearch/manifests/data-prepper),
+[kafka-cluster.yaml](environments/kind/kafka/manifests/cluster/kafka-cluster.yaml),
+[kafka-ca-readers.yaml](environments/kind/kafka/manifests/cluster/kafka-ca-readers.yaml).
 
 ---
 
@@ -612,7 +689,9 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `kagent-controller-ingress` (`kagent-system`) | kagent controller :8083 | agentgateway proxy, kagent UI, kagent-managed agent pods |
 | `default-deny-ingress` + `opensearch-nodes` (`opensearch`) | OpenSearch :9200 / :9300 | :9200 from `opensearch`, `opensearch-system`, `agentgateway`; :9300 from OpenSearch pods only |
 | `opensearch-dashboards` (`opensearch`) | Dashboards :5601 | `kgateway-system` only |
-| `kafka-network-policy-kafka` (Strimzi-generated, `kafka`) | Kafka brokers | :9090/:9091 Strimzi components only; :9095 `kgateway-system` only (`networkPolicyPeers`) |
+| `opensearch-mcp-server` (`opensearch`) | MCP server :9900 | `agentgateway` only |
+| `kagent-agentgateway-egress` (`kagent`) | kagent identity proxy :8080 | `kagent`, `kagent-system` |
+| `kafka-network-policy-kafka` (Strimzi-generated, `kafka`) | Kafka brokers | :9090/:9091 Strimzi components only; :9095 `kgateway-system` only; :9096 Data Prepper pods in `opensearch` only (`networkPolicyPeers`) |
 
 Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
 `enableNetworkPolicy` ([terraform/modules/eks-addons/main.tf](terraform/modules/eks-addons/main.tf)).
@@ -626,7 +705,7 @@ Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
 | Root CA | selfSigned `Issuer` → `Certificate platform-internal-ca` (ECDSA P-256, 10y) in `cert-manager` | [kind/cert-manager/manifests/pki/platform-pki.yaml](environments/kind/cert-manager/manifests/pki/platform-pki.yaml) |
 | Issuer | `ClusterIssuer platform-internal-ca` | same |
 | Trust | trust-manager `Bundle platform-ca-bundle` → ConfigMap `platform-ca-bundle` (`ca.crt`) in namespaces labelled `platform.devenv/trust-bundle: "true"` | same |
-| Consumers | OpenSearch node/admin/client certs, the operator webhook | [kind/opensearch/manifests/certificates.yaml](environments/kind/opensearch/manifests/certificates.yaml) |
+| Consumers | OpenSearch node/admin/client certs (config Job, Data Prepper), the operator webhook; trust bundle used by the MCP server, Data Prepper and agentgateway (TLS to OpenSearch) | [kind/opensearch/manifests/certificates.yaml](environments/kind/opensearch/manifests/certificates.yaml) |
 
 See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA rotation).
 
@@ -656,8 +735,16 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
 - kagent controller still decodes JWTs without verifying them; agents and the
   UI's server-side calls reach it directly (contained by NetworkPolicy). Adopt
   upstream controller-side validation when available.
-- agentgateway East/West: `audiences` unset; CEL authorization only on the
-  kagent controller route so far.
+- agentgateway East/West: `audiences` unset; CEL authorization on the kagent
+  controller and OpenSearch MCP routes so far. The LLM-egress route accepts
+  API keys (static-header clients) — keys are per client and revocable.
+- Client service accounts: `KeycloakOIDCClient` (Keycloak 26.7) can't enable a
+  service account or grant it roles, so `sync-keycloak-realm.sh` must run once
+  after the product clients exist (fresh clusters included) — until then
+  client-credentials grants fail with `unauthorized_client`.
+- kagent's MCP identity is shared by every pod that can reach
+  `kagent-agentgateway-egress` (kagent's namespaces); per-agent identities need
+  per-agent Keycloak clients (or OBO, phase 4).
 - Realm import is bootstrap-only. Existing realms are reconciled by the
   imperative `scripts/bootstrap/sync-keycloak-realm.sh <env>` (roles, groups,
   `microprofile-jwt` scope mappings, kind users; additive and idempotent; auto-run
@@ -692,6 +779,11 @@ exercising JWT validation without Keycloak. Not used in dev/prod.
 2. **Client**: ship a product-owned `KeycloakOIDCClient` in
    `<product>/manifests/keycloak-client.yaml` (STANDARD for browsers,
    SERVICE_ACCOUNT for M2M). Never add product clients to the realm import.
+   For SERVICE_ACCOUNT clients, list the service account's realm roles in the
+   annotation `platform.devenv/service-account-realm-roles` and run
+   `scripts/bootstrap/sync-keycloak-realm.sh <env>` once the client exists
+   (enables the service account + grants the roles; Keycloak 26.7's client
+   API v2 can't).
 3. **Roles/groups**: if the app authorizes on roles, add a realm role + group +
    `microprofile-jwt` scope mapping to every env's realm import, then apply it to
    existing realms with `scripts/bootstrap/sync-keycloak-realm.sh <env>`. It runs

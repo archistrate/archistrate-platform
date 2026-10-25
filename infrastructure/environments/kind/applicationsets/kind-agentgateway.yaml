@@ -21,6 +21,15 @@
 #    2 East/West data plane: the Gateway CR + the Keycloak JWT AgentgatewayPolicy
 #      (need the controller + GatewayClass reconciling)
 #      + the read-only UI behind Keycloak SSO (oauth2-proxy + edge HTTPRoutes, ui.yaml)
+#      + OpenAI LLM egress (llm-egress.yaml: AgentgatewayBackend openai, route
+#        /llm/openai, route-level API-key authn for OpenSearch ML connectors)
+#        + its credentials (llm-egress-secrets.yaml: the OpenAI key from the
+#        kagent vault, client API keys from the opensearch vault). Wave 2 (last)
+#        on purpose: a missing vault can never block the core gateway.
+#
+# Cross-tier: llm-egress-secrets reads the kagent + opensearch vaults (their
+# tiers ship the reader RoleBindings) — keep kind-kagent.yaml and
+# kind-opensearch.yaml in applicationSets.include, or drop these two elements.
 #
 # Single privileged `kind` project: agentgateway legitimately creates cluster-
 # scoped resources (its CRDs, the controller ClusterRole/ClusterRoleBinding, the
@@ -92,6 +101,17 @@ spec:
             type: path
             path: infrastructure/environments/kind/agentgateway/manifests
             directoryInclude: ui-secrets.yaml
+          - name: kind-agentgateway-llm-egress-secrets
+            namespace: agentgateway
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentgateway/manifests
+            directoryInclude: llm-egress-secrets.yaml
           - name: kind-agentgateway-controller
             namespace: agentgateway-system
             wave: "1"
@@ -137,6 +157,17 @@ spec:
             type: path
             path: infrastructure/environments/kind/agentgateway/manifests
             directoryInclude: ui.yaml
+          - name: kind-agentgateway-llm-egress
+            namespace: agentgateway
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentgateway/manifests
+            directoryInclude: llm-egress.yaml
   template:
     metadata:
       name: kind-agentgateway-placeholder

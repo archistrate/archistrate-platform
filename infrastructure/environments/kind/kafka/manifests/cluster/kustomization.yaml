@@ -7,4 +7,5 @@ resources:
   - kafka-cluster.yaml
   - kafka-topic.yaml
   - kafka-user.yaml
+  - kafka-ca-readers.yaml
   - kafka-kgateway.yaml

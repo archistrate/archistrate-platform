@@ -3,13 +3,23 @@
 # (infrastructure/products/opensearch/config-job: Job + idempotent script) plus
 # THIS environment's REST payloads (files/*.json, applied in name order):
 #   10 cluster settings (destructive_requires_name, disk watermarks)
+#   11 ML Commons settings (connectors may ONLY reach the agentgateway LLM
+#      egress route; in-cluster MCP server + agentic memory on)
+#   12 remote models: model group, OpenAI connectors (embedding, chat, memory
+#      LLM) via agentgateway, models platform-embedding/-chat/-memory-llm
+#   13 ingest pipeline platform-rag-ingest (text_embedding content->embedding)
+#   14 search pipelines platform-rag-hybrid (score normalisation) and
+#      platform-rag-qa (+ retrieval_augmented_generation)
+#   15 in-cluster MCP tools RagSemanticSearch (VectorDBTool), RagQuerySearch
+#   16 agentic memory container platform-agents
 #   20 component template platform-rag-base (k-NN on + chunk schema,
-#      1536-dim embedding, acl_groups for DLS)
+#      1536-dim embedding, acl_groups for DLS, default ingest/search pipelines)
 #   30 index template platform-rag        -> rag-*
 #   31 index template security-auditlog   -> security-auditlog-*
 #   40 ISM policy platform-audit-retention (kind: delete after 3d)
-# Phase 2 adds ML Commons settings, the OpenAI connector/model, ingest + search
-# pipelines and MCP tool registration here.
+# 11-16 come BEFORE the templates so the pipelines they name already exist.
+# ${secret:llm-gateway-api-key} (the agentgateway API key the connectors send)
+# comes from Secret opensearch-config-secrets (../external-secrets.yaml).
 # ---------------------------------------------------------------------------
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -25,6 +35,12 @@ configMapGenerator:
     behavior: merge
     files:
       - files/10-cluster-settings.json
+      - files/11-cluster-settings-ml-commons.json
+      - files/12-ml-remote-models-openai.json
+      - files/13-ingest-pipeline-platform-rag.json
+      - files/14-search-pipelines-platform-rag.json
+      - files/15-mcp-tools-platform-rag.json
+      - files/16-memory-container-platform-agents.json
       - files/20-component-template-platform-rag-base.json
       - files/30-index-template-platform-rag.json
       - files/31-index-template-security-auditlog.json

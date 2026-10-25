@@ -1,0 +1,4 @@
+# Core API on :4900 without TLS/auth: no Service exposes it and the namespace's
+# default-deny NetworkPolicy blocks ingress; the kubelet probes it locally.
+ssl: false
+serverPort: 4900

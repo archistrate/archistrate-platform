@@ -80,6 +80,8 @@ spec:
           description: Read/search the rag-* (agentic RAG knowledge base) indices.
         - name: opensearch-rag-writer
           description: Read/write the rag-* (agentic RAG knowledge base) indices.
+        - name: opensearch-agent-memory
+          description: Read/write agent memories in OpenSearch agentic-memory containers.
     groups:
       - name: argocd-admins
       - name: argo-workflows-admins
@@ -109,6 +111,7 @@ spec:
           - opensearch-user
           - opensearch-rag-reader
           - opensearch-rag-writer
+          - opensearch-agent-memory
     # NOTE (dev/prod): prefer federating real admins from a corporate IdP into
     # the `argocd-admins` group over seeding a static-password user. A seeded
     # break-glass user, if kept, must have its password sourced from AWS Secrets

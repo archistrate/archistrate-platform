@@ -1,7 +1,13 @@
 # ---------------------------------------------------------------------------
 # opensearch-config Job — applies the platform REST configuration (cluster
 # settings, component/index templates, ingest/search pipelines, ISM + snapshot
-# policies) idempotently over mTLS. See opensearch_config.py for semantics.
+# policies, ML Commons connectors/models, MCP tools, agentic memory containers)
+# idempotently over mTLS. See opensearch_config.py for semantics.
+#
+# Secrets referenced by payloads as ${secret:<key>} come from the OPTIONAL
+# Secret `opensearch-config-secrets` (mounted at /secrets), which each
+# environment overlay materialises (e.g. via ESO); without it, the first
+# payload that references a secret fails the run (the Job, hence the sync).
 #
 # Argo CD Sync hook (BeforeHookCreation): runs on every sync of the
 # `<env>-opensearch-config` Application (wave 2, after the OpenSearchCluster is
@@ -50,6 +56,8 @@ spec:
               value: /config
             - name: CERT_DIR
               value: /certs
+            - name: SECRETS_DIR
+              value: /secrets
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
           resources:
@@ -64,6 +72,7 @@ spec:
             - { name: script, mountPath: /script, readOnly: true }
             - { name: payloads, mountPath: /config, readOnly: true }
             - { name: client-cert, mountPath: /certs, readOnly: true }
+            - { name: secrets, mountPath: /secrets, readOnly: true }
       volumes:
         - name: script
           configMap:
@@ -76,3 +85,7 @@ spec:
         - name: client-cert
           secret:
             secretName: opensearch-config-client-tls
+        - name: secrets
+          secret:
+            secretName: opensearch-config-secrets
+            optional: true

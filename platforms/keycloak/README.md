@@ -329,12 +329,23 @@ Keycloak JWT sent to the REST API, which includes client-credentials agents.
 | `opensearch-user` (`opensearch-users`) | read-only (`readall`) + Dashboards |
 | `opensearch-rag-reader` | search the `rag-*` knowledge base (agents/MCP) |
 | `opensearch-rag-writer` | read/write `rag-*` (ingestion) |
+| `opensearch-agent-memory` | read/write agent memories (agentic-memory container `platform-agents`) |
 
-The realm import adds the four roles, the two groups, their scope mappings, and
+The realm import adds the five roles, the two groups, their scope mappings, and
 (kind only) puts `argocd-admin` in `opensearch-admins`. Existing realms:
-`scripts/bootstrap/sync-keycloak-realm.sh <env>`. Phase 2 will grant
-`opensearch-rag-reader` to the kagent agents' service-account client. See
+`scripts/bootstrap/sync-keycloak-realm.sh <env>`. See
 [platforms/opensearch/README.md](../opensearch/README.md).
+
+**Service-account (M2M) clients (phase 2):**
+
+| Client (owner) | Flows | Service-account realm roles | Used for |
+| --- | --- | --- | --- |
+| `kagent` (kagent tier) | STANDARD + **SERVICE_ACCOUNT** | `opensearch-rag-reader` | kagent's identity on agentgateway MCP routes (via `kagent-agentgateway-egress`) → OpenSearch `platform_rag_read` |
+| `data-prepper` (opensearch tier) | SERVICE_ACCOUNT | — | Kafka principal (`azp`) via OAuth-over-PLAIN on the `internal` listener; secret shared with Data Prepper from `opensearch-local-vault/data-prepper-oidc-client-secret` |
+
+Roles are declared on the product-owned client with the annotation
+`platform.devenv/service-account-realm-roles` and applied by the realm-sync
+script (next section).
 
 ## Updating an existing realm
 
@@ -356,11 +367,20 @@ scripts/bootstrap/sync-keycloak-realm.sh kind             # apply (dev | prod fo
 | `groups[]` (+ `realmRoles`) | create missing groups; grant their realm roles |
 | `scopeMappings[]` (`clientScope`) | map realm roles into client scopes (e.g. `microprofile-jwt` — operator-created clients have `fullScopeAllowed=false`, so without it the `groups` claim is empty) |
 | `users[]` | **kind only** (or `--with-users`): create missing users (password only on create) and add group memberships; dev/prod users come from a federated IdP |
-| clients, realm settings, deletions | **not managed** — clients are product-owned `KeycloakOIDCClient`s (plus the bootstrap `argocd` client); remove stale roles/groups by hand |
+| client **service accounts** (from `environments/<env>/*/manifests/**/keycloak-client*.yaml`) | for each `KeycloakOIDCClient` whose `loginFlows` contain `SERVICE_ACCOUNT`: enable its service account and grant the realm roles in its `platform.devenv/service-account-realm-roles` annotation. Needed because Keycloak 26.7's client admin API v2 (used by the operator) **ignores `SERVICE_ACCOUNT` on write** and exposes `serviceAccountRoles` **read-only**. Clients not created yet are skipped (re-run later); unknown roles are reported |
+| client registration, realm settings, deletions | **not managed** — clients are product-owned `KeycloakOIDCClient`s (plus the bootstrap `argocd` client); remove stale roles/groups/grants by hand |
 
 `scripts/argocd/deploy-applicationsets.sh` (and therefore `deploy-argo-cd.sh`)
 runs it automatically with `--if-ready`, which is a quick no-op when Keycloak or
-the realm isn't up yet. A fresh realm is already complete from the import.
+the realm isn't up yet. A fresh realm is already complete from the import —
+**except client service accounts**: run the script once more after Argo CD has
+reconciled the products' `KeycloakOIDCClient`s (until then their
+client-credentials grants fail with `unauthorized_client`).
+The service-account section was verified against a local Keycloak container:
+enable + grant, a re-run reports 0 changes, missing clients/roles are skipped,
+and the resulting `kagent` client-credentials token (scope `microprofile-jwt`)
+carries `preferred_username=service-account-kagent` and
+`groups ⊇ [opensearch-rag-reader]`.
 Verified against Keycloak 26.7.3: on a partial realm it applies the delta, a
 re-run reports 0 changes, and a `fullScopeAllowed=false` client's token carries
 the synced roles in `groups`. Each `kcadm` call starts a JVM in the pod: a run

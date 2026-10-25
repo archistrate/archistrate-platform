@@ -36,6 +36,14 @@ permissions:
   packages: write
   pull-requests: write
 
+# One build per ref at a time: a newer push to a feature branch supersedes the
+# in-flight build (its images would be overwritten anyway). main (pushes +
+# the weekly schedule, which runs on the default branch) is never cancelled
+# mid-push — runs queue so every digest PR reflects a complete build.
+concurrency:
+  group: "build-images-${{ github.ref }}"
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest

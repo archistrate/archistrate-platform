@@ -1,0 +1,14 @@
+# ---------------------------------------------------------------------------
+# Image tracking — OpenSearch Data Prepper (opensearch tier, phase 2): Kafka
+# topic rag-documents -> OpenSearch rag-* (environments/<env>/opensearch/
+# manifests/data-prepper). Mirrored as-is (no build): 2.16.0 is the first
+# release whose opensearch sink supports client-certificate (mTLS) auth.
+# The render init container reuses the busybox mirror from
+# infrastructure/images/opensearch/images.yaml.
+# ---------------------------------------------------------------------------
+images:
+  - name: data-prepper
+    role: ingestion
+    source: "docker.io/opensearchproject/data-prepper"
+    tag: "2.16.0"
+    digest: ""

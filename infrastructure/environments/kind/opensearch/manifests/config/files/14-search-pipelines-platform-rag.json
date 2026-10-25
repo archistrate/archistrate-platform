@@ -1,0 +1,58 @@
+[
+  {
+    "kind": "search_pipeline",
+    "name": "platform-rag-hybrid",
+    "body": {
+      "description": "rag-* default search pipeline: normalises + combines the sub-query scores of `hybrid` queries (keyword + neural). A no-op for other query types.",
+      "phase_results_processors": [
+        {
+          "normalization-processor": {
+            "normalization": {
+              "technique": "min_max"
+            },
+            "combination": {
+              "technique": "arithmetic_mean",
+              "parameters": {
+                "weights": [0.3, 0.7]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "kind": "search_pipeline",
+    "name": "platform-rag-qa",
+    "body": {
+      "description": "Retrieval-augmented generation over rag-*: hybrid score normalisation + an LLM answer (platform-chat) grounded in the retrieved `content`. Use with ?search_pipeline=platform-rag-qa and ext.generative_qa_parameters.",
+      "phase_results_processors": [
+        {
+          "normalization-processor": {
+            "normalization": {
+              "technique": "min_max"
+            },
+            "combination": {
+              "technique": "arithmetic_mean",
+              "parameters": {
+                "weights": [0.3, 0.7]
+              }
+            }
+          }
+        }
+      ],
+      "response_processors": [
+        {
+          "retrieval_augmented_generation": {
+            "tag": "platform-rag-qa",
+            "description": "Answer from the platform knowledge base",
+            "model_id": "${ref:ml_model/platform-chat}",
+            "context_field_list": ["title", "content"],
+            "system_prompt": "You are the platform knowledge-base assistant. Answer only from the provided context; say you don't know otherwise.",
+            "user_instructions": "Cite the titles of the context passages you used."
+          }
+        }
+      ]
+    }
+  }
+]

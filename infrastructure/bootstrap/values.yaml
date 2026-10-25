@@ -183,6 +183,27 @@ argo-cd:
         return hs
 
       # -------------------------------------------------------------------
+      # OpenSearchCluster drift: the operator writes its Go structs back with
+      # EMPTY object refs (caSecret / secret / operatorClientCert: {}); these
+      # are atomic LocalObjectReference maps whose CRD schema defaults
+      # `name: ""`, so the API server stores {name: ""}. Argo CD's predicted
+      # state (built without CRD defaulting) has {} -> the app stays OutOfSync
+      # forever and RollingSync never leaves the cluster step (config +
+      # networking wait). Ignore those refs ONLY while their name is empty, so
+      # a real secret reference still diffs.
+      # -------------------------------------------------------------------
+      resource.customizations.ignoreDifferences.opensearch.org_OpenSearchCluster: |
+        jqPathExpressions:
+          - '.spec.security.tls.http.caSecret | select((.name // "") == "")'
+          - '.spec.security.tls.http.secret | select((.name // "") == "")'
+          - '.spec.security.tls.transport.caSecret | select((.name // "") == "")'
+          - '.spec.security.tls.transport.secret | select((.name // "") == "")'
+          - '.spec.security.config.operatorClientCert | select((.name // "") == "")'
+          - '.spec.security.config.adminSecret | select((.name // "") == "")'
+          - '.spec.dashboards.tls.caSecret | select((.name // "") == "")'
+          - '.spec.dashboards.tls.secret | select((.name // "") == "")'
+
+      # -------------------------------------------------------------------
       # trust-manager Bundle (cluster-scoped) has no built-in Argo health
       # check. Healthy once trust-manager reports the bundle Synced to every
       # target namespace (cert-manager product, platform-ca-bundle).

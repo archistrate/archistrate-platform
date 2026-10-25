@@ -1,0 +1,120 @@
+# ---------------------------------------------------------------------------
+# OpenSearch for kagent: MCP tool servers + a sample agentic-RAG agent — wave 4.
+# Delivered by the opensearch tier into `kagent` (the namespace where kagent
+# resolves an Agent's RemoteMCPServers), like product-owned Keycloak clients
+# land in `keycloak`: removing the opensearch tier removes them too.
+#
+#   Agent opensearch-rag-agent
+#     -> RemoteMCPServer opensearch-ml / opensearch
+#     -> kagent-agentgateway-egress (kagent tier): adds a Keycloak token of
+#        service-account-kagent (realm role opensearch-rag-reader)
+#     -> agentgateway /mcp/opensearch-ml | /mcp/opensearch (Strict JWT + role
+#        authz, agentgateway-mcp.yaml) -> MCP server -> OpenSearch, tools run
+#        as service-account-kagent => platform_rag_read on rag-*.
+#
+# Requires: kind-kagent.yaml (CRDs, egress proxy, default-model-config),
+# kind-agentgateway.yaml, and a one-off scripts/bootstrap/sync-keycloak-realm.sh
+# kind after the kagent client exists (enables its service account + role).
+# ---------------------------------------------------------------------------
+apiVersion: kagent.dev/v1alpha2
+kind: RemoteMCPServer
+metadata:
+  name: opensearch-ml
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  description: >-
+    OpenSearch in-cluster MCP server (ML Commons) via agentgateway: curated
+    platform knowledge-base tools (RagSemanticSearch, RagQuerySearch).
+  url: http://kagent-agentgateway-egress.kagent.svc.cluster.local:8080/mcp/opensearch-ml
+  protocol: STREAMABLE_HTTP
+  timeout: 60s
+---
+apiVersion: kagent.dev/v1alpha2
+kind: RemoteMCPServer
+metadata:
+  name: opensearch
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  description: >-
+    Standalone OpenSearch MCP server (opensearch-mcp-server-py) via
+    agentgateway: index discovery, mappings, query DSL search, counts,
+    agentic memory. Runs as the caller's OpenSearch identity.
+  url: http://kagent-agentgateway-egress.kagent.svc.cluster.local:8080/mcp/opensearch
+  protocol: STREAMABLE_HTTP
+  timeout: 60s
+---
+apiVersion: kagent.dev/v1alpha2
+kind: Agent
+metadata:
+  name: opensearch-rag-agent
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  description: >-
+    Sample agentic-RAG agent: answers questions from the platform knowledge
+    base in OpenSearch (rag-* indices) with semantic, keyword and hybrid
+    retrieval, citing its sources.
+  type: Declarative
+  declarative:
+    modelConfig: default-model-config
+    promptTemplate:
+      dataSources:
+        - kind: ConfigMap
+          name: kagent-builtin-prompts
+          alias: builtin
+    systemMessage: |
+      You are the platform knowledge-base assistant. You answer questions using
+      ONLY documents retrieved from OpenSearch (the rag-* indices: one document
+      per chunk with title, content, uri, source, document_id, chunk_index).
+
+      {{include "builtin/safety-guardrails"}}
+
+      How to retrieve:
+      1. Start with RagSemanticSearch, passing the user's question as `input`.
+      2. If results are thin, or the question names exact terms, identifiers or
+         filters, use RagQuerySearch with an OpenSearch query DSL body on
+         index `rag-*` (e.g. a `match` on `content`, a `term` on `source` or
+         `tags`). For best recall, combine both with a `hybrid` query
+         (keyword `match` + `neural` on `embedding`).
+      3. Use ListIndexTool / IndexMappingTool / CountTool only to discover what
+         knowledge exists.
+
+      How to answer:
+      - Ground every statement in retrieved chunks and cite them as
+        [title](uri). If nothing relevant is found, say so — never invent.
+      - Keep answers concise; quote short passages when precision matters.
+    tools:
+      - type: McpServer
+        mcpServer:
+          apiGroup: kagent.dev
+          kind: RemoteMCPServer
+          name: opensearch-ml
+          toolNames:
+            - RagSemanticSearch
+            - RagQuerySearch
+      - type: McpServer
+        mcpServer:
+          apiGroup: kagent.dev
+          kind: RemoteMCPServer
+          name: opensearch
+          toolNames:
+            - ListIndexTool
+            - IndexMappingTool
+            - CountTool
+    a2aConfig:
+      skills:
+        - id: answer-from-knowledge-base
+          name: Answer from the platform knowledge base
+          description: Retrieves relevant chunks from OpenSearch (semantic, keyword or hybrid search) and answers with citations.
+          tags:
+            - rag
+            - opensearch
+            - knowledge-base
+          examples:
+            - "How do I add a new product to the platform?"
+            - "What authentication modes does the shared OpenSearch cluster support?"

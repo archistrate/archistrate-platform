@@ -1,0 +1,17 @@
+{
+  "kind": "ingest_pipeline",
+  "name": "platform-rag-ingest",
+  "body": {
+    "description": "rag-* default ingest pipeline: embed `content` into `embedding` with the platform-embedding model (OpenAI via agentgateway). Chunking happens upstream (one document = one chunk; see the Data Prepper pipeline).",
+    "processors": [
+      {
+        "text_embedding": {
+          "model_id": "${ref:ml_model/platform-embedding}",
+          "field_map": {
+            "content": "embedding"
+          }
+        }
+      }
+    ]
+  }
+}
