@@ -1,0 +1,69 @@
+# ---------------------------------------------------------------------------
+# Polaris metastore database — CloudNativePG CLUSTER chart values (prod / EKS).
+#
+# Chart: infrastructure/charts/cloudnative-pg-cluster (the shared cnpg/cluster
+# chart), deployed as an APP-OWNED cluster in the `polaris` namespace — the
+# postgres "shared operator, app-owned instances" model (cnpg-system operator).
+# Delivered by prod-polaris as `prod-polaris-db` at wave 0, BEFORE the
+# bootstrap Job (wave 1) and the server (wave 2).
+#
+# Polaris (relational-jdbc persistence) does NOT create its schema: it must
+# exist before bootstrap (Polaris admin-tool docs). postInitApplicationSQL
+# creates `polaris_schema` owned by the app role; the server and the
+# bootstrap Job select it with the JDBC `currentSchema` property.
+#
+# CNPG generates Secret polaris-db-app (username/password/jdbc-uri/...): the
+# Polaris chart reads it directly (persistence.relationalJdbc.secret).
+#
+# prod: 3 instances (1 primary + replicas) on dynamic gp3, spread
+# across nodes/AZs by anti-affinity.
+# ---------------------------------------------------------------------------
+fullnameOverride: polaris-db
+
+type: postgresql
+
+version:
+  postgresql: "18"
+
+mode: standalone
+
+cluster:
+  instances: 3
+
+  imageName: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/postgresql:18.4"
+  imagePullPolicy: IfNotPresent
+
+  storage:
+    size: 20Gi
+    # Dynamic gp3, Retain (manifests/prereq/storage.yaml).
+    storageClass: "polaris-db-gp3-retain"
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+  affinity:
+    topologyKey: kubernetes.io/hostname
+
+  enablePDB: true
+
+  monitoring:
+    enabled: false
+
+  postgresql:
+    pg_hba:
+      - host  all all all scram-sha-256
+      - local all all     peer
+
+  initdb:
+    database: polaris
+    owner: polaris
+    postInitApplicationSQL:
+      - CREATE SCHEMA IF NOT EXISTS polaris_schema AUTHORIZATION polaris
+
+backups:
+  enabled: false

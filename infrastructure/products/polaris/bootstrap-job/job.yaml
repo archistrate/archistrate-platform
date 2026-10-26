@@ -1,0 +1,72 @@
+# ---------------------------------------------------------------------------
+# polaris-bootstrap — bootstraps the Polaris realm + ROOT principal in the
+# relational-jdbc metastore with the Polaris admin tool (same version as the
+# server). IDEMPOTENT (verified with 1.8.0: a bootstrapped realm prints
+# "already bootstrapped; skipping" and exits 0), so it is an Argo CD Sync hook
+# that runs on every sync of its element (wave 1: after polaris-db + secrets,
+# before the server).
+#
+# Inputs:
+#   Secret polaris-db-app            CNPG-generated (username/password/jdbc-uri)
+#   Secret polaris-root-credentials  root client id/secret (ESO)
+# The schema (polaris_schema) is created by the CNPG post-init SQL; the admin
+# tool does not create it.
+# ---------------------------------------------------------------------------
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: polaris-bootstrap
+  labels:
+    app.kubernetes.io/name: polaris-bootstrap
+    app.kubernetes.io/part-of: polaris-platform
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: polaris-bootstrap
+        app.kubernetes.io/part-of: polaris-platform
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # The image's USER is the NAME `polaris` (uid 10000, gid 10001): the
+        # kubelet cannot verify runAsNonRoot for a non-numeric user, so pin it.
+        runAsUser: 10000
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bootstrap
+          image: apache/polaris-admin-tool:1.8.0
+          args:
+            - bootstrap
+            - --realm=POLARIS
+            - --credential=POLARIS,$(ROOT_CLIENT_ID),$(ROOT_CLIENT_SECRET)
+          env:
+            - name: POLARIS_PERSISTENCE_TYPE
+              value: relational-jdbc
+            - name: QUARKUS_DATASOURCE_JDBC_URL
+              valueFrom: { secretKeyRef: { name: polaris-db-app, key: jdbc-uri } }
+            - name: QUARKUS_DATASOURCE_USERNAME
+              valueFrom: { secretKeyRef: { name: polaris-db-app, key: username } }
+            - name: QUARKUS_DATASOURCE_PASSWORD
+              valueFrom: { secretKeyRef: { name: polaris-db-app, key: password } }
+            # Map-typed Quarkus property: passed as a system property (the env
+            # mapping cannot express the case-sensitive `currentSchema` key).
+            - name: JAVA_OPTS_APPEND
+              value: -Dquarkus.datasource.jdbc.additional-jdbc-properties.currentSchema=polaris_schema
+            - name: ROOT_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: polaris-root-credentials, key: client-id } }
+            - name: ROOT_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: polaris-root-credentials, key: client-secret } }
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }

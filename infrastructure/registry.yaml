@@ -106,6 +106,27 @@ charts:
     upstreamRepo: "https://opensearch-project.github.io/opensearch-k8s-operator/"
     upstreamName: "opensearch-cluster"
     version: "3.3.5"
+  # spark product — the official Apache Spark Kubernetes Operator (ASF, GA 1.0.0
+  # = chart 1.8.0). Bundles the SparkApplication + SparkCluster CRDs
+  # (spark.apache.org/v1) under crds/, runs cluster-wide in spark-system and
+  # watches the workload namespaces listed in its values. It does NOT create any
+  # Spark workload itself: History Server, Spark Connect and jobs are separate
+  # GitOps components / Argo Workflows submissions. Requires Kubernetes 1.34+
+  # and Spark 4.0+.
+  - name: spark-kubernetes-operator
+    upstreamRepo: "https://apache.github.io/spark-kubernetes-operator"
+    upstreamName: "spark-kubernetes-operator"
+    version: "1.8.0"
+  # polaris product — Apache Polaris, the Iceberg REST catalog (lakehouse
+  # catalog) used by Spark (Iceberg tables + Delta "generic tables"). No
+  # operator, no CRDs: one stateless server Deployment backed by an app-owned
+  # CloudNativePG database (relational-jdbc persistence) in the polaris
+  # namespace. Mixed auth: internal root principal (bootstrap/config Job) +
+  # Keycloak OIDC for every engine/user.
+  - name: polaris
+    upstreamRepo: "https://downloads.apache.org/polaris/helm-chart"
+    upstreamName: "polaris"
+    version: "1.8.0"
 
 # ---------------------------------------------------------------------------
 # NOTE — Keycloak has NO Helm chart. The Keycloak Operator ships as a single

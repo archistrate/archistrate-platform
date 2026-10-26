@@ -1,0 +1,90 @@
+# ---------------------------------------------------------------------------
+# Apache Spark Kubernetes Operator chart values — prod / EKS.
+#
+# Chart: infrastructure/charts/spark-kubernetes-operator (apache, chart 1.8.0 /
+# operator 1.0.0). Only OVERRIDES.
+#
+# OPERATOR CLASSIFICATION (ADDING-A-PRODUCT "Operator product decision"):
+#   - bundles CRDs (crds/: SparkApplication + SparkCluster, spark.apache.org/v1)
+#     and cluster RBAC (operator ClusterRole + Spark workload ClusterRole)
+#   - creates NO workload: Spark jobs are SparkApplications submitted by Argo
+#     Workflows (spark-submit template) or shipped by GitOps (Spark Connect)
+#   - wave 0: this chart in spark-system; wave 1+: everything in `spark`
+#
+# DATA-PLANE MODEL (hybrid): the operator watches ONLY the namespaces listed in
+# workloadResources.namespaces.data. `spark` is the platform-shared workload
+# namespace (Argo-submitted jobs, History Server, Spark Connect). A team that
+# needs isolation gets its own namespace added here (PR): the chart then
+# creates the `spark` ServiceAccount + RoleBinding in it and adds it to
+# spark.kubernetes.operator.watchedNamespaces. Namespaces themselves stay owned
+# by the prereq bundle (namespaces.create: false).
+# ---------------------------------------------------------------------------
+image:
+  repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/spark-kubernetes-operator
+  tag: "1.0.0"
+
+operatorDeployment:
+  # 2 replicas with leader election (the chart enables it + Lease RBAC
+  # automatically when > 1); RollingUpdate keeps a standby during upgrades.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+  operatorPod:
+    # AMP (agentless scraper) opts pods in via annotations.
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "19090"
+      prometheus.io/path: /prometheus
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: spark-kubernetes-operator
+    operatorContainer:
+      resources:
+        requests:
+          cpu: 250m
+          memory: 1Gi
+          ephemeral-storage: 512Mi
+        limits:
+          cpu: "2"
+          memory: 1Gi
+          ephemeral-storage: 1Gi
+  # Only the kubelet probes and the Prometheus scraper may reach the pod.
+  # (chart 1.8.0 key is `enable`; upstream main renamed it `enabled`.)
+  networkPolicy:
+    enable: true
+    metricsIngress:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring
+      # The agentless AMP scraper connects from VPC ENIs.
+      - ipBlock:
+          cidr: 10.30.0.0/16
+
+workloadResources:
+  namespaces:
+    create: false
+    overrideWatchedNamespaces: true
+    data:
+      - spark
+  serviceAccount:
+    create: true
+    name: spark
+  clusterRole:
+    create: true
+    name: spark-workload-clusterrole
+  roleBinding:
+    create: true
+    name: spark-workload-rolebinding
+
+operatorConfiguration:
+  append: true
+  spark-operator.properties: |+
+    # Reconcile running apps every minute (state changes are event-driven).
+    spark.kubernetes.operator.reconciler.intervalSeconds=60
+  metrics.properties: |+
+    # Prometheus pull endpoint on :19090/prometheus (monitoring/ PodMonitor).
+    spark.metrics.conf.operator.sink.prometheus.class=org.apache.spark.k8s.operator.metrics.PrometheusPullModelHandler

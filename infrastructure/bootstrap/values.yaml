@@ -204,6 +204,56 @@ argo-cd:
           - '.spec.dashboards.tls.secret | select((.name // "") == "")'
 
       # -------------------------------------------------------------------
+      # SparkApplication (spark.apache.org/v1, Apache Spark K8s Operator) has
+      # no built-in Argo health check. Only LONG-RUNNING apps are GitOps-managed
+      # (Spark Connect); batch jobs are submitted by Argo Workflows. Healthy
+      # while RunningHealthy (or partially scaled), Progressing while the
+      # operator submits/starts/restarts it, Degraded on a terminal failure.
+      # A finished app moves Succeeded/Failed -> ResourceReleased within
+      # seconds, so the outcome is read from the last non-cleanup state of
+      # status.stateTransitionHistory (keys are attempt-ordered integers).
+      # -------------------------------------------------------------------
+      resource.customizations.health.spark.apache.org_SparkApplication: |
+        hs = {}
+        hs.status = "Progressing"
+        hs.message = "Waiting for the Spark operator"
+        if obj.status == nil or obj.status.currentState == nil then
+          return hs
+        end
+        local state = obj.status.currentState.currentStateSummary or ""
+        local failed = {Failed=true, SchedulingFailure=true, DriverStartTimedOut=true,
+          DriverReadyTimedOut=true, ExecutorsStartTimedOut=true, DriverEvicted=true}
+        if state == "RunningHealthy" or state == "RunningWithPartialCapacity" then
+          hs.status = "Healthy"
+          hs.message = state
+        elseif state == "RunningWithBelowThresholdExecutors" then
+          hs.status = "Degraded"
+          hs.message = state
+        elseif failed[state] then
+          hs.status = "Degraded"
+          hs.message = state .. ": " .. (obj.status.currentState.message or "")
+        elseif state == "ResourceReleased" or state == "TerminatedWithoutReleaseResources" then
+          local last, lastKey = nil, -1
+          for k, v in pairs(obj.status.stateTransitionHistory or {}) do
+            local n = tonumber(k)
+            local s = v.currentStateSummary
+            if n ~= nil and n > lastKey and s ~= "ResourceReleased" and s ~= "TerminatedWithoutReleaseResources" then
+              last, lastKey = s, n
+            end
+          end
+          if last == "Succeeded" then
+            hs.status = "Healthy"
+            hs.message = "Completed (Succeeded)"
+          else
+            hs.status = "Degraded"
+            hs.message = "Stopped after " .. (last or "unknown")
+          end
+        elseif state ~= "" then
+          hs.message = state
+        end
+        return hs
+
+      # -------------------------------------------------------------------
       # trust-manager Bundle (cluster-scoped) has no built-in Argo health
       # check. Healthy once trust-manager reports the bundle Synced to every
       # target namespace (cert-manager product, platform-ca-bundle).

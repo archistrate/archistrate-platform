@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# polaris-monitoring — environment-agnostic Kustomize BASE: the Grafana
+# dashboard of the polaris tier (ConfigMap, Grafana sidecar label
+# grafana_dashboard: "1"). Metrics come from the polaris chart's ServiceMonitor
+# (Quarkus /q/metrics on the management port). dev/prod (Amazon Managed
+# Grafana) import the same JSON.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: polaris-grafana-dashboards
+    namespace: polaris
+    files:
+      - dashboards/polaris-catalog.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+        app.kubernetes.io/part-of: polaris-platform

@@ -95,6 +95,14 @@ spec:
             podSelector:
               matchLabels:
                 app.kubernetes.io/name: data-prepper
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: spark
+            podSelector:
+              matchExpressions:
+                - key: spark-role
+                  operator: In
+                  values: [driver, executor]
         authentication:
           type: custom
           sasl: true

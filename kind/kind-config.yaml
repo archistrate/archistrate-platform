@@ -71,9 +71,11 @@ nodes:
 # the SAME worker its PV targets, otherwise the pod cannot bind + schedule.
 #
 # Placement (kept in sync with the PVs in each product's storage.yaml):
-#   worker  (worker-id=1): kafka-0, jetstream-0, opensearch-nodes-0
+#   worker  (worker-id=1): kafka-0, jetstream-0, opensearch-nodes-0, polaris-db-1
 #   worker2 (worker-id=2): kafka-1, jetstream-1, keycloak-db-1, kagent-db-1, opensearch-nodes-1
 #   worker3 (worker-id=3): kafka-2, jetstream-2, keycloak-db-2, kagent-db-2, opensearch-nodes-2
+# ALL workers: /opt/lakehouse-data (one shared host dir -> RWX lakehouse PV for
+# Spark drivers/executors + Polaris; any node).
 # Dual-replica DB tiers (keycloak-db, kagent-db) land on nodes 2 and 3 so the
 # lighter node 1 absorbs the stateless HA replicas (argo-cd, redis-ha, strimzi,
 # keycloak app) that spread by pod anti-affinity — keeping all three ~equal.
@@ -111,6 +113,14 @@ nodes:
   # OpenSearch data node 0 local PV (opensearch/manifests/prereq/storage.yaml).
   - containerPath: /opt/opensearch-data/node-0
     hostPath:
+  # SHARED lakehouse (Spark + Polaris): the SAME host dir on ALL THREE workers,
+  # so one `local` PV can be ReadWriteMany across nodes
+  # (infrastructure/environments/kind/{spark,polaris}/manifests/prereq/storage.yaml).
+  - containerPath: /opt/lakehouse-data
+    hostPath:
+  # Polaris catalog DB (CNPG polaris-db instance-1) local PV (polaris/manifests/prereq/storage.yaml).
+  - containerPath: /opt/polaris-db-data/instance-1
+    hostPath:
   # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json; see control-plane note).
   - containerPath: /var/lib/kubelet/config.json
     hostPath:
@@ -141,6 +151,11 @@ nodes:
   # OpenSearch data node 1 local PV (opensearch/manifests/prereq/storage.yaml).
   - containerPath: /opt/opensearch-data/node-1
     hostPath:
+  # SHARED lakehouse (Spark + Polaris): the SAME host dir on ALL THREE workers,
+  # so one `local` PV can be ReadWriteMany across nodes
+  # (infrastructure/environments/kind/{spark,polaris}/manifests/prereq/storage.yaml).
+  - containerPath: /opt/lakehouse-data
+    hostPath:
   # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json).
   - containerPath: /var/lib/kubelet/config.json
     hostPath:
@@ -170,6 +185,11 @@ nodes:
     hostPath:
   # OpenSearch data node 2 local PV (opensearch/manifests/prereq/storage.yaml).
   - containerPath: /opt/opensearch-data/node-2
+    hostPath:
+  # SHARED lakehouse (Spark + Polaris): the SAME host dir on ALL THREE workers,
+  # so one `local` PV can be ReadWriteMany across nodes
+  # (infrastructure/environments/kind/{spark,polaris}/manifests/prereq/storage.yaml).
+  - containerPath: /opt/lakehouse-data
     hostPath:
   # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json).
   - containerPath: /var/lib/kubelet/config.json

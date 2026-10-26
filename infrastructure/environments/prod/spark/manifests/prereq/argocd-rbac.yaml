@@ -1,0 +1,66 @@
+# ---------------------------------------------------------------------------
+# Argo CD controller RBAC for the Spark product namespaces.
+# GitOps prerequisite (sync-wave "-2"): grants the Argo CD
+# application-controller ServiceAccount (argocd namespace) full control of
+# namespaced resources in spark-system + spark. Cluster-scoped kinds (CRDs,
+# ClusterRoles, StorageClass, PVs) are covered by the bootstrap chart's
+# ClusterRole. The spark tier ALSO ships into argo-workflows-system
+# (WorkflowTemplates) and keycloak (OIDC clients) — both already granted by
+# those tiers' own prereq RBAC.
+# ---------------------------------------------------------------------------
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: spark-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: spark-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-appcontroller-ns
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: spark
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: spark
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-appcontroller-ns
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd

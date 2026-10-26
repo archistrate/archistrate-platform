@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# polaris-config — environment-agnostic Kustomize BASE (products/: shared by
+# kind/dev/prod). Each environment overlay
+# (environments/<env>/polaris/manifests/config/) supplies its payload
+# (files/polaris.json, configMapGenerator behavior: merge) and pins the
+# mirrored python image. Content-hash suffixes on both ConfigMaps change the
+# Job spec whenever the script or payload changes.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: polaris
+resources:
+  - job.yaml
+configMapGenerator:
+  - name: polaris-config-script
+    files:
+      - polaris_config.py
+  - name: polaris-config-payload
+    literals: []

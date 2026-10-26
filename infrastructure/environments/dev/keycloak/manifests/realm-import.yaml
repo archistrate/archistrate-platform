@@ -82,6 +82,22 @@ spec:
           description: Read/write the rag-* (agentic RAG knowledge base) indices.
         - name: opensearch-agent-memory
           description: Read/write agent memories in OpenSearch agentic-memory containers.
+        # Polaris (lakehouse catalog). The polaris server maps `groups` claim
+        # values polaris-<role> -> PRINCIPAL_ROLE:<role> (polaris-values.yaml);
+        # a role only applies if ALSO granted to the principal in Polaris
+        # (polaris/manifests/config/files/polaris.json).
+        - name: polaris-lakehouse-admin
+          description: Polaris lakehouse catalog admin (catalog grants + all content).
+        - name: polaris-lakehouse-writer
+          description: Read/write tables and namespaces in the Polaris lakehouse catalog.
+        - name: polaris-lakehouse-reader
+          description: Read-only access to the Polaris lakehouse catalog.
+        # Spark (spark tier): History Server SSO (oauth2-proxy allowed-groups) and
+        # Spark Connect (kgateway JWT RBAC on the gRPC route).
+        - name: spark-history-viewer
+          description: May sign in to the Spark History Server UI.
+        - name: spark-connect-user
+          description: May use the Spark Connect server (interactive Spark).
     groups:
       - name: argocd-admins
       - name: argo-workflows-admins
@@ -99,6 +115,16 @@ spec:
       - name: opensearch-users
         realmRoles:
           - opensearch-user
+      - name: lakehouse-admins
+        realmRoles:
+          - polaris-lakehouse-admin
+          - spark-history-viewer
+          - spark-connect-user
+      - name: spark-users
+        realmRoles:
+          - polaris-lakehouse-reader
+          - spark-history-viewer
+          - spark-connect-user
     # Operator-created clients have fullScopeAllowed=false, so a role only reaches
     # the token if a scope maps it; without this `groups` is omitted entirely.
     scopeMappings:
@@ -112,6 +138,11 @@ spec:
           - opensearch-rag-reader
           - opensearch-rag-writer
           - opensearch-agent-memory
+          - polaris-lakehouse-admin
+          - polaris-lakehouse-writer
+          - polaris-lakehouse-reader
+          - spark-history-viewer
+          - spark-connect-user
     # NOTE (dev/prod): prefer federating real admins from a corporate IdP into
     # the `argocd-admins` group over seeding a static-password user. A seeded
     # break-glass user, if kept, must have its password sourced from AWS Secrets

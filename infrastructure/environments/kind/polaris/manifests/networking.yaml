@@ -1,0 +1,162 @@
+# ---------------------------------------------------------------------------
+# Polaris networking (kind) — North/South catalog route + NetworkPolicies.
+#
+# EXPOSURE: https://polaris.local (shared kgateway, TLS terminated at the
+# gateway; hostname in the gateway cert SANs, kind/scripts/deploy-kgateway.sh)
+# publishes ONLY the REST APIs (/api/catalog = Iceberg REST + Polaris generic
+# tables, /api/management = management API) for engines/tools outside the
+# cluster (pyiceberg, a laptop Spark/Trino, DuckDB). Polaris itself enforces
+# authentication (Keycloak JWT or root) and authorization (RBAC) on every call.
+# Health/metrics (management port 8182) are never routed.
+# In-cluster clients use http://polaris.polaris.svc.cluster.local:8181/api/catalog.
+#
+# NETWORK POLICY: default-deny ingress for the namespace, then:
+#   - polaris :8181  <- spark (jobs, Spark Connect), polaris (config Job),
+#                       kgateway-system (edge route)
+#   - polaris :8182  <- monitoring (Prometheus scrape of /q/metrics)
+#   - polaris-db :5432 <- polaris server + bootstrap Job, CNPG peers,
+#                         cnpg-system (operator, also :8000 status API)
+# Wave 4: last, after every backend Service exists.
+# ---------------------------------------------------------------------------
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: polaris
+  namespace: polaris
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - polaris.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/catalog
+        - path:
+            type: PathPrefix
+            value: /api/management
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: polaris
+          port: 8181
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: polaris-http-to-https
+  namespace: polaris
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - polaris.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: polaris
+  labels:
+    app.kubernetes.io/part-of: polaris-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: polaris-server
+  namespace: polaris
+  labels:
+    app.kubernetes.io/part-of: polaris-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: polaris
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - spark
+                  - polaris
+                  - kgateway-system
+      ports:
+        - protocol: TCP
+          port: 8181
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8182
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: polaris-db
+  namespace: polaris
+  labels:
+    app.kubernetes.io/part-of: polaris-platform
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: polaris-db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - polaris
+                  - polaris-bootstrap
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: polaris-db
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000

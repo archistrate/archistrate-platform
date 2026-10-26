@@ -1,0 +1,24 @@
+# ---------------------------------------------------------------------------
+# spark-monitoring — environment-agnostic Kustomize BASE: the Grafana
+# dashboards of the spark tier, as ConfigMaps the Grafana sidecar
+# (kube-prometheus-stack, label grafana_dashboard: "1", ALL namespaces) loads.
+#   dashboards/spark-applications.json  drivers/executors/streaming
+#   dashboards/spark-operator.json      Apache Spark K8s Operator
+# Built from metric names captured on a live cluster (Spark 4.0.4,
+# operator 1.0.0). Regenerate/edit the JSON directly; keep `uid` stable.
+# dev/prod (Amazon Managed Grafana) import the same JSON files — see
+# platforms/spark/README.md "Observability".
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: spark-grafana-dashboards
+    namespace: spark
+    files:
+      - dashboards/spark-applications.json
+      - dashboards/spark-operator.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+        app.kubernetes.io/part-of: spark-platform

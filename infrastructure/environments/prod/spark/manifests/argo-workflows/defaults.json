@@ -1,0 +1,253 @@
+{
+  "metadata": {
+    "namespace": "spark",
+    "labels": {
+      "app.kubernetes.io/part-of": "spark-platform"
+    }
+  },
+  "spec": {
+    "runtimeVersions": {
+      "sparkVersion": "4.0.4",
+      "scalaVersion": "2.13",
+      "jdkVersion": "21"
+    },
+    "applicationTolerations": {
+      "restartConfig": {
+        "restartPolicy": "Never"
+      },
+      "applicationTimeoutConfig": {
+        "driverStartTimeoutMillis": 600000,
+        "executorStartTimeoutMillis": 900000
+      },
+      "resourceRetainPolicy": "OnFailure",
+      "resourceRetainDurationMillis": 3600000,
+      "ttlAfterStopMillis": 86400000
+    },
+    "sparkConf": {
+      "spark.kubernetes.container.image": "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/spark:4.0.4-1",
+      "spark.kubernetes.container.image.pullPolicy": "IfNotPresent",
+      "spark.kubernetes.authenticate.driver.serviceAccountName": "spark",
+      "spark.kubernetes.driver.podTemplateContainerName": "spark-kubernetes-driver",
+      "spark.kubernetes.executor.podTemplateContainerName": "spark-kubernetes-executor",
+      "spark.driver.cores": "1",
+      "spark.kubernetes.driver.request.cores": "500m",
+      "spark.kubernetes.driver.limit.cores": "2",
+      "spark.driver.memory": "2g",
+      "spark.executor.cores": "2",
+      "spark.kubernetes.executor.request.cores": "1500m",
+      "spark.kubernetes.executor.limit.cores": "2",
+      "spark.executor.memory": "4g",
+      "spark.executor.instances": "1",
+      "spark.dynamicAllocation.enabled": "true",
+      "spark.dynamicAllocation.shuffleTracking.enabled": "true",
+      "spark.dynamicAllocation.initialExecutors": "1",
+      "spark.dynamicAllocation.minExecutors": "0",
+      "spark.dynamicAllocation.maxExecutors": "40",
+      "spark.sql.shuffle.partitions": "200",
+      "spark.sql.extensions": "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions,io.delta.sql.DeltaSparkSessionExtension",
+      "spark.sql.catalog.spark_catalog": "org.apache.spark.sql.delta.catalog.DeltaCatalog",
+      "spark.sql.catalog.lakehouse": "org.apache.polaris.spark.SparkCatalog",
+      "spark.sql.catalog.lakehouse.uri": "http://polaris.polaris.svc.cluster.local:8181/api/catalog",
+      "spark.sql.catalog.lakehouse.warehouse": "lakehouse",
+      "spark.sql.catalog.lakehouse.oauth2-server-uri": "https://iam.example.com/realms/platform/protocol/openid-connect/token",
+      "spark.sql.catalog.lakehouse.scope": "microprofile-jwt",
+      "spark.sql.catalog.lakehouse.token-refresh-enabled": "true",
+      "spark.sql.catalog.lakehouse.rest-metrics-reporting-enabled": "false",
+      "spark.redaction.regex": "(?i)secret|password|token|access[.]?key|credential",
+      "spark.sql.redaction.options.regex": "(?i)url|jaas|password|secret|token|credential",
+      "spark.eventLog.enabled": "true",
+      "spark.eventLog.dir": "s3a://devenv-prod-spark-lakehouse/spark-events/",
+      "spark.eventLog.rolling.enabled": "true",
+      "spark.eventLog.rolling.maxFileSize": "16m",
+      "spark.eventLog.compress": "true",
+      "spark.ui.prometheus.enabled": "true",
+      "spark.metrics.namespace": "spark",
+      "spark.metrics.appStatusSource.enabled": "true",
+      "spark.metrics.conf.*.sink.prometheusServlet.class": "org.apache.spark.metrics.sink.PrometheusServlet",
+      "spark.metrics.conf.*.sink.prometheusServlet.path": "/metrics/prometheus",
+      "spark.sql.streaming.metricsEnabled": "true",
+      "spark.kubernetes.authenticate.executor.serviceAccountName": "spark",
+      "spark.sql.adaptive.enabled": "true",
+      "spark.sql.catalog.lakehouse.header.X-Iceberg-Access-Delegation": "vended-credentials",
+      "spark.hadoop.fs.s3a.aws.credentials.provider": "software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider",
+      "spark.hadoop.fs.s3a.endpoint.region": "us-east-1",
+      "spark.hadoop.fs.s3a.bucket.all.committer.magic.enabled": "true",
+      "spark.sql.sources.commitProtocolClass": "org.apache.spark.internal.io.cloud.PathOutputCommitProtocol",
+      "spark.sql.parquet.output.committer.class": "org.apache.spark.internal.io.cloud.BindingParquetOutputCommitter",
+      "spark.decommission.enabled": "true",
+      "spark.storage.decommission.enabled": "true",
+      "spark.storage.decommission.shuffleBlocks.enabled": "true",
+      "spark.storage.decommission.rddBlocks.enabled": "true",
+      "spark.kubernetes.executor.node.selector.workload": "spark"
+    },
+    "driverSpec": {
+      "podTemplateSpec": {
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/part-of": "spark-platform"
+          },
+          "annotations": {
+            "prometheus.io/scrape": "true",
+            "prometheus.io/port": "4040",
+            "prometheus.io/path": "/metrics/prometheus/"
+          }
+        },
+        "spec": {
+          "securityContext": {
+            "runAsNonRoot": true,
+            "runAsUser": 185,
+            "runAsGroup": 185,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "containers": [
+            {
+              "name": "spark-kubernetes-driver",
+              "env": [
+                {
+                  "name": "LAKEHOUSE_URI",
+                  "value": "s3a://devenv-prod-spark-lakehouse"
+                },
+                {
+                  "name": "LAKEHOUSE_CATALOG",
+                  "value": "lakehouse"
+                },
+                {
+                  "name": "POLARIS_CREDENTIAL",
+                  "valueFrom": {
+                    "secretKeyRef": {
+                      "name": "spark-platform-credentials",
+                      "key": "polaris-credential"
+                    }
+                  }
+                },
+                {
+                  "name": "SPARK_SUBMIT_OPTS",
+                  "value": "-Dspark.sql.catalog.lakehouse.credential=$(POLARIS_CREDENTIAL)"
+                },
+                {
+                  "name": "KAFKA_BOOTSTRAP_SERVERS",
+                  "value": "kafka-kafka-bootstrap.kafka.svc.cluster.local:9096"
+                },
+                {
+                  "name": "KAFKA_SASL_USERNAME",
+                  "value": "spark"
+                },
+                {
+                  "name": "KAFKA_SASL_PASSWORD",
+                  "valueFrom": {
+                    "secretKeyRef": {
+                      "name": "spark-platform-credentials",
+                      "key": "kafka-sasl-password"
+                    }
+                  }
+                },
+                {
+                  "name": "KAFKA_TRUSTSTORE_LOCATION",
+                  "value": "/etc/spark/kafka-ca/ca.p12"
+                },
+                {
+                  "name": "KAFKA_TRUSTSTORE_PASSWORD",
+                  "valueFrom": {
+                    "secretKeyRef": {
+                      "name": "spark-kafka-ca",
+                      "key": "ca.password",
+                      "optional": true
+                    }
+                  }
+                }
+              ],
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                }
+              },
+              "volumeMounts": [
+                {
+                  "name": "kafka-ca",
+                  "mountPath": "/etc/spark/kafka-ca",
+                  "readOnly": true
+                }
+              ]
+            }
+          ],
+          "volumes": [
+            {
+              "name": "kafka-ca",
+              "secret": {
+                "secretName": "spark-kafka-ca",
+                "optional": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    "executorSpec": {
+      "podTemplateSpec": {
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/part-of": "spark-platform"
+          }
+        },
+        "spec": {
+          "securityContext": {
+            "runAsNonRoot": true,
+            "runAsUser": 185,
+            "runAsGroup": 185,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "containers": [
+            {
+              "name": "spark-kubernetes-executor",
+              "env": [
+                {
+                  "name": "LAKEHOUSE_URI",
+                  "value": "s3a://devenv-prod-spark-lakehouse"
+                }
+              ],
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                }
+              },
+              "volumeMounts": [
+                {
+                  "name": "kafka-ca",
+                  "mountPath": "/etc/spark/kafka-ca",
+                  "readOnly": true
+                }
+              ]
+            }
+          ],
+          "volumes": [
+            {
+              "name": "kafka-ca",
+              "secret": {
+                "secretName": "spark-kafka-ca",
+                "optional": true
+              }
+            }
+          ],
+          "tolerations": [
+            {
+              "key": "dedicated",
+              "operator": "Equal",
+              "value": "spark",
+              "effect": "NoSchedule"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,70 @@
+# ---------------------------------------------------------------------------
+# Polaris metastore database — CloudNativePG CLUSTER chart values (kind).
+#
+# Chart: infrastructure/charts/cloudnative-pg-cluster (the shared cnpg/cluster
+# chart), deployed as an APP-OWNED cluster in the `polaris` namespace — the
+# postgres "shared operator, app-owned instances" model (cnpg-system operator).
+# Delivered by kind-polaris as `kind-polaris-db` at wave 0, BEFORE the
+# bootstrap Job (wave 1) and the server (wave 2).
+#
+# Polaris (relational-jdbc persistence) does NOT create its schema: it must
+# exist before bootstrap (Polaris admin-tool docs). postInitApplicationSQL
+# creates `polaris_schema` owned by the app role; the server and the
+# bootstrap Job select it with the JDBC `currentSchema` property.
+#
+# CNPG generates Secret polaris-db-app (username/password/jdbc-uri/...): the
+# Polaris chart reads it directly (persistence.relationalJdbc.secret).
+#
+# kind sizing: ONE instance (minimal footprint; the catalog is metadata-only
+# and Polaris itself is stateless). dev/prod run 3 instances.
+# ---------------------------------------------------------------------------
+fullnameOverride: polaris-db
+
+type: postgresql
+
+version:
+  postgresql: "18"
+
+mode: standalone
+
+cluster:
+  instances: 1
+
+  imageName: "ghcr.io/senglehardt/images/postgresql:18.4"
+  imagePullPolicy: IfNotPresent
+
+  storage:
+    size: 2Gi
+    # Static local PV on worker (manifests/prereq/storage.yaml), Retain.
+    storageClass: "polaris-db-local-path"
+
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "384Mi"
+
+  affinity:
+    topologyKey: kubernetes.io/hostname
+
+  # A single instance cannot satisfy a PDB (it would block node drains).
+  enablePDB: false
+
+  monitoring:
+    enabled: false
+
+  postgresql:
+    pg_hba:
+      - host  all all all scram-sha-256
+      - local all all     peer
+
+  initdb:
+    database: polaris
+    owner: polaris
+    postInitApplicationSQL:
+      - CREATE SCHEMA IF NOT EXISTS polaris_schema AUTHORIZATION polaris
+
+backups:
+  enabled: false

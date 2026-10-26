@@ -1,0 +1,137 @@
+# ---------------------------------------------------------------------------
+# spark-owned Keycloak OIDC clients (+ their ESO-sourced secrets).
+#
+# Spark owns its OWN client registrations (not the shared realm import),
+# delivered by the spark ApplicationSet (dev-spark-keycloak-client) into the
+# `keycloak` namespace — the only place the Keycloak operator reconciles
+# clients (keycloakCRName + namespace-local auth.secretRef). Secrets come from
+# the SAME AWS Secrets Manager entry Spark reads (devenv-dev/spark) through the
+# shared ClusterSecretStore — one source of truth per client.
+#
+#   spark          SERVICE_ACCOUNT — the identity of every platform Spark job
+#                  and of Spark Connect:
+#                    * Polaris: Iceberg REST client-credentials -> principal
+#                      `service-account-spark`; realm role
+#                      polaris-lakehouse-writer -> PRINCIPAL_ROLE:lakehouse-writer
+#                    * Kafka: OAuth-over-PLAIN on `internal` (azp=spark ->
+#                      KafkaUser spark ACLs)
+#                  Service-account realm roles are NOT settable through this CRD
+#                  (read-only in Keycloak 26.7's admin API v2): they are granted
+#                  from the annotation below by
+#                  scripts/bootstrap/sync-keycloak-realm.sh <env>.
+#   spark-history  STANDARD — oauth2-proxy in front of the Spark History Server
+#                  (https://spark.dev.example.com); sign-in restricted to the
+#                  `spark-history-viewer` realm role (group spark-users).
+#   spark-connect  PUBLIC, DEVICE flow — CLI/notebook users obtain a Keycloak
+#                  access token (scope microprofile-jwt) to call Spark Connect
+#                  through the kgateway edge, which validates it and requires
+#                  the `spark-connect-user` realm role (spark-connect/).
+# ---------------------------------------------------------------------------
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: spark-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: spark-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: devenv-dev/spark
+        property: spark-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (= Kafka principal via `azp`;
+  # Polaris principal service-account-spark via `preferred_username`).
+  name: spark
+  namespace: keycloak
+  annotations:
+    platform.devenv/service-account-realm-roles: "polaris-lakehouse-writer"
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Spark platform jobs (Polaris + Kafka)
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: spark-oidc-client
+        key: client-secret
+    loginFlows:
+      - SERVICE_ACCOUNT
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: spark-history-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: spark-history-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: devenv-dev/spark
+        property: spark-history-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  name: spark-history
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Spark History Server
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: spark-history-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      - "https://spark.dev.example.com/oauth2/callback"
+    webOrigins:
+      - "https://spark.dev.example.com"
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # Public client (no `auth`): CLI/notebook device-authorization login, e.g.
+  #   scripts/spark/spark-connect-token.sh  (prints a bearer token)
+  name: spark-connect
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Spark Connect (CLI / notebooks)
+    enabled: true
+    loginFlows:
+      - DEVICE

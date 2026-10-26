@@ -342,10 +342,39 @@ The realm import adds the five roles, the two groups, their scope mappings, and
 | --- | --- | --- | --- |
 | `kagent` (kagent tier) | STANDARD + **SERVICE_ACCOUNT** | `opensearch-rag-reader` | kagent's identity on agentgateway MCP routes (via `kagent-agentgateway-egress`) → OpenSearch `platform_rag_read` |
 | `data-prepper` (opensearch tier) | SERVICE_ACCOUNT | — | Kafka principal (`azp`) via OAuth-over-PLAIN on the `internal` listener; secret shared with Data Prepper from `opensearch-local-vault/data-prepper-oidc-client-secret` |
+| `spark` (spark tier) | SERVICE_ACCOUNT | `polaris-lakehouse-writer` | Polaris catalog principal `service-account-spark` + Kafka principal `spark` |
 
 Roles are declared on the product-owned client with the annotation
 `platform.devenv/service-account-realm-roles` and applied by the realm-sync
 script (next section).
+
+## Spark SSO + Polaris catalog roles (product-owned clients)
+
+The spark tier owns three `KeycloakOIDCClient`s
+([environments/kind/spark/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/spark/manifests/keycloak-client.yaml));
+their secrets come through ESO from `spark-local-vault` (AWS SM
+`devenv-<env>/spark` in dev/prod), shared with the in-cluster consumers:
+
+| Client | Flows | Used for |
+| --- | --- | --- |
+| `spark` | **SERVICE_ACCOUNT** (realm role `polaris-lakehouse-writer` via annotation) | Every Spark job + Spark Connect: Polaris catalog (principal `service-account-spark`) and Kafka OAuth-over-PLAIN (`azp` → KafkaUser `spark`) |
+| `spark-history` | STANDARD (`microprofile-jwt`) | oauth2-proxy in front of the Spark History Server (`allowed-groups: spark-history-viewer`) |
+| `spark-connect` | public, **DEVICE** | CLI/notebook token for Spark Connect (kgateway JWT + RBAC `spark-connect-user`). The operator ignores `DEVICE`; `sync-keycloak-realm.sh` enables the grant |
+
+| Realm role (group) | Grants |
+| --- | --- |
+| `polaris-lakehouse-admin` (`lakehouse-admins`) | Polaris `PRINCIPAL_ROLE:lakehouse-admin` → catalog role `catalog-admin` |
+| `polaris-lakehouse-writer` (service account `spark`) | `PRINCIPAL_ROLE:lakehouse-writer` → `content-writer` |
+| `polaris-lakehouse-reader` (`spark-users`) | `PRINCIPAL_ROLE:lakehouse-reader` → `content-reader` |
+| `spark-history-viewer` (`spark-users`, `lakehouse-admins`) | Spark History Server sign-in |
+| `spark-connect-user` (`spark-users`, `lakehouse-admins`) | Spark Connect through kgateway |
+
+Polaris itself registers no client: it validates any `platform` realm JWT
+(in-cluster JWKS), maps `preferred_username` to a Polaris principal that must
+already exist (polaris config Job payload) and `groups` `polaris-<role>` to
+principal roles. kind seeds `argocd-admin` into `lakehouse-admins` (and a
+matching Polaris principal). See [platforms/spark](../spark/README.md) and
+[platforms/polaris](../polaris/README.md).
 
 ## Updating an existing realm
 

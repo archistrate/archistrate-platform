@@ -1,0 +1,27 @@
+# ---------------------------------------------------------------------------
+# Image tracking — polaris product (Apache Polaris Iceberg REST catalog).
+#
+# Image inventory (ADDING-A-PRODUCT step 3):
+# | Image              | Used by                                   | Mirror decision |
+# |--------------------|-------------------------------------------|-----------------|
+# | polaris            | polaris server Deployment (chart)         | mirror          |
+# | polaris-admin-tool | polaris-bootstrap Job (realm + root       | mirror          |
+# |                    | principal, relational-jdbc metastore)     |                 |
+# | postgresql         | polaris-db CNPG Cluster                   | reused (images/cloudnative-pg-cluster) |
+# | python             | polaris-config Job (stdlib REST config)   | reused (images/opensearch) |
+#
+# TAG RULE: the admin tool MUST be the same version as the server (it shares
+# the metastore schema). Bump both together with the chart (registry.yaml
+# `polaris`) — see UPGRADING.md "Polaris".
+# ---------------------------------------------------------------------------
+images:
+  - name: polaris
+    role: server
+    source: "docker.io/apache/polaris"
+    tag: "1.8.0"
+    digest: ""
+  - name: polaris-admin-tool
+    role: bootstrap
+    source: "docker.io/apache/polaris-admin-tool"
+    tag: "1.8.0"
+    digest: ""

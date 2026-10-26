@@ -73,7 +73,7 @@ listeners:
 | Listener | Port | Who | Auth |
 | --- | --- | --- | --- |
 | `oauth` (cluster-ip, advertised `*.local` SNI hosts) | `:9095` | external clients via kgateway only | SASL/OAUTHBEARER (Keycloak token) |
-| `internal` (type internal) | `:9096` | in-cluster clients listed in `networkPolicyPeers` (today: OpenSearch Data Prepper) | SASL/OAUTHBEARER **or OAuth-over-PLAIN**: PLAIN-only clients send their Keycloak clientId/secret and the broker runs the client-credentials grant (issuer check off for PLAIN only — the broker fetches the token itself from in-cluster Keycloak) |
+| `internal` (type internal) | `:9096` | in-cluster clients listed in `networkPolicyPeers` (today: OpenSearch Data Prepper; Spark drivers/executors in `spark`) | SASL/OAUTHBEARER **or OAuth-over-PLAIN**: PLAIN-only clients send their Keycloak clientId/secret and the broker runs the client-credentials grant (issuer check off for PLAIN only — the broker fetches the token itself from in-cluster Keycloak) |
 
 Either way the principal is the token's `azp` and authorization is the
 KafkaUser ACLs. Brokers, controllers and Strimzi operators use Strimzi's
@@ -82,6 +82,10 @@ pods to the `internal` listener's `networkPolicyPeers`, a KafkaUser named after
 their Keycloak client, and (for TLS trust) read access to `kafka-cluster-ca-cert`
 in `kafka-ca-readers.yaml`. The `rag-documents` topic is the OpenSearch RAG
 ingestion bus (see [platforms/opensearch/README.md](../opensearch/README.md)).
+KafkaUser `spark` (Keycloak client `spark`, spark tier) streams into the
+lakehouse: Read `app-events`, Read/Write topics prefixed `spark.` (convention
+for topics Spark produces), consumer groups prefixed `spark` (see
+[platforms/spark/README.md](../spark/README.md) "Streaming").
 Strimzi issues no client credential Secret for OAuth — clients present a
 Keycloak access token instead (see [infrastructure/AUTH.md](../../infrastructure/AUTH.md)).
 

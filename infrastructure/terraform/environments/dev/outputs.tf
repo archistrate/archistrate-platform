@@ -42,3 +42,13 @@ output "observability" {
   description = "AMP / AMG endpoints and the alert SNS topic."
   value       = module.platform.observability
 }
+
+output "spark_lakehouse_bucket" {
+  description = "Spark/Polaris lakehouse bucket (must match the s3a:// and s3:// locations in environments/dev/{spark,polaris})."
+  value       = module.platform.spark_lakehouse_bucket
+}
+
+output "polaris_catalog_role_arn" {
+  description = "Role Polaris assumes for catalog storage + credential vending — storageConfigInfo.roleArn in environments/dev/polaris/manifests/config/files/polaris.json."
+  value       = module.platform.polaris_catalog_role_arn
+}

@@ -12,7 +12,7 @@ Every real kind product is present (kind-only test helpers `mock-oauth` and
 
 ```
 environments/prod/
-├── applicationsets/      prod-{shared-infra,cert-manager,postgres,keycloak,kafka,kagent,agentgateway,argo-workflows,opensearch}.yaml
+├── applicationsets/      prod-{shared-infra,cert-manager,postgres,keycloak,kafka,kagent,agentgateway,argo-workflows,opensearch,polaris,spark}.yaml
 ├── bootstrap/values.yaml Argo CD overlay (HA, Keycloak SSO, ECR image, *.example.com)
 ├── external-secrets/     ESO operator + shared AWS Secrets Manager ClusterSecretStore
 ├── cert-manager/         cert-manager + trust-manager + platform internal CA (HA)
@@ -22,6 +22,8 @@ environments/prod/
 ├── kagent/               controller + UI + oauth2-proxy + dedicated CNPG DB + M2M egress proxy
 ├── agentgateway/         East/West AI gateway + Keycloak JWT policy + OpenAI LLM egress
 ├── argo-workflows/       Workflows + Events + dedicated CNPG archive DB
+├── polaris/              Iceberg REST catalog (Polaris) + dedicated CNPG DB, bootstrap/config Jobs
+├── spark/                Spark operator + History Server (SSO) + Spark Connect + Argo spark-submit
 └── opensearch/           operator + shared cluster (3 managers + 3 data nodes) + Dashboards,
                           config Job, MCP server, Data Prepper, S3 snapshots
 ```
@@ -72,6 +74,8 @@ Because ESO uses one **ClusterSecretStore**, prod drops all the per-namespace
    | `devenv-prod/agentgateway` | `client-secret`, `ui-oidc-client-secret` (UI SSO — feeds both the `agentgateway-ui` Keycloak client and the oauth2-proxy), `ui-cookie-secret` (16/24/32 bytes) |
    | `devenv-prod/argo-workflows` | `oidc-client-secret` (Argo Workflows UI SSO — feeds both the Keycloak client and `argo-server-sso`), `webhook-token` (bearer token for the public Argo Events webhook) |
    | `devenv-prod/opensearch` | `admin-password`, `kibanaserver-password` (security-plugin policy: upper, lower, digit, special, ≥ 8), `dashboards-oidc-client-secret`, `dashboards-cookie-password` (≥ 32 chars), `llm-gateway-api-key` (OpenSearch → agentgateway LLM egress), `data-prepper-oidc-client-secret` (Data Prepper's Kafka SASL/PLAIN password = its Keycloak client secret) |
+   | `devenv-prod/polaris` | `root-client-secret` (Polaris root principal, realm POLARIS), `token-broker-private.pem` + `token-broker-public.pem` (RSA pair signing Polaris tokens — PEM with newlines; generate with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`) |
+   | `devenv-prod/spark` | `spark-oidc-client-secret` (Keycloak `spark` client = Polaris credential + Kafka SASL password), `spark-history-oidc-client-secret`, `spark-history-cookie-secret` (16/24/32 bytes) |
 
    Example:
    ```bash
@@ -123,6 +127,15 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
 [`UPGRADING.md`](../../UPGRADING.md)).
 
 ## Still placeholder (wire before go-live)
+
+- **Spark/Polaris**: `storageConfigInfo.roleArn` in `polaris/manifests/config/files/polaris.json`
+  ← Terraform output `polaris_catalog_role_arn`; bucket `devenv-prod-spark-lakehouse`
+  in `spark/manifests/argo-workflows/defaults.json`, `history-server.yaml`,
+  `spark-connect/server.yaml` and `polaris.json` ← output `spark_lakehouse_bucket`.
+  After the first sync of the Keycloak clients run
+  `scripts/bootstrap/sync-keycloak-realm.sh prod` (grants `spark` its Polaris role,
+  enables the `spark-connect` device grant). Import
+  `infrastructure/products/{spark,polaris}/monitoring/dashboards/*.json` into AMG.
 
 - `*.example.com` → your real domain; the ECR account id `111122223333` →
   your account; `us-east-1` → your region (also `s3.client.default.region` in

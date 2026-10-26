@@ -1,0 +1,43 @@
+# ---------------------------------------------------------------------------
+# Argo Workflows -> Spark RBAC (wave 1, in `spark`).
+#
+# Workflows run in argo-workflows-system as ServiceAccount `argo-workflows`
+# (argo-workflows-values.yaml workflow.serviceAccount). The spark-submit
+# template's runner creates/watches/deletes SparkApplications in `spark` and
+# reads driver pods + logs (failure diagnostics) — nothing else. A team
+# namespace onboarded to the operator gets the same Role/RoleBinding if its
+# jobs are submitted from Argo (spark-submit `namespace` parameter).
+# ---------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-workflows-spark-submit
+  namespace: spark
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+rules:
+  - apiGroups: ["spark.apache.org"]
+    resources: ["sparkapplications"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-spark-submit
+  namespace: spark
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-workflows-spark-submit
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows
+    namespace: argo-workflows-system

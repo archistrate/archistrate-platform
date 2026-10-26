@@ -52,6 +52,27 @@ locals {
         effect = "NO_SCHEDULE"
       }]
     }
+    # Dedicated SPOT group for Spark EXECUTORS (scale-from-zero via
+    # cluster-autoscaler; several instance types for Spot capacity). Executors
+    # select it (nodeSelector workload=spark + toleration dedicated=spark) in
+    # environments/dev/spark/manifests/argo-workflows/defaults.json; drivers
+    # stay on the on-demand `general` group so a Spot reclaim never kills a job.
+    # Executor decommissioning (spark.decommission.enabled) migrates shuffle/
+    # cache blocks off a node on the Spot 2-minute notice.
+    spark = {
+      instance_types = ["m6i.xlarge", "m6a.xlarge", "m5.xlarge"]
+      capacity_type  = "SPOT"
+      desired_size   = 0
+      min_size       = 0
+      max_size       = 6
+      disk_size      = 100
+      labels         = { "workload" = "spark" }
+      taints = [{
+        key    = "dedicated"
+        value  = "spark"
+        effect = "NO_SCHEDULE"
+      }]
+    }
   }
 
   # ECR repositories mirroring every image the dev GitOps values reference
@@ -101,6 +122,12 @@ locals {
     "data-prepper",
     "busybox",
     "python",
+    # spark product (spark is platform-BUILT: push the CI build, not upstream)
+    "spark-kubernetes-operator",
+    "spark",
+    # polaris product
+    "polaris",
+    "polaris-admin-tool",
   ]
 
   # Amazon Managed Grafana access: IAM Identity Center group IDs per role.
@@ -116,7 +143,7 @@ module "platform" {
 
   name_prefix        = local.name_prefix
   region             = local.region
-  kubernetes_version = "1.31"
+  kubernetes_version = "1.34" # >= 1.34 required by the Apache Spark K8s Operator chart
 
   vpc_cidr             = local.vpc_cidr
   azs                  = local.azs
@@ -135,6 +162,7 @@ module "platform" {
   secrets_manager_prefix = local.name_prefix
 
   opensearch_snapshots_force_destroy = true
+  spark_lakehouse_force_destroy      = true
 
   observability_log_retention_days = 30
   grafana_role_group_ids           = local.grafana_role_group_ids

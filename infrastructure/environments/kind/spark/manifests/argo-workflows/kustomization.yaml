@@ -1,0 +1,37 @@
+# ---------------------------------------------------------------------------
+# Spark <-> Argo Workflows integration (kind overlay) — delivered INTO
+# argo-workflows-system by the spark tier (kind-spark-argo-workflows, last wave
+# so it only lands once the operator, Polaris wiring and secrets exist).
+#
+# Base: infrastructure/products/spark/argo-workflows (WorkflowTemplates
+# spark-submit / spark-platform-smoke / spark-kafka-to-lakehouse + the
+# spark_submit.py runner). This overlay adds:
+#   ConfigMap spark-platform-defaults (defaults.json) — the kind platform
+#   defaults every Argo-submitted SparkApplication starts from:
+#     image ghcr.io/senglehardt/images/spark:4.0.4-1, SA `spark`, kind-sized
+#     driver/executors (512m + 256m overhead, dynamic allocation 1..2),
+#     Iceberg + Delta extensions, `lakehouse` catalog = Polaris (Keycloak
+#     client-credentials via oauth2-server-uri), event logs + streaming
+#     checkpoints on the shared /lakehouse volume, Prometheus metrics,
+#     credentials injected from Secrets (SPARK_SUBMIT_OPTS ->
+#     -Dspark.sql.catalog.lakehouse.credential) — never in the manifest.
+#   python image pinned to the GHCR mirror.
+# Keep the Spark image tag in sync with images/spark/images.yaml.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argo-workflows-system
+resources:
+  - ../../../../../products/spark/argo-workflows
+images:
+  - name: python
+    newName: ghcr.io/senglehardt/images/python
+    newTag: "3.13-slim"
+configMapGenerator:
+  - name: spark-platform-defaults
+    files:
+      - defaults.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        app.kubernetes.io/part-of: spark-platform

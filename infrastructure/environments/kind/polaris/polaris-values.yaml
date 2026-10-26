@@ -1,0 +1,152 @@
+# ---------------------------------------------------------------------------
+# Apache Polaris chart values — kind (local).
+#
+# Chart: infrastructure/charts/polaris (apache/polaris 1.8.0). Only OVERRIDES.
+# Polaris = the platform Iceberg REST catalog (`lakehouse`): Iceberg tables
+# natively + Delta tables as Polaris "generic tables" (Polaris Spark client in
+# the platform Spark image). Stateless server; state lives in the app-owned
+# CNPG database polaris-db (db-cluster-values.yaml).
+#
+# AUTH (mixed): internal tokens are accepted ONLY for the bootstrapped root
+# principal (config Job + break-glass); every engine/user authenticates with a
+# Keycloak (`platform` realm) JWT:
+#   principal  = token `preferred_username` (service-account-<clientId> for
+#                client-credentials tokens); it MUST exist in Polaris
+#                (config Job payload)
+#   roles      = token `groups` claim (microprofile-jwt scope -> realm roles):
+#                `polaris-<role>` -> PRINCIPAL_ROLE:<role>; only roles ALSO
+#                granted to that principal in Polaris take effect
+# Split-horizon (kind): Keycloak's in-cluster discovery advertises
+# http://iam.local:8080/... (unreachable), so discovery is OFF and keys are
+# fetched straight from the in-cluster Service. Tokens minted in-cluster carry
+# iss http://iam.local:8080/..., browser/CLI tokens https://iam.local/..., so
+# the issuer check is relaxed to `any` on kind — signature (realm JWKS),
+# expiry and principal existence are still enforced. dev/prod pin the issuer.
+#
+# STORAGE (kind): FILE storage on the shared lakehouse volume (PVC
+# polaris-lakehouse at /lakehouse — the SAME host dir Spark mounts), enabled
+# via ALLOW_INSECURE_STORAGE_TYPES (dev/prod: S3 only). With the Iceberg REST
+# protocol the server writes table metadata, so it runs as UID 185 (the Spark
+# UID) to keep the shared tree writable by both — verified: with the image's
+# default UID 10000 Spark cannot create data/ under a Polaris-created table dir.
+# ---------------------------------------------------------------------------
+replicaCount: 1
+
+image:
+  repository: ghcr.io/senglehardt/images/polaris
+  tag: "1.8.0"
+
+serviceAccount:
+  create: true
+  name: polaris
+
+podSecurityContext:
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  runAsNonRoot: true
+  runAsUser: 185
+  runAsGroup: 10001
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    cpu: "1"
+    memory: 768Mi
+
+extraVolumes:
+  - name: lakehouse
+    persistentVolumeClaim:
+      claimName: polaris-lakehouse
+extraVolumeMounts:
+  - name: lakehouse
+    mountPath: /lakehouse
+
+realmContext:
+  type: default
+  realms:
+    - POLARIS
+  requireHeader: false
+
+features:
+  SUPPORTED_CATALOG_STORAGE_TYPES:
+    - FILE
+  ALLOW_INSECURE_STORAGE_TYPES: true
+  realmOverrides: {}
+
+persistence:
+  type: relational-jdbc
+  relationalJdbc:
+    additionalProperties:
+      currentSchema: polaris_schema
+    # CNPG-generated app Secret (db-cluster-values.yaml).
+    secret:
+      name: polaris-db-app
+      username: username
+      password: password
+      jdbcUrl: jdbc-uri
+
+authentication:
+  type: mixed
+  authenticator:
+    type: default
+  tokenService:
+    type: default
+  tokenBroker:
+    type: rsa-key-pair
+    maxTokenGeneration: PT1H
+    secret:
+      name: polaris-token-broker
+      rsaKeyPair:
+        publicKey: public.pem
+        privateKey: private.pem
+
+oidc:
+  authServeUrl: http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform
+  client:
+    id: polaris
+  principalMapper:
+    type: default
+    nameClaimPath: preferred_username
+  principalRolesMapper:
+    type: default
+    rolesClaimPath: groups
+    filter: "^polaris-.*"
+    mappings:
+      - regex: "^polaris-(.*)$"
+        replacement: "PRINCIPAL_ROLE:$1"
+
+advancedConfig:
+  quarkus.http.access-log.enabled: true
+  quarkus.oidc.application-type: service
+  quarkus.oidc.discovery-enabled: false
+  quarkus.oidc.jwks-path: protocol/openid-connect/certs
+  quarkus.oidc.token.issuer: any
+  # KIND ONLY: FILE storage is reported as a severe (insecure) issue, which
+  # would keep the readiness probe failing.
+  polaris.readiness.ignore-severe-issues: true
+
+metrics:
+  enabled: true
+  tags:
+    environment: kind
+
+serviceMonitor:
+  enabled: true
+  interval: 30s
+  labels:
+    # kube-prometheus-stack (kind/scripts/deploy-prometheus.sh) selects on this.
+    release: kube-prometheus-stack
+
+logging:
+  level: INFO

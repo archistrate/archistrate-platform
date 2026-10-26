@@ -1,0 +1,31 @@
+# ---------------------------------------------------------------------------
+# polaris-config (kind overlay) — the shared base
+# (infrastructure/products/polaris/config-job) + THIS environment's desired
+# Polaris state (files/polaris.json):
+#   catalog lakehouse      INTERNAL, FILE storage under file:///lakehouse/ (the
+#                          shared kind lakehouse volume; S3 on EKS)
+#   principal roles        lakehouse-admin / -writer / -reader. Keycloak realm
+#                          roles polaris-<role> (realm-import.yaml) map to
+#                          PRINCIPAL_ROLE:<role> in the token
+#   principals             named after the Keycloak `preferred_username`:
+#                          service-account-spark (Spark jobs + Spark Connect),
+#                          argocd-admin (kind seeded admin user)
+#   catalog roles          catalog-admin / content-writer / content-reader
+#                          + grants, assigned to the principal roles
+# CENTRAL model (like Kafka topics/users): a new engine/team gets its Polaris
+# principal + roles by a PR here AND a Keycloak role grant.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: polaris
+resources:
+  - ../../../../../products/polaris/config-job
+images:
+  - name: python
+    newName: ghcr.io/senglehardt/images/python
+    newTag: "3.13-slim"
+configMapGenerator:
+  - name: polaris-config-payload
+    behavior: merge
+    files:
+      - files/polaris.json

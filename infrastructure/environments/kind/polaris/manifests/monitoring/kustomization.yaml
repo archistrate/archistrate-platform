@@ -1,0 +1,11 @@
+# ---------------------------------------------------------------------------
+# Polaris monitoring (kind) — the shared Grafana dashboard
+# (products/polaris/monitoring). Metrics are scraped by the polaris chart's
+# ServiceMonitor (polaris-values.yaml serviceMonitor, label
+# release: kube-prometheus-stack). Last-wave element: a cluster without the
+# Grafana sidecar simply ignores the ConfigMap.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../products/polaris/monitoring

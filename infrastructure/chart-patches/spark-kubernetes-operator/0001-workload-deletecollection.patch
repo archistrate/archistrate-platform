@@ -1,0 +1,20 @@
+# Let Spark DRIVERS bulk-delete their executor pods/configmaps on shutdown.
+#
+# The Spark driver (fabric8 client) cleans up with DELETE on the collection
+# (`deletecollection`, label selector spark-app-selector=<app>,spark-role=executor)
+# on pods, configmaps and PVCs. Upstream's workload (Cluster)Role grants only
+# get/list/watch/create/update/patch/delete, so every app logs a 403 at exit and
+# leaves executor configmaps/pods to owner-reference GC (verified on kind,
+# chart 1.8.0). Drop this patch once upstream adds `deletecollection` to
+# spark-operator.workloadRbacRules.
+diff --git a/templates/workload-rbac.yaml b/templates/workload-rbac.yaml
+--- a/templates/workload-rbac.yaml
++++ b/templates/workload-rbac.yaml
+@@ -33,6 +33,7 @@
+       - update
+       - patch
+       - delete
++      - deletecollection
+   - apiGroups:
+       - "apps"
+     resources:

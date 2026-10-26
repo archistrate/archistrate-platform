@@ -1,0 +1,11 @@
+# ---------------------------------------------------------------------------
+# polaris-bootstrap — environment-agnostic Kustomize BASE (products/: shared by
+# kind/dev/prod). Each environment overlay
+# (environments/<env>/polaris/manifests/bootstrap/) pins the mirrored
+# admin-tool image (kind: GHCR, dev/prod: ECR).
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: polaris
+resources:
+  - job.yaml

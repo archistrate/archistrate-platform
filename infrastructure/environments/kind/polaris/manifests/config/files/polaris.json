@@ -1,0 +1,54 @@
+{
+  "catalogs": [
+    {
+      "name": "lakehouse",
+      "type": "INTERNAL",
+      "properties": {
+        "default-base-location": "file:///lakehouse/warehouse"
+      },
+      "storageConfigInfo": {
+        "storageType": "FILE",
+        "allowedLocations": ["file:///lakehouse/"]
+      }
+    }
+  ],
+  "principalRoles": ["lakehouse-admin", "lakehouse-writer", "lakehouse-reader"],
+  "principals": [
+    {"name": "service-account-spark", "principalRoles": ["lakehouse-writer"]},
+    {"name": "argocd-admin", "principalRoles": ["lakehouse-admin"]}
+  ],
+  "catalogRoles": [
+    {
+      "catalog": "lakehouse",
+      "name": "catalog-admin",
+      "grants": [
+        {"type": "catalog", "privilege": "CATALOG_MANAGE_ACCESS"},
+        {"type": "catalog", "privilege": "CATALOG_MANAGE_CONTENT"}
+      ],
+      "principalRoles": ["lakehouse-admin"]
+    },
+    {
+      "catalog": "lakehouse",
+      "name": "content-writer",
+      "grants": [
+        {"type": "catalog", "privilege": "CATALOG_MANAGE_CONTENT"}
+      ],
+      "principalRoles": ["lakehouse-writer"]
+    },
+    {
+      "catalog": "lakehouse",
+      "name": "content-reader",
+      "grants": [
+        {"type": "catalog", "privilege": "CATALOG_READ_PROPERTIES"},
+        {"type": "catalog", "privilege": "NAMESPACE_LIST"},
+        {"type": "catalog", "privilege": "NAMESPACE_READ_PROPERTIES"},
+        {"type": "catalog", "privilege": "TABLE_LIST"},
+        {"type": "catalog", "privilege": "TABLE_READ_PROPERTIES"},
+        {"type": "catalog", "privilege": "TABLE_READ_DATA"},
+        {"type": "catalog", "privilege": "VIEW_LIST"},
+        {"type": "catalog", "privilege": "VIEW_READ_PROPERTIES"}
+      ],
+      "principalRoles": ["lakehouse-reader"]
+    }
+  ]
+}

@@ -99,6 +99,18 @@ variable "opensearch_snapshots_force_destroy" {
   default     = false
 }
 
+variable "spark_lakehouse_force_destroy" {
+  description = "Allow `terraform destroy` to delete the Spark/Polaris lakehouse bucket even if it still holds tables (dev only)."
+  type        = bool
+  default     = false
+}
+
+variable "spark_event_log_retention_days" {
+  description = "S3 lifecycle expiry for Spark event logs under spark-events/ (backstop for the History Server cleaner)."
+  type        = number
+  default     = 30
+}
+
 # --- Secrets ----------------------------------------------------------------
 variable "secrets_manager_prefix" {
   description = "AWS Secrets Manager name prefix the external-secrets role may read (e.g. devenv-dev)."

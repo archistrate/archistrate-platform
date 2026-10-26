@@ -1,0 +1,30 @@
+# ---------------------------------------------------------------------------
+# Spark — GitOps prerequisite bundle (Argo CD sync-wave "-2"; namespaces "-3").
+#
+# Applied by the `<env>-spark` ApplicationSet's prereq element BEFORE the
+# operator (wave 0):
+#   spark-system - Apache Spark Kubernetes Operator (control plane, cluster-wide
+#                  CRDs + RBAC; watches the namespaces in operator-values.yaml)
+#   spark        - platform-shared data plane: Argo-submitted SparkApplications
+#                  (drivers/executors), Spark History Server (+ SSO proxy),
+#                  Spark Connect, lakehouse volume (dev / EKS), platform credentials
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: spark-system
+  labels:
+    kubernetes.io/metadata.name: spark-system
+    app.kubernetes.io/part-of: spark-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: spark
+  labels:
+    kubernetes.io/metadata.name: spark
+    app.kubernetes.io/part-of: spark-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

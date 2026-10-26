@@ -38,7 +38,7 @@ if [[ ! -f "$TLS_KEY" ]] || [[ ! -f "$TLS_CERT" ]]; then
         -nodes \
         -sha256 \
         -subj "/CN=distributed.local" \
-        -addext "subjectAltName=DNS:distributed.local,DNS:kagent.local,DNS:iam.local,DNS:*.argo.local,DNS:cd.argo.local,DNS:workflows.argo.local,DNS:events.argo.local,DNS:agentgateway.local,DNS:opensearch.local"
+        -addext "subjectAltName=DNS:distributed.local,DNS:kagent.local,DNS:iam.local,DNS:*.argo.local,DNS:cd.argo.local,DNS:workflows.argo.local,DNS:events.argo.local,DNS:agentgateway.local,DNS:opensearch.local,DNS:polaris.local,DNS:spark.local,DNS:spark-connect.local"
     echo "TLS cert: $TLS_CERT"
     echo "TLS key:  $TLS_KEY"
 else

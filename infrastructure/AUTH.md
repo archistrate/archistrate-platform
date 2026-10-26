@@ -168,6 +168,17 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **OpenSearch** securityconfig / platform config | `securityadmin` Job, `opensearch-config` Job → REST | mTLS: `CN=opensearch-admin` (`adminDn`, super-admin), `CN=opensearch-config` (→ `all_access`) | cert-manager Certificates from `platform-internal-ca` | `plugins.security.authcz.admin_dn`; `roles_mapping.yml` | — |
 | **OpenSearch** node ↔ node | transport `:9300` | mTLS (`nodesDn: CN=opensearch-node`) | cert-manager `opensearch-node-tls` (hot-reloaded) | `plugins.security.nodes_dn` | — |
 | **Data Prepper** → OpenSearch | opensearch sink → `opensearch:9200` (`rag-platform`) | **mTLS client cert** `CN=data-prepper` (clientcert authc; sink `authentication.client_certificate`, Data Prepper ≥ 2.16) | cert-manager `data-prepper-client-tls` | `roles_mapping.yml` user `data-prepper` → `platform_rag_write` | — |
+| **Spark History Server** (UI) | Human → kgateway → oauth2-proxy → History Server `:18080` | OIDC auth code at **oauth2-proxy** (PKCE) | `spark-history-oauth2-proxy` via ESO (`spark-local-vault` → AWS SM `devenv-<env>/spark` `spark-history-oidc-client-secret`/`-cookie-secret`) | Proxy `allowed-groups: spark-history-viewer` (groups `spark-users`, `lakehouse-admins`); **NetworkPolicy**: :18080 only from the proxy, :4180 only from `kgateway-system` | `spark-history` (STANDARD, `microprofile-jwt`) |
+| **Spark Connect** (gRPC) | User / notebook / agent → kgateway (`spark-connect.<host>:443`) → Spark Connect `:15002` | **Keycloak JWT** (`Authorization: Bearer`, gRPC metadata) validated **at kgateway** (`GatewayExtension` JWT provider, Strict, in-cluster JWKS, public `iss`); users obtain it with the **device flow** | User's token (`scripts/spark/spark-connect-token.sh`) | `TrafficPolicy` CEL RBAC: `'spark-connect-user' in …jwt_authn.payload.groups`; **NetworkPolicy** :15002 only from `kgateway-system`. The server's own catalog/Kafka identity is `spark` (no end-user propagation) | `spark-connect` (public, DEVICE — enabled by `sync-keycloak-realm.sh`) |
+| **Spark jobs** → Polaris | Driver (Iceberg REST client / Polaris Spark client) → `polaris:8181/api/catalog` | **OAuth2 client credentials** against Keycloak (`oauth2-server-uri`, scope `microprofile-jwt`); Polaris validates the JWT (mixed auth, JWKS) | `spark-platform-credentials/polaris-credential` (`spark:<secret>`, ESO) injected as `-Dspark.sql.catalog.lakehouse.credential` via `SPARK_SUBMIT_OPTS` — never in the SparkApplication; redacted in the Spark UI | Polaris principal = `preferred_username` (`service-account-spark`, pre-created by the config Job); `groups` `polaris-lakehouse-writer` → `PRINCIPAL_ROLE:lakehouse-writer` → catalog role `content-writer` (`CATALOG_MANAGE_CONTENT`) | `spark` (SERVICE_ACCOUNT; realm role via annotation + `sync-keycloak-realm.sh`) |
+| **Spark jobs** → Kafka | Drivers/executors → `internal` listener :9096 | **OAuth-over-PLAIN** (as Data Prepper) | `spark-platform-credentials/kafka-sasl-password` (same `spark` secret) + Strimzi CA copy `spark-kafka-ca` | KafkaUser `spark` ACLs (Read `app-events`; Read/Write `spark.*`; groups `spark*`); `networkPolicyPeers`: `spark` pods with `spark-role` driver/executor | `spark` |
+| **Spark** → S3 (dev/prod) | Drivers + executors (SA `spark`), History Server (SA `spark-history-server`) → lakehouse bucket | **EKS Pod Identity** (AWS SDK v2 default chain, S3A) for Delta/event logs/checkpoints; **Polaris-vended**, table-scoped STS credentials for Iceberg | Terraform `pod-identity-role` | IAM: `spark` rw on the bucket; `spark-history` read/delete on `spark-events/` only | — |
+| **Argo Workflows** → Spark | `spark-submit` step (SA `argo-workflows`) → K8s API in `spark` | ServiceAccount token | K8s | `Role argo-workflows-spark-submit` (`sparkapplications` create/get/list/watch/delete, `pods`, `pods/log` get) | — |
+| **Spark operator** → K8s | `spark-system/spark-operator` → watched namespaces | ServiceAccount token | K8s | Chart ClusterRole (pods/services/configmaps/PVCs/HTTPRoutes/…); drivers use the `spark` SA + workload ClusterRole (patched: `deletecollection`) | — |
+| **Polaris** admin | config Job / break-glass → management API | **Internal** Polaris token (mixed auth): root principal client credentials, `Polaris-Realm: POLARIS` | `polaris-root-credentials` via ESO (`polaris-local-vault` → AWS SM `devenv-<env>/polaris`); token-broker RSA pair `polaris-token-broker` | `service_admin` (root) | — |
+| **Polaris** REST (users/engines) | Anyone with a realm token → `polaris.<host>/api/{catalog,management}` | Keycloak JWT (as Spark above); unauthenticated → 401 | Caller's token | Principal must exist in Polaris + realm roles `polaris-lakehouse-{admin,writer,reader}`; **NetworkPolicy** :8181 from `spark`, `polaris`, `kgateway-system` | (caller's client) |
+| **Polaris** → S3 (dev/prod) | Polaris (SA `polaris`) → STS → catalog role | **EKS Pod Identity** → `sts:AssumeRole` of `<prefix>-polaris-lakehouse-catalog` (trusts only the Polaris role) | Terraform | Catalog role rw on the lakehouse bucket; Polaris vends down-scoped session creds per table | — |
+| **Polaris** → Postgres | server + bootstrap Job → CNPG `polaris-db` | SCRAM-SHA-256 | CNPG-generated `polaris-db-app` | DB owner `polaris`; **NetworkPolicy** `polaris-db` | — |
 | **cert-manager** (platform PKI) | Products → `ClusterIssuer platform-internal-ca`; clients trust via `platform-ca-bundle` | X.509 issuance (root CA in `cert-manager`), trust-manager CA distribution | Secret `platform-internal-ca` (root key, never leaves `cert-manager`) | Namespace label `platform.devenv/trust-bundle: "true"` selects bundle targets | — |
 | **External Secrets** | ESO → secret backend | kind: K8s ServiceAccount token (`kubernetes` provider). dev/prod: **EKS Pod Identity** | — | kind: `Role` granting `get` on the `*-local-vault` Secret only. dev/prod: IAM on `devenv-<env>/*` | — |
 | **kgateway** (edge) | Browser/CLI → `*.local` / `*.<env>.example.com` | TLS server auth only (self-signed on kind; CA-signed in dev/prod); TLS **passthrough** for Kafka | `distributed-tls` Secret (kind) | None at the edge — auth is per app behind it | — |
@@ -424,6 +435,54 @@ sequenceDiagram
 
 ---
 
+### 3.6 oauth2-proxy in front of the app — Spark History Server
+
+Same shape as §3.3: the Spark History Server has no OIDC, so
+`spark-history-oauth2-proxy` (client `spark-history`, PKCE, scope
+`microprofile-jwt`) admits only users whose `groups` contain
+`spark-history-viewer` (groups `spark-users`, `lakehouse-admins`), and a
+NetworkPolicy makes the proxy the only way to :18080. The History Server shows
+**every** platform application (event logs on the lakehouse volume / S3);
+running drivers' own UIs are deliberately not published (one route per ephemeral
+driver would bypass SSO — use `kubectl port-forward` for live debugging).
+Verified on kind with a scripted Keycloak login (seeded `argocd-admin` →
+`lakehouse-admins`). Files:
+[kind/spark/manifests/history-server.yaml](environments/kind/spark/manifests/history-server.yaml),
+[networking.yaml](environments/kind/spark/manifests/networking.yaml).
+
+### 3.7 Gateway-enforced JWT for a protocol without auth — Spark Connect
+
+Spark Connect (gRPC) has no authentication of its own, so **kgateway is the
+enforcement point** and the NetworkPolicy makes it the only way in:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as User CLI / notebook
+  participant KC as Keycloak (iam host)
+  participant GW as kgateway (TLS, JWT filter + RBAC)
+  participant SC as Spark Connect :15002
+  U->>KC: device authorization (client spark-connect, scope microprofile-jwt)
+  KC-->>U: access token (groups: spark-connect-user ...)
+  U->>GW: gRPC + authorization: Bearer token
+  GW->>GW: verify signature (in-cluster JWKS) + iss
+  GW->>GW: CEL: 'spark-connect-user' in payload.groups
+  GW->>SC: h2c (NetworkPolicy: only kgateway-system)
+  SC-->>U: results (catalog/Kafka access as the `spark` identity)
+```
+
+- `GatewayExtension keycloak-jwt` (JWT provider, Strict) + `TrafficPolicy
+  spark-connect` (`jwtAuth` + `rbac`) attached to an **HTTPRoute** on
+  `/spark.connect.SparkConnectService/` — kgateway TrafficPolicies cannot target
+  `GRPCRoute` (verified), and gRPC is plain HTTP/2 to an `h2c` backend.
+- `ReferenceGrant` in `keycloak` lets the GatewayExtension use the in-cluster
+  `keycloak-service` for JWKS.
+- The public `spark-connect` client uses the **device flow**
+  (`scripts/spark/spark-connect-token.sh`); the operator ignores `DEVICE` in
+  `loginFlows`, so `sync-keycloak-realm.sh` enables the grant.
+- Verified on kind: no token → gRPC `UNAUTHENTICATED` (16), token without the
+  role → `PERMISSION_DENIED` (7), with the role → reaches Spark Connect.
+
 ## 4. Machine-to-machine (M2M) patterns
 
 ### 4.1 Kafka — client credentials + SASL/OAUTHBEARER
@@ -611,6 +670,51 @@ Files: [kind/opensearch/manifests/data-prepper](environments/kind/opensearch/man
 `devenv-<env>/opensearch`, while the Strimzi CA copy keeps its in-cluster
 `kubernetes`-provider SecretStore).
 
+### 4.8 Spark → Polaris (lakehouse catalog) — client credentials + principal mapping
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant D as Spark driver (SA spark)
+  participant KC as Keycloak (token endpoint)
+  participant P as Polaris (mixed auth)
+  participant S3 as Lakehouse storage
+  Note over D: SPARK_SUBMIT_OPTS -Dspark.sql.catalog.lakehouse.credential=spark:secret (from Secret)
+  D->>KC: client_credentials (client spark, scope microprofile-jwt)
+  KC-->>D: JWT preferred_username=service-account-spark, groups=[polaris-lakehouse-writer]
+  D->>P: Iceberg REST / generic-table call + Bearer JWT
+  P->>P: JWKS signature check, principal by name, polaris-* -> PRINCIPAL_ROLE:*
+  P-->>D: table metadata (+ vended, table-scoped S3 creds on EKS)
+  D->>S3: data files (Iceberg: vended creds; Delta/event logs: Pod Identity)
+```
+
+- **Double gate**: the principal (`service-account-spark`) and its principal-role
+  grants must exist in Polaris (config Job payload, CENTRAL like Kafka users)
+  **and** the realm role must be in the token. Roles absent from either side
+  have no effect.
+- **No secret in any manifest**: the driver pod template reads
+  `spark-platform-credentials` into env, and Kubernetes `$(VAR)` expansion builds
+  `SPARK_SUBMIT_OPTS`; SparkConf loads `spark.*` system properties. The Spark UI
+  shows it as `*********(redacted)` (`spark.redaction.regex` adds `credential`).
+- **Issuer**: kind tokens are minted in-cluster (`iss` http://iam.local:8080/…),
+  so Polaris skips the issuer check on kind (signature + expiry + principal
+  existence still enforced); dev/prod engines use the CA-signed public token
+  endpoint and Polaris pins `iss`.
+- Root (internal Polaris tokens) is reserved for the config Job and break-glass.
+- Verified on kind end to end (Argo `spark-platform-smoke`: Iceberg + Delta
+  tables); the management API correctly returns 403 for `lakehouse-writer`.
+
+### 4.9 Spark → Kafka and S3
+
+Spark's Kafka source/sink uses **OAuth-over-PLAIN** on `internal` exactly like
+Data Prepper (§4.7) with the same `spark` client secret
+(`spark-platform-credentials/kafka-sasl-password`) and the Strimzi CA copy
+`spark-kafka-ca` (mounted on drivers **and** executors — consumers run on
+executors). On EKS, drivers and executors both run as SA `spark`
+(`spark.kubernetes.authenticate.executor.serviceAccountName`) so S3A gets the
+Pod Identity role; Iceberg uses Polaris-vended credentials instead
+(`X-Iceberg-Access-Delegation: vended-credentials`).
+
 ---
 
 ## 5. Platform & infrastructure auth
@@ -644,6 +748,7 @@ sequenceDiagram
 | `keycloak-db` | SCRAM-SHA-256, `pg_hba host all all all scram-sha-256` (no TLS yet; `hostssl` + client certs planned) | `keycloak-db-app` (ESO); `keycloak-db-superuser` break-glass DBA | **NetworkPolicy** `allow-only-keycloak-to-postgres` |
 | `kagent-db` | SCRAM-SHA-256 | CNPG-generated `kagent-db-app` (mounted as URI file) | — |
 | Argo Workflows DB | CNPG app owner `argo_workflows`, superuser disabled | CNPG-generated | — |
+| `polaris-db` | SCRAM-SHA-256 | CNPG-generated `polaris-db-app` (JDBC URI) | **NetworkPolicy** `polaris-db` (server, bootstrap Job, CNPG peers, `cnpg-system`) |
 
 ### 5.3 External Secrets — how secrets reach the cluster
 
@@ -678,7 +783,7 @@ agentgateway, Argo Workflows) when there is no shared vault entry to keep in syn
 | Argo CD controller | Namespace-scoped install (`createClusterRoles: false`); per-product `Role` in each prereq bundle; narrow bootstrap `ClusterRole` for CRDs/webhooks/namespaces/PVs | `environments/<env>/<product>/manifests/prereq/argocd-rbac.yaml`, [bootstrap/templates/cluster-rbac.yaml](bootstrap/templates/cluster-rbac.yaml) |
 | Argo CD projects | AppProject `<env>` (destination allow-list); scoped `keycloak-tenant` with empty `clusterResourceWhitelist` | [environments/kind/bootstrap/values.yaml](environments/kind/bootstrap/values.yaml) |
 | SA issuer discovery (kind) | `system:service-account-issuer-discovery` bound to `system:unauthenticated` so OpenSearch can fetch the SA JWKS (public keys only) | [kind/opensearch/manifests/security/k8s-issuer-discovery.yaml](environments/kind/opensearch/manifests/security/k8s-issuer-discovery.yaml) |
-| AWS controllers | EKS Pod Identity, one IAM role per ServiceAccount (ESO, EBS CSI, LB controller, cluster-autoscaler, external-dns, `argo-workflows`, `argo-workflows-server`) | [terraform/modules/platform/main.tf](terraform/modules/platform/main.tf) |
+| AWS controllers & workloads | EKS Pod Identity, one IAM role per ServiceAccount (ESO, EBS CSI, LB controller, cluster-autoscaler, external-dns, `argo-workflows`, `argo-workflows-server`, `opensearch`, `spark`, `spark-history-server`, `polaris` → assumes `<prefix>-polaris-lakehouse-catalog`) | [terraform/modules/platform/main.tf](terraform/modules/platform/main.tf) |
 | Image pulls | Node-level (kind kubelet `config.json` → GHCR; EKS node role → ECR). No `imagePullSecrets`. | `kind/scripts/deploy-kind.sh`, Terraform node groups |
 | CI → AWS | GitHub Actions OIDC (`id-token: write`) → `vars.AWS_TERRAFORM_ROLE_ARN` | [.github/workflows/terraform-plan.yml](../.github/workflows/terraform-plan.yml) |
 | CI → GHCR | `GITHUB_TOKEN` (`packages: write`); PRs via `MIRROR_IMAGES_PR_TOKEN` | [.github/workflows/mirror-images.yml](../.github/workflows/mirror-images.yml) |
@@ -698,7 +803,12 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `opensearch-dashboards` (`opensearch`) | Dashboards :5601 | `kgateway-system` only |
 | `opensearch-mcp-server` (`opensearch`) | MCP server :9900 | `agentgateway` only |
 | `kagent-agentgateway-egress` (`kagent`) | kagent identity proxy :8080 | `kagent`, `kagent-system` |
-| `kafka-network-policy-kafka` (Strimzi-generated, `kafka`) | Kafka brokers | :9090/:9091 Strimzi components only; :9095 `kgateway-system` only; :9096 Data Prepper pods in `opensearch` only (`networkPolicyPeers`) |
+| `kafka-network-policy-kafka` (Strimzi-generated, `kafka`) | Kafka brokers | :9090/:9091 Strimzi components only; :9095 `kgateway-system` only; :9096 Data Prepper pods in `opensearch` and Spark driver/executor pods in `spark` (`networkPolicyPeers`) |
+| `default-deny-ingress` + `spark-workloads` (`spark`) | Spark drivers/executors | each other (any port); driver :4040 from `monitoring` (+ VPC CIDR on EKS for AMP) |
+| `spark-history-server` / `spark-history-oauth2-proxy` (`spark`) | History Server :18080 / proxy :4180 | proxy only / `kgateway-system` only |
+| `spark-connect` (`spark`) | Spark Connect :15002 | `kgateway-system` only (the JWT enforcement point) |
+| `spark-kubernetes-operator` (chart, `spark-system`) | operator probes :19091 / metrics :19090 | kubelet / `monitoring` (+ VPC CIDR on EKS) |
+| `default-deny-ingress` + `polaris-server` + `polaris-db` (`polaris`) | Polaris :8181 / :8182, DB :5432 | :8181 from `spark`, `polaris`, `kgateway-system`; :8182 from `monitoring`; DB as §5.2 |
 
 Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
 `enableNetworkPolicy` ([terraform/modules/eks-addons/main.tf](terraform/modules/eks-addons/main.tf)).
@@ -733,6 +843,9 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
 | OpenSearch Dashboards OIDC TLS | `NODE_TLS_REJECT_UNAUTHORIZED=0` (self-signed `iam.local`; Dashboards→OpenSearch still verified) | removed |
 | Internal TLS | cert-manager `platform-internal-ca` | same (prod: consider an external KMS/Private CA issuer) |
 | NetworkPolicy enforcement | kindnet | VPC CNI with `enableNetworkPolicy` |
+| Polaris JWT issuer | `quarkus.oidc.token.issuer=any` (in-cluster tokens carry `http://iam.local:8080/…`) | pinned to the public issuer; Spark fetches tokens from the CA-signed public endpoint |
+| Lakehouse storage auth | shared RWX volume (UID 185 for Spark and Polaris) | S3: Pod Identity (Spark, History Server) + Polaris-vended STS credentials (Iceberg) |
+| Spark Connect | element commented out (enable to test) | enabled; same gateway JWT/RBAC |
 
 ---
 
@@ -763,6 +876,19 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
   deletes product-owned `KeycloakOIDCClient`s; authenticate with the operator
   service account (`keycloak-admin`).
 - kind secrets are committed placeholders (`change-me-*`) by design.
+- Spark Connect: end-user identity stops at the gateway — the server reaches
+  Polaris/Kafka as the shared `spark` identity (no per-user catalog ACLs, no
+  OBO). Per-team isolation = a team namespace + its own Keycloak client and
+  Polaris principal (hybrid model). Spark Connect has no per-session isolation
+  between authorized users.
+- Polaris: human principals must be pre-created in the config payload
+  (principals are not auto-provisioned from tokens); token `audiences` are not
+  checked (any `platform` realm token with a known principal works); on kind
+  the issuer check is off (see §4.8).
+- Spark History Server: every `spark-history-viewer` sees every application
+  (no `spark.acls.enable` / per-app view ACLs yet).
+- `spark-connect` device grant and the `spark` service-account role both depend
+  on `sync-keycloak-realm.sh` (operator admin API v2 limitations).
 - OpenSearch: Keycloak-JWT domain and Dashboards SSO not yet verified on the full
   kind cluster; Dashboards in-cluster hop is HTTP (NetworkPolicy-restricted);
   operator uses basic `admin` (mTLS `operatorClientCert` possible); OBO + DLS is
@@ -790,6 +916,8 @@ exercising JWT validation without Keycloak. Not used in dev/prod.
    annotation `platform.devenv/service-account-realm-roles` and run
    `scripts/bootstrap/sync-keycloak-realm.sh <env>` once the client exists
    (grants the roles; Keycloak 26.7's client API v2 can't).
+   Public CLI clients (`loginFlows: [DEVICE]`, no `auth`) likewise need the
+   sync script to enable the device grant (e.g. `spark-connect`).
 3. **Roles/groups**: if the app authorizes on roles, add a realm role + group +
    `microprofile-jwt` scope mapping to every env's realm import, then apply it to
    existing realms with `scripts/bootstrap/sync-keycloak-realm.sh <env>`. It runs
@@ -799,6 +927,13 @@ exercising JWT validation without Keycloak. Not used in dev/prod.
 5. **No native OIDC?** put an oauth2-proxy in front (§3.3), restrict with
    `allowed-groups`, and make sure the upstream isn't reachable around the proxy.
 6. **Resource server?** validate JWTs via in-cluster JWKS and the public `iss`.
+6a. **Protocol without auth (gRPC, raw TCP-ish APIs)?** enforce at kgateway:
+   `GatewayExtension` JWT provider + `TrafficPolicy` `jwtAuth` + CEL `rbac` on an
+   **HTTPRoute** (not GRPCRoute), and a NetworkPolicy so the gateway is the only
+   way in (§3.7, Spark Connect).
+6b. **Secrets for a JVM engine without env substitution?** inject `-D` system
+   properties via `SPARK_SUBMIT_OPTS`/`JAVA_OPTS` built from Secret env vars with
+   Kubernetes `$(VAR)` expansion; never put them in a CR (§4.8).
 7. **Cloud access?** EKS Pod Identity role in Terraform — no static keys.
 7a. **Internal TLS?** issue from `ClusterIssuer platform-internal-ca`; clients trust
    ConfigMap `platform-ca-bundle` (namespace label `platform.devenv/trust-bundle`).

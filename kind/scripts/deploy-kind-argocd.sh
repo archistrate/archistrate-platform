@@ -54,7 +54,9 @@ mkdir -p \
     "$LOCAL_MOUNT/kagent-db-data/instance-2" \
     "$LOCAL_MOUNT/opensearch-data/node-0" \
     "$LOCAL_MOUNT/opensearch-data/node-1" \
-    "$LOCAL_MOUNT/opensearch-data/node-2"
+    "$LOCAL_MOUNT/opensearch-data/node-2" \
+    "$LOCAL_MOUNT/polaris-db-data/instance-1" \
+    "$LOCAL_MOUNT/lakehouse-data"
 # Let the non-root pod UIDs create their data inside these mounts. Done here —
 # before any pod starts and while you still own these freshly-created dirs (so
 # NO sudo is needed). Local dev only — do NOT use loose permissions on real
@@ -72,7 +74,9 @@ chmod 777 \
     "$LOCAL_MOUNT/kagent-db-data/instance-2" \
     "$LOCAL_MOUNT/opensearch-data/node-0" \
     "$LOCAL_MOUNT/opensearch-data/node-1" \
-    "$LOCAL_MOUNT/opensearch-data/node-2"
+    "$LOCAL_MOUNT/opensearch-data/node-2" \
+    "$LOCAL_MOUNT/polaris-db-data/instance-1" \
+    "$LOCAL_MOUNT/lakehouse-data"
 
 # Wipe persisted local data that cannot survive a from-scratch recreate. The pods
 # write these dirs as NON-ROOT UIDs (Kafka 1001, NATS 1000, Postgres 26), so a
@@ -90,12 +94,17 @@ chmod 777 \
 #   * OpenSearch persists its cluster UUID + security index; a fresh
 #     OpenSearchCluster bootstraps a NEW cluster (new admin certs/passwords) and
 #     the old data nodes would refuse to join it.
+#   * Polaris DB (CNPG) + the shared lakehouse: a fresh polaris-db has an empty
+#     catalog, so the lakehouse files (Iceberg metadata, Delta logs, event logs,
+#     checkpoints) it no longer references are wiped with it — catalog and data
+#     must stay consistent.
 docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c '
   rm -rf /data/strimzi-kafka-data/node-0/* /data/strimzi-kafka-data/node-1/* /data/strimzi-kafka-data/node-2/* \
          /data/argo-events-jetstream-data/node-0/* /data/argo-events-jetstream-data/node-1/* /data/argo-events-jetstream-data/node-2/* \
          /data/keycloak-db-data/instance-1/* /data/keycloak-db-data/instance-2/* \
          /data/kagent-db-data/instance-1/* /data/kagent-db-data/instance-2/* \
-         /data/opensearch-data/node-0/* /data/opensearch-data/node-1/* /data/opensearch-data/node-2/*' 2>/dev/null || true
+         /data/opensearch-data/node-0/* /data/opensearch-data/node-1/* /data/opensearch-data/node-2/* \
+         /data/polaris-db-data/instance-1/* /data/lakehouse-data/*' 2>/dev/null || true
 
 # --- Host kernel prerequisite: vm.max_map_count (OpenSearch) ----------------
 # kind nodes share the HOST kernel and vm.max_map_count is not namespaced, so
@@ -135,6 +144,9 @@ fill_mount /opt/kagent-db-data/instance-2 "$LOCAL_MOUNT/kagent-db-data/instance-
 fill_mount /opt/opensearch-data/node-0 "$LOCAL_MOUNT/opensearch-data/node-0"
 fill_mount /opt/opensearch-data/node-1 "$LOCAL_MOUNT/opensearch-data/node-1"
 fill_mount /opt/opensearch-data/node-2 "$LOCAL_MOUNT/opensearch-data/node-2"
+fill_mount /opt/polaris-db-data/instance-1 "$LOCAL_MOUNT/polaris-db-data/instance-1"
+# Same host dir on all three workers (fill_mount replaces every occurrence).
+fill_mount /opt/lakehouse-data "$LOCAL_MOUNT/lakehouse-data"
 
 # --- Node-level GHCR auth (kubelet config.json) -----------------------------
 # Generate a Docker config.json from the LOCAL GHCR creds and mount it into the

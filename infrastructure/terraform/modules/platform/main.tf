@@ -6,8 +6,9 @@
 # differ. It builds: VPC -> EKS -> baseline addons -> ECR repos -> the
 # workload-identity IAM roles (EKS Pod Identity) that GitOps workloads assume
 # (External Secrets, EBS CSI, AWS Load Balancer Controller, Cluster Autoscaler,
-# ExternalDNS, Argo Workflows artifacts, OpenSearch snapshots) + the Argo
-# Workflows artifact and OpenSearch snapshot buckets + observability (AMP
+# ExternalDNS, Argo Workflows artifacts, OpenSearch snapshots, Spark, Spark
+# History Server, Polaris) + the Argo Workflows artifact, OpenSearch snapshot
+# and Spark/Polaris lakehouse buckets + observability (AMP
 # workspace/scraper/alerting + Amazon Managed Grafana).
 # ===========================================================================
 
@@ -29,6 +30,24 @@ locals {
   opensearch_snapshots_bucket = "${var.name_prefix}-opensearch-snapshots"
   opensearch_namespace        = "opensearch"
   opensearch_service_account  = "opensearch"
+
+  # Spark + Polaris lakehouse. The bucket name must match the s3a:// / s3://
+  # locations in environments/<env>/spark/manifests/argo-workflows/defaults.json,
+  # spark/history-server.yaml, spark/manifests/spark-connect/server.yaml and
+  # polaris/manifests/config/files/polaris.json. SA names: `spark` (the operator
+  # chart's workloadResources.serviceAccount — drivers AND executors),
+  # `spark-history-server` (history-server.yaml), `polaris` (polaris chart
+  # serviceAccount.name).
+  spark_lakehouse_bucket        = "${var.name_prefix}-spark-lakehouse"
+  spark_namespace               = "spark"
+  spark_service_account         = "spark"
+  spark_history_service_account = "spark-history-server"
+  polaris_namespace             = "polaris"
+  polaris_service_account       = "polaris"
+  # Deterministic names break the role <-> trust-policy cycle between the
+  # Polaris pod role and the catalog role it assumes.
+  polaris_pod_role_name     = "${var.name_prefix}-polaris"
+  polaris_catalog_role_name = "${var.name_prefix}-polaris-lakehouse-catalog"
 }
 
 # --- Networking -------------------------------------------------------------
@@ -467,6 +486,222 @@ module "opensearch_snapshots_role" {
   namespace       = local.opensearch_namespace
   service_account = local.opensearch_service_account
   policy_json     = data.aws_iam_policy_document.opensearch_snapshots.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# --- Spark / Polaris lakehouse (S3) ---------------------------------------------
+# One bucket per environment holds the lakehouse:
+#   warehouse/      Iceberg tables (Polaris catalog `lakehouse`, s3://)
+#   delta/          Delta tables (Polaris generic tables, s3a://)
+#   spark-events/   Spark event logs (Spark History Server)
+#   checkpoints/    structured-streaming checkpoints
+# Versioning stays OFF: Iceberg/Delta keep their own snapshots/versions and
+# expire them (table maintenance); S3 versions would only retain dead files.
+resource "aws_s3_bucket" "spark_lakehouse" {
+  bucket        = local.spark_lakehouse_bucket
+  force_destroy = var.spark_lakehouse_force_destroy
+  tags          = var.tags
+}
+
+resource "aws_s3_bucket_ownership_controls" "spark_lakehouse" {
+  bucket = aws_s3_bucket.spark_lakehouse.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "spark_lakehouse" {
+  bucket = aws_s3_bucket.spark_lakehouse.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "spark_lakehouse" {
+  bucket                  = aws_s3_bucket.spark_lakehouse.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "spark_lakehouse" {
+  bucket = aws_s3_bucket.spark_lakehouse.id
+  rule {
+    id     = "abort-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+  # Event logs are also pruned by the History Server cleaner; this is the
+  # backstop for logs of apps it never saw.
+  rule {
+    id     = "expire-spark-event-logs"
+    status = "Enabled"
+    filter {
+      prefix = "spark-events/"
+    }
+    expiration {
+      days = var.spark_event_log_retention_days
+    }
+  }
+}
+
+data "aws_iam_policy_document" "spark_lakehouse_bucket" {
+  statement {
+    sid     = "DenyInsecureTransport"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.spark_lakehouse.arn,
+      "${aws_s3_bucket.spark_lakehouse.arn}/*",
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "spark_lakehouse" {
+  bucket = aws_s3_bucket.spark_lakehouse.id
+  policy = data.aws_iam_policy_document.spark_lakehouse_bucket.json
+
+  depends_on = [aws_s3_bucket_public_access_block.spark_lakehouse]
+}
+
+# Read/write on the given key prefixes of the lakehouse bucket (S3A + Iceberg
+# S3FileIO incl. multipart uploads).
+data "aws_iam_policy_document" "spark_lakehouse_rw" {
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"]
+    resources = [aws_s3_bucket.spark_lakehouse.arn]
+  }
+  statement {
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject",
+      "s3:AbortMultipartUpload",
+      "s3:ListMultipartUploadParts",
+    ]
+    resources = ["${aws_s3_bucket.spark_lakehouse.arn}/*"]
+  }
+}
+
+# Spark drivers AND executors (both run as spark/spark — platform defaults set
+# spark.kubernetes.authenticate.executor.serviceAccountName). Delta tables,
+# event logs and checkpoints use these credentials directly (S3A, AWS SDK v2
+# default chain -> Pod Identity); Iceberg tables get short-lived, table-scoped
+# credentials VENDED by Polaris instead.
+module "spark_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-spark"
+  namespace       = local.spark_namespace
+  service_account = local.spark_service_account
+  policy_json     = data.aws_iam_policy_document.spark_lakehouse_rw.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# The History Server reads event logs and its cleaner deletes expired ones —
+# scoped to the spark-events/ prefix only.
+data "aws_iam_policy_document" "spark_history" {
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+    resources = [aws_s3_bucket.spark_lakehouse.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["spark-events", "spark-events/*"]
+    }
+  }
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:GetObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.spark_lakehouse.arn}/spark-events/*"]
+  }
+}
+
+module "spark_history_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-spark-history"
+  namespace       = local.spark_namespace
+  service_account = local.spark_history_service_account
+  policy_json     = data.aws_iam_policy_document.spark_history.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# --- Polaris catalog storage access (credential vending) ------------------------
+# Polaris writes Iceberg metadata and VENDS down-scoped temporary credentials
+# to engines by assuming this role (catalog storageConfigInfo.roleArn in
+# polaris/manifests/config/files/polaris.json) with an inline session policy
+# restricted to one table's location. Only the Polaris pod role may assume it.
+data "aws_iam_policy_document" "polaris_catalog_trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole", "sts:TagSession"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:${local.partition}:iam::${local.account_id}:root"]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:${local.partition}:iam::${local.account_id}:role/${local.polaris_pod_role_name}"]
+    }
+  }
+}
+
+resource "aws_iam_role" "polaris_catalog" {
+  name               = local.polaris_catalog_role_name
+  assume_role_policy = data.aws_iam_policy_document.polaris_catalog_trust.json
+  tags               = var.tags
+}
+
+resource "aws_iam_role_policy" "polaris_catalog" {
+  name   = "lakehouse-rw"
+  role   = aws_iam_role.polaris_catalog.id
+  policy = data.aws_iam_policy_document.spark_lakehouse_rw.json
+}
+
+data "aws_iam_policy_document" "polaris_pod" {
+  statement {
+    effect    = "Allow"
+    actions   = ["sts:AssumeRole", "sts:TagSession"]
+    resources = ["arn:${local.partition}:iam::${local.account_id}:role/${local.polaris_catalog_role_name}"]
+  }
+}
+
+module "polaris_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = local.polaris_pod_role_name
+  namespace       = local.polaris_namespace
+  service_account = local.polaris_service_account
+  policy_json     = data.aws_iam_policy_document.polaris_pod.json
   tags            = var.tags
 
   depends_on = [module.eks_addons]

@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# WorkflowTemplate `spark-kafka-to-lakehouse` — batch-incremental Kafka ingest:
+# drains a topic of the platform Kafka cluster (since the last checkpoint) into
+# an Iceberg table in the Polaris `lakehouse` catalog, then exits
+# (trigger available-now). Schedule it with a CronWorkflow / trigger it from an
+# Argo Events Sensor, e.g.:
+#   argo submit -n argo-workflows-system --from workflowtemplate/spark-kafka-to-lakehouse \
+#     -p topic=app-events -p table=streaming.app_events --watch
+#
+# Kafka access = the Keycloak `spark` service-account client on the `internal`
+# listener (OAuth-over-PLAIN); topic ACLs come from KafkaUser `spark` in the
+# kafka tier — add a topic there before ingesting it.
+# For CONTINUOUS streaming, run kafka_to_lakehouse.py as a long-lived
+# SparkApplication instead (--trigger "processing-time=30 seconds",
+# restartPolicy Always) — see platforms/spark/README.md "Streaming".
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: spark-kafka-to-lakehouse
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  entrypoint: ingest
+  arguments:
+    parameters:
+      - name: topic
+        value: app-events
+      - name: table
+        description: <namespace>.<table> in the lakehouse catalog.
+        value: streaming.app_events
+      - name: startingOffsets
+        value: earliest
+  templates:
+    - name: ingest
+      steps:
+        - - name: kafka-to-lakehouse
+            templateRef: { name: spark-submit, template: spark-submit }
+            arguments:
+              parameters:
+                - { name: appName, value: "{{workflow.name}}" }
+                - { name: mainApplicationFile, value: "local:///opt/spark/platform/jobs/kafka_to_lakehouse.py" }
+                - name: arguments
+                  value: >-
+                    ["--topic", "{{workflow.parameters.topic}}",
+                     "--table", "{{workflow.parameters.table}}",
+                     "--starting-offsets", "{{workflow.parameters.startingOffsets}}",
+                     "--trigger", "available-now"]
+                - { name: timeoutSeconds, value: "3600" }

@@ -1,0 +1,248 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — spark tier (dev). EXPLICIT / static.
+#
+# Apache Spark on Kubernetes = the Apache Spark Kubernetes Operator (ASF,
+# cluster-wide, spark-system) + the platform-shared data plane in `spark`
+# (HYBRID model: teams may onboard their own namespaces to the operator).
+# Batch jobs are submitted by Argo Workflows (WorkflowTemplate spark-submit),
+# not by GitOps; GitOps owns the long-running pieces.
+#
+#   wave -2  prereq           namespaces spark-system + spark, Argo CD RBAC,
+#                             shared lakehouse PV/PVC (dev)
+#   wave  0  operator         spark-kubernetes-operator chart (CRDs
+#                             SparkApplication/SparkCluster, operator, `spark`
+#                             workload SA + RBAC in watched namespaces)
+#   wave  0  keycloak-client  product-owned KeycloakOIDCClients spark (service
+#                             account: Polaris + Kafka), spark-history (SSO),
+#                             spark-connect (public, device flow) -> `keycloak`
+#   wave  0  secrets          ExternalSecrets: platform credentials, History
+#                             Server oauth2-proxy
+#   wave  1  argo-rbac        argo-workflows SA may manage SparkApplications
+#   wave  1  history-server   Spark History Server + oauth2-proxy
+#   wave  2  spark-connect    Spark Connect SparkApplication + gRPC edge with
+#                             Keycloak JWT/RBAC
+#   wave  3  networking       https://spark.local route + NetworkPolicies
+#   wave  3  argo-workflows   WorkflowTemplates spark-submit / -platform-smoke /
+#                             -kafka-to-lakehouse + platform defaults, delivered
+#                             into argo-workflows-system
+#   wave  4  kafka            Strimzi cluster-CA copy for Kafka streaming
+# The wave-4 element is an optional integration: without the kafka tier it
+# degrades alone. Metrics: AMP scrapes driver/operator pods via prometheus.io
+# annotations; import products/spark/monitoring/dashboards/*.json into AMG.
+#
+# CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
+#   - dev-polaris.yaml        Iceberg REST catalog `lakehouse` (principal
+#                              service-account-spark)
+#   - dev-keycloak.yaml       realm `platform` (clients, polaris-*/spark-* roles)
+#   - dev-shared-infra.yaml   External Secrets Operator
+#   - dev-argo-workflows.yaml Argo Workflows (spark-submit runs there)
+#   Optional: dev-kafka.yaml (KafkaUser spark, `internal` listener peer).
+# AWS prerequisites (Terraform, infrastructure/terraform): S3 bucket
+# devenv-dev-spark-lakehouse, Pod Identity roles spark/spark (drivers +
+# executors) and spark/spark-history-server, the SPOT `spark` node group
+# (workload=spark, taint dedicated=spark) for executors, ECR repos. Secrets:
+# AWS SM entry devenv-dev/spark (keys in manifests/external-secrets.yaml) —
+# there is NO local seeder on EKS. After the first sync of the
+# Keycloak clients run scripts/bootstrap/sync-keycloak-realm.sh dev once
+# (grants the `spark` service account polaris-lakehouse-writer).
+#
+# Branch: each element's `targetRevision` is `main`. To track a pushed branch,
+# either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
+# via ARGOCD_TARGET_REVISION=<branch>.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: dev-spark
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: dev
+    argocd.argoproj.io/tier: spark
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w4"] }]
+  generators:
+    - list:
+        elements:
+          - name: dev-spark-prereq
+            namespace: spark
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/spark/manifests/prereq
+          - name: dev-spark-operator
+            namespace: spark-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/spark-kubernetes-operator
+            releaseName: spark-kubernetes-operator
+            valuesFile: infrastructure/environments/dev/spark/operator-values.yaml
+          # spark OWNS its Keycloak OIDC clients (delivered into the keycloak
+          # namespace), instead of embedding them in the shared realm import.
+          - name: dev-spark-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/spark/manifests
+            directoryInclude: keycloak-client.yaml
+          - name: dev-spark-secrets
+            namespace: spark
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/spark/manifests
+            directoryInclude: external-secrets.yaml
+          - name: dev-spark-argo-rbac
+            namespace: spark
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/spark/manifests
+            directoryInclude: argo-workflows-rbac.yaml
+          - name: dev-spark-history-server
+            namespace: spark
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/spark/manifests
+            directoryInclude: history-server.yaml
+          # Spark Connect (interactive Spark, Keycloak-authenticated gRPC edge).
+          - name: dev-spark-connect
+            namespace: spark
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/spark/manifests/spark-connect
+          - name: dev-spark-networking
+            namespace: spark
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/spark/manifests
+            directoryInclude: networking.yaml
+          # Product-owned Argo Workflows integration (WorkflowTemplates +
+          # platform defaults), delivered into argo-workflows-system.
+          - name: dev-spark-argo-workflows
+            namespace: argo-workflows-system
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/spark/manifests/argo-workflows
+          - name: dev-spark-kafka
+            namespace: spark
+            wave: "4"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/spark/manifests
+            directoryInclude: kafka-integration.yaml
+  template:
+    metadata:
+      name: dev-spark-placeholder
+      labels:
+        argocd.argoproj.io/environment: dev
+        argocd.argoproj.io/tier: spark
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: dev
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

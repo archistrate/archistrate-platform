@@ -1,0 +1,48 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: spark-drivers
+  namespace: spark
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  selector:
+    matchLabels:
+      spark-role: driver
+  namespaceSelector:
+    matchNames:
+      - spark
+  podMetricsEndpoints:
+    - port: spark-ui
+      path: /metrics/prometheus/
+      interval: 30s
+      relabelings: &driverRelabel
+        - sourceLabels: [__meta_kubernetes_pod_label_spark_app_name]
+          targetLabel: spark_app
+        - sourceLabels: [__meta_kubernetes_pod_label_spark_app_selector]
+          targetLabel: spark_app_id
+    - port: spark-ui
+      path: /metrics/executors/prometheus/
+      interval: 30s
+      relabelings: *driverRelabel
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: spark-operator
+  namespace: spark-system
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spark-kubernetes-operator
+  namespaceSelector:
+    matchNames:
+      - spark-system
+  podMetricsEndpoints:
+    - port: metrics-port
+      path: /prometheus
+      interval: 30s

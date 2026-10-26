@@ -1,0 +1,221 @@
+# ---------------------------------------------------------------------------
+# WorkflowTemplate `spark-submit` — run ONE Spark job on the platform and wait
+# for it (product-owned by the spark tier, delivered into the Argo Workflows
+# namespace by the <env>-spark ApplicationSet).
+#
+# Use it from any workflow with templateRef (the reusable unit):
+#
+#   - name: transform
+#     templateRef: { name: spark-submit, template: spark-submit }
+#     arguments:
+#       parameters:
+#         - { name: appName, value: "{{workflow.name}}-transform" }
+#         - { name: mainApplicationFile, value: "local:///opt/spark/platform/jobs/lakehouse_smoke.py" }
+#         - { name: arguments, value: '["platform_smoke", "1000"]' }
+#
+# or submit it directly:  argo submit -n argo-workflows-system --from workflowtemplate/spark-submit \
+#                           -p appName=pi -p mainClass=org.apache.spark.examples.SparkPi \
+#                           -p mainApplicationFile=local:///opt/spark/examples/jars/spark-examples.jar
+#
+# How it works (spark_submit.py, unit-tested in tests/):
+#   1. `submit` (python:3.13-slim, stdlib) builds a SparkApplication from the
+#      env-specific platform defaults (ConfigMap spark-platform-defaults:
+#      image, Polaris `lakehouse` catalog, Delta/Iceberg extensions, event log,
+#      storage, credentials-from-Secret pod templates) + these parameters,
+#      creates it in the `spark` namespace (idempotent on step retry) and polls
+#      the operator status until the attempt finishes. The step SUCCEEDS iff the
+#      final attempt Succeeded; on failure it prints the state history + driver
+#      log tail. SIGTERM (workflow stop / pod deletion) deletes the app.
+#   2. exit hook `cleanup` deletes this workflow's apps that are STILL RUNNING
+#      (e.g. `argo stop`); finished apps are kept for debugging until the
+#      operator's ttlAfterStopMillis collects them.
+# Why a script and not `resource` + successCondition: the operator moves a
+# finished app Succeeded/Failed -> ResourceReleased within seconds, so a
+# condition on currentState cannot tell success from failure.
+#
+# Both the script and the defaults reach the pod through configMapKeyRef env
+# vars — NOT volumes — because Argo does not carry a WorkflowTemplate's volumes
+# through templateRef.
+#
+# RBAC: the workflow ServiceAccount (argo-workflows) is granted
+# sparkapplications + pods/log in `spark` by the spark tier
+# (environments/<env>/spark/manifests/argo-workflows-rbac.yaml).
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: spark-submit
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+  annotations:
+    workflows.argoproj.io/description: >-
+      Submit a SparkApplication (Apache Spark K8s Operator) to the `spark`
+      namespace with the platform defaults and wait for it to finish.
+spec:
+  entrypoint: spark-submit
+  arguments:
+    parameters:
+      - { name: appName, value: "{{workflow.name}}" }
+      - { name: mainApplicationFile, value: "" }
+      - { name: mainClass, value: "" }
+      - { name: arguments, value: "[]" }
+  templates:
+    - name: spark-submit
+      inputs:
+        parameters:
+          - name: appName
+            description: SparkApplication name (sanitised to DNS-1123, <= 42 chars).
+          - name: mainApplicationFile
+            description: "*.py -> pyFiles, else the application jar (local:///..., s3a://...)."
+            value: ""
+          - name: mainClass
+            description: JVM main class (required for jars).
+            value: ""
+          - name: arguments
+            description: JSON list of application arguments.
+            value: "[]"
+          - name: sparkConf
+            description: JSON object merged into spark.* conf (wins over platform defaults).
+            value: "{}"
+          - name: image
+            description: Override the platform Spark image (empty = platform default).
+            value: ""
+          - { name: driverCores, value: "" }
+          - { name: driverMemory, value: "" }
+          - { name: executorCores, value: "" }
+          - { name: executorMemory, value: "" }
+          - { name: executorInstances, value: "" }
+          - name: specOverrides
+            description: JSON deep-merged LAST into the manifest, e.g. {"spec":{"applicationTolerations":{...}}}. null deletes a key.
+            value: "{}"
+          - name: namespace
+            description: Target namespace (must be watched by the operator and grant the workflow SA).
+            value: spark
+          - name: timeoutSeconds
+            description: Fail (and delete the app) after this many seconds; 0 = no limit.
+            value: "0"
+          - name: pollSeconds
+            value: "10"
+      outputs:
+        parameters:
+          - name: appName
+            valueFrom: { parameter: "{{steps.submit.outputs.parameters.appName}}" }
+          - name: finalState
+            valueFrom: { parameter: "{{steps.submit.outputs.parameters.finalState}}" }
+      steps:
+        - - name: submit
+            template: submit-and-wait
+            arguments:
+              parameters:
+                - { name: appName, value: "{{inputs.parameters.appName}}" }
+                - { name: mainApplicationFile, value: "{{inputs.parameters.mainApplicationFile}}" }
+                - { name: mainClass, value: "{{inputs.parameters.mainClass}}" }
+                - { name: arguments, value: "{{inputs.parameters.arguments}}" }
+                - { name: sparkConf, value: "{{inputs.parameters.sparkConf}}" }
+                - { name: image, value: "{{inputs.parameters.image}}" }
+                - { name: driverCores, value: "{{inputs.parameters.driverCores}}" }
+                - { name: driverMemory, value: "{{inputs.parameters.driverMemory}}" }
+                - { name: executorCores, value: "{{inputs.parameters.executorCores}}" }
+                - { name: executorMemory, value: "{{inputs.parameters.executorMemory}}" }
+                - { name: executorInstances, value: "{{inputs.parameters.executorInstances}}" }
+                - { name: specOverrides, value: "{{inputs.parameters.specOverrides}}" }
+                - { name: namespace, value: "{{inputs.parameters.namespace}}" }
+                - { name: timeoutSeconds, value: "{{inputs.parameters.timeoutSeconds}}" }
+                - { name: pollSeconds, value: "{{inputs.parameters.pollSeconds}}" }
+            hooks:
+              exit:
+                template: cleanup
+                arguments:
+                  parameters:
+                    - { name: namespace, value: "{{inputs.parameters.namespace}}" }
+
+    - name: submit-and-wait
+      inputs:
+        parameters:
+          - name: appName
+          - name: mainApplicationFile
+          - name: mainClass
+          - name: arguments
+          - name: sparkConf
+          - name: image
+          - name: driverCores
+          - name: driverMemory
+          - name: executorCores
+          - name: executorMemory
+          - name: executorInstances
+          - name: specOverrides
+          - name: namespace
+          - name: timeoutSeconds
+          - name: pollSeconds
+      outputs:
+        parameters:
+          - name: appName
+            valueFrom: { path: /tmp/outputs/app-name, default: "" }
+          - name: finalState
+            valueFrom: { path: /tmp/outputs/final-state, default: "Unknown" }
+      # The step itself is a thin poller; the Spark work runs in the driver/executors.
+      container:
+        image: python:3.13-slim
+        command:
+          - python3
+          - -c
+          - import os; exec(compile(os.environ["SPARK_SUBMIT_PY"], "spark_submit.py", "exec"))
+        args: [submit]
+        env:
+          - name: SPARK_SUBMIT_PY
+            valueFrom: { configMapKeyRef: { name: spark-submit-script, key: spark_submit.py } }
+          - name: SPARK_DEFAULTS_JSON
+            valueFrom: { configMapKeyRef: { name: spark-platform-defaults, key: defaults.json } }
+          - { name: SPARK_APP_NAME, value: "{{inputs.parameters.appName}}" }
+          - { name: SPARK_MAIN_APPLICATION_FILE, value: "{{inputs.parameters.mainApplicationFile}}" }
+          - { name: SPARK_MAIN_CLASS, value: "{{inputs.parameters.mainClass}}" }
+          - { name: SPARK_ARGUMENTS, value: "{{inputs.parameters.arguments}}" }
+          - { name: SPARK_CONF, value: "{{inputs.parameters.sparkConf}}" }
+          - { name: SPARK_IMAGE, value: "{{inputs.parameters.image}}" }
+          - { name: SPARK_DRIVER_CORES, value: "{{inputs.parameters.driverCores}}" }
+          - { name: SPARK_DRIVER_MEMORY, value: "{{inputs.parameters.driverMemory}}" }
+          - { name: SPARK_EXECUTOR_CORES, value: "{{inputs.parameters.executorCores}}" }
+          - { name: SPARK_EXECUTOR_MEMORY, value: "{{inputs.parameters.executorMemory}}" }
+          - { name: SPARK_EXECUTOR_INSTANCES, value: "{{inputs.parameters.executorInstances}}" }
+          - { name: SPARK_SPEC_OVERRIDES, value: "{{inputs.parameters.specOverrides}}" }
+          - { name: SPARK_NAMESPACE, value: "{{inputs.parameters.namespace}}" }
+          - { name: TIMEOUT_SECONDS, value: "{{inputs.parameters.timeoutSeconds}}" }
+          - { name: POLL_SECONDS, value: "{{inputs.parameters.pollSeconds}}" }
+          - { name: WORKFLOW_NAME, value: "{{workflow.name}}" }
+          - { name: WORKFLOW_UID, value: "{{workflow.uid}}" }
+          - { name: PYTHONUNBUFFERED, value: "1" }
+        resources:
+          requests: { cpu: 10m, memory: 32Mi }
+          limits: { cpu: 200m, memory: 128Mi }
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false
+          capabilities: { drop: ["ALL"] }
+
+    - name: cleanup
+      inputs:
+        parameters:
+          - name: namespace
+      container:
+        image: python:3.13-slim
+        command:
+          - python3
+          - -c
+          - import os; exec(compile(os.environ["SPARK_SUBMIT_PY"], "spark_submit.py", "exec"))
+        args: [cleanup]
+        env:
+          - name: SPARK_SUBMIT_PY
+            valueFrom: { configMapKeyRef: { name: spark-submit-script, key: spark_submit.py } }
+          - { name: SPARK_NAMESPACE, value: "{{inputs.parameters.namespace}}" }
+          - { name: WORKFLOW_NAME, value: "{{workflow.name}}" }
+          - { name: PYTHONUNBUFFERED, value: "1" }
+        resources:
+          requests: { cpu: 10m, memory: 32Mi }
+          limits: { cpu: 200m, memory: 128Mi }
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          allowPrivilegeEscalation: false
+          capabilities: { drop: ["ALL"] }

@@ -80,9 +80,10 @@ what is still **placeholder, unverified, or not built yet**.
 
 ## 2. Terraform inputs to fix before first `apply`
 
-- [ ] **`kubernetes_version = "1.31"`** in both env roots → current EKS standard-support
-      version. Versions past standard support are billed at the **extended-support rate
-      (~6× control-plane price)**.
+- [x] **`kubernetes_version`** in both env roots → `1.34` (the Apache Spark K8s Operator
+      chart requires >= 1.34; 1.31 was past standard support — extended-support rate
+      ~6× control-plane price). Clusters are not applied yet, so no stepped upgrade is
+      needed; on a LIVE cluster EKS upgrades one minor at a time (1.31 → 1.32 → 1.33 → 1.34).
 - [ ] Prod `public_access_cidrs = ["0.0.0.0/0"]` → admin/VPN CIDRs (or private-only endpoint).
 - [ ] AWS Load Balancer Controller IAM policy (`modules/platform/main.tf`) → pinned upstream
       `iam_policy.json` for the chart version.

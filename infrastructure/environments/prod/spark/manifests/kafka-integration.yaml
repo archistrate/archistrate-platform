@@ -1,0 +1,72 @@
+# ---------------------------------------------------------------------------
+# Spark <-> Kafka integration (prod / EKS) — its OWN ApplicationSet element at the
+# LAST wave, so a cluster without the kafka tier only degrades this element and
+# never blocks the rest of the spark tier.
+#
+#   spark-kafka-ca   Strimzi CLUSTER CA truststore (ca.p12 + ca.password)
+#                    copied from `kafka` by ESO (read granted to
+#                    spark/external-secrets-kafka-ca in
+#                    kafka/manifests/cluster/kafka-ca-readers.yaml). Mounted
+#                    (optional) on Spark drivers AND executors — Kafka consumers
+#                    run on executors — at /etc/spark/kafka-ca.
+#
+# Kafka identity: Keycloak client `spark` (keycloak-client.yaml) via SASL/PLAIN
+# "OAuth over PLAIN" on the `internal` listener (9096); topic ACLs: KafkaUser
+# `spark` in the kafka tier (CENTRAL model — add topics there by PR). The
+# listener's networkPolicyPeers admit Spark driver/executor pods
+# (spark-role in driver,executor) in this namespace.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets-kafka-ca
+  namespace: spark
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: kafka-cluster-ca
+  namespace: spark
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: kafka
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: external-secrets-kafka-ca
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: spark-kafka-ca
+  namespace: spark
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: kafka-cluster-ca
+    kind: SecretStore
+  target:
+    name: spark-kafka-ca
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: ca.p12
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: kafka-cluster-ca-cert
+        property: ca.p12
+    - secretKey: ca.password
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: kafka-cluster-ca-cert
+        property: ca.password

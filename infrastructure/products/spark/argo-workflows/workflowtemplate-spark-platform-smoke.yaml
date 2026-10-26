@@ -1,0 +1,45 @@
+# ---------------------------------------------------------------------------
+# WorkflowTemplate `spark-platform-smoke` — end-to-end proof that the Spark
+# platform works, from Argo Workflows:
+#   1. spark-pi         JVM SparkPi (operator, RBAC, image, executors)
+#   2. lakehouse-smoke  PySpark: Iceberg + Delta tables through the Polaris
+#                       `lakehouse` catalog (Keycloak-authenticated), written to
+#                       the env's lakehouse storage (local RWX volume on kind,
+#                       S3 via Pod Identity on EKS)
+#   argo submit -n argo-workflows-system --from workflowtemplate/spark-platform-smoke --watch
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: spark-platform-smoke
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  entrypoint: smoke
+  arguments:
+    parameters:
+      - name: namespace
+        value: platform_smoke
+      - name: rows
+        value: "1000"
+  templates:
+    - name: smoke
+      steps:
+        - - name: spark-pi
+            templateRef: { name: spark-submit, template: spark-submit }
+            arguments:
+              parameters:
+                - { name: appName, value: "{{workflow.name}}-pi" }
+                - { name: mainClass, value: org.apache.spark.examples.SparkPi }
+                - { name: mainApplicationFile, value: "local:///opt/spark/examples/jars/spark-examples.jar" }
+                - { name: arguments, value: '["100"]' }
+                - { name: timeoutSeconds, value: "900" }
+        - - name: lakehouse-smoke
+            templateRef: { name: spark-submit, template: spark-submit }
+            arguments:
+              parameters:
+                - { name: appName, value: "{{workflow.name}}-lakehouse" }
+                - { name: mainApplicationFile, value: "local:///opt/spark/platform/jobs/lakehouse_smoke.py" }
+                - name: arguments
+                  value: '["{{workflow.parameters.namespace}}", "{{workflow.parameters.rows}}"]'
+                - { name: timeoutSeconds, value: "1200" }

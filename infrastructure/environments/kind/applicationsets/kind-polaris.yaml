@@ -1,0 +1,210 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — polaris tier (kind). EXPLICIT / static.
+#
+# Apache Polaris = the platform Iceberg REST catalog (`lakehouse`), used by
+# Spark for Iceberg tables and Delta "generic tables". No operator: one
+# stateless server + an APP-OWNED CloudNativePG database in `polaris` (the
+# postgres "shared operator, app-owned instances" model). Catalog content
+# (principals, roles, grants) is managed CENTRALLY here, like Kafka
+# topics/users in the kafka tier.
+#
+#   wave -2  prereq       namespace, Argo CD RBAC, polaris-db local PV +
+#                         StorageClass, shared lakehouse PV/PVC (kind only)
+#   wave  0  secrets      ExternalSecrets: root principal, token-broker keys
+#   wave  0  db           cloudnative-pg-cluster chart -> Cluster polaris-db
+#                         (+ polaris_schema via post-init SQL)
+#   wave  1  bootstrap    polaris-admin-tool `bootstrap` Sync-hook Job
+#                         (realm POLARIS + root principal; idempotent)
+#   wave  2  server       polaris chart (mixed auth: root + Keycloak OIDC)
+#   wave  3  config       polaris-config Sync-hook Job (catalog lakehouse,
+#                         principal/catalog roles, grants, principals)
+#   wave  4  networking   https://polaris.local route + NetworkPolicies
+#   wave  4  monitoring   Grafana dashboard (metrics: chart ServiceMonitor)
+#
+# CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
+#   - kind-postgres.yaml       CloudNativePG operator (polaris-db)
+#   - kind-shared-infra.yaml   External Secrets Operator
+#   - kind-keycloak.yaml       realm `platform` (JWT validation; polaris-* roles)
+# Consumers: kind-spark.yaml (principal service-account-spark).
+# Host prerequisite: the shared lakehouse mount /opt/lakehouse-data on all
+# workers + /opt/polaris-db-data/instance-1 (kind/kind-config.yaml, filled by
+# kind/scripts/deploy-kind-argocd.sh — requires a kind (re)create).
+# Local secrets: scripts/bootstrap/deploy-polaris.sh (auto-run by
+# scripts/argocd/deploy-applicationsets.sh).
+#
+# Branch: each element's `targetRevision` is `main`. To track a pushed branch,
+# either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
+# via ARGOCD_TARGET_REVISION=<branch>.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-polaris
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: polaris
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w4"] }]
+  generators:
+    - list:
+        elements:
+          - name: kind-polaris-prereq
+            namespace: polaris
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/polaris/manifests/prereq
+          - name: kind-polaris-secrets
+            namespace: polaris
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/polaris/manifests
+            directoryInclude: external-secrets.yaml
+          - name: kind-polaris-db
+            namespace: polaris
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/cloudnative-pg-cluster
+            releaseName: polaris-db
+            valuesFile: infrastructure/environments/kind/polaris/db-cluster-values.yaml
+          # Kustomize overlay over infrastructure/products/polaris/bootstrap-job.
+          - name: kind-polaris-bootstrap
+            namespace: polaris
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/polaris/manifests/bootstrap
+          - name: kind-polaris-server
+            namespace: polaris
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/polaris
+            releaseName: polaris
+            valuesFile: infrastructure/environments/kind/polaris/polaris-values.yaml
+          # Kustomize overlay over infrastructure/products/polaris/config-job.
+          - name: kind-polaris-config
+            namespace: polaris
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/polaris/manifests/config
+          - name: kind-polaris-networking
+            namespace: polaris
+            wave: "4"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/polaris/manifests
+            directoryInclude: networking.yaml
+          # Grafana dashboard (metrics: the chart's ServiceMonitor).
+          - name: kind-polaris-monitoring
+            namespace: polaris
+            wave: "4"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/polaris/manifests/monitoring
+  template:
+    metadata:
+      name: kind-polaris-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: polaris
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

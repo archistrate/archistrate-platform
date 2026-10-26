@@ -32,6 +32,20 @@ exact file, a template, and the gotchas.
   (Keycloak SSO/JWT, Kubernetes SA JWT, mTLS), and **REST config-as-code** via
   an idempotent Sync-hook Job. See
   [platforms/opensearch/README.md](../platforms/opensearch/README.md).
+- `spark` — a **job-running operator** (Apache Spark K8s Operator) whose
+  workloads are mostly **ephemeral** and submitted by **another product** (Argo
+  Workflows), not by GitOps: the tier ships a reusable `spark-submit`
+  WorkflowTemplate + platform defaults **into** `argo-workflows-system`, a
+  platform-BUILT runtime image (lakehouse jars baked in), an oauth2-proxy-fronted
+  History Server, a long-running SparkApplication (Spark Connect) behind a
+  kgateway-enforced Keycloak JWT, and optional last-wave integrations (Kafka,
+  monitoring). See [platforms/spark/README.md](../platforms/spark/README.md) and
+  "Patterns from the Spark / Polaris onboarding" below.
+- `polaris` — a **service with no operator** (Iceberg REST catalog): app-owned
+  CNPG database, an admin-tool **bootstrap Sync-hook Job** before the server, an
+  idempotent management-API **config Job** after it (catalogs, principals,
+  grants — CENTRAL like Kafka users), mixed auth (root + Keycloak JWT). See
+  [platforms/polaris/README.md](../platforms/polaris/README.md).
 
 Related docs: [AUTH.md](AUTH.md) (authentication/authorization across all
 products — update it when you add one), [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
@@ -246,6 +260,8 @@ deliberately and record it in the product README:
 | **Central** | Kafka (Strimzi) | `strimzi-system` | ONE platform cluster in `kafka`; topics/users managed **centrally** in the kafka tier | PR to the kafka tier (`KafkaTopic`/`KafkaUser`) |
 | **Shared operator, app-owned instances** | PostgreSQL (CloudNativePG) | `cnpg-system` (cluster-wide) | each app owns its `Cluster` in its **own** namespace (cluster chart + own values) | app ships the cluster chart from its own ApplicationSet |
 | **Hybrid** | OpenSearch | `opensearch-system` (cluster-wide) | one **platform-shared** cluster (`opensearch`) for common use **plus** optional app-owned clusters via the same chart | shared: identity-driven access (Keycloak role / SA / cert mapped in the product's securityconfig); isolated: app-owned cluster chart |
+| **Hybrid (job runtime)** | Spark | `spark-system` (cluster-wide CRDs, watches listed namespaces) | ephemeral SparkApplications in the platform `spark` namespace (Argo-submitted) + long-running ones (Spark Connect); teams may get their own watched namespace | shared: submit through `spark-submit` (platform defaults, `spark` identity); isolated: add the namespace to `workloadResources.namespaces.data` + its own Keycloak client/Polaris principal |
+| **Central (service)** | Polaris | none (no operator) | ONE catalog server + app-owned DB in `polaris`; catalogs/principals/grants managed **centrally** in the polaris tier | PR to `polaris/manifests/config/files/polaris.json` + a Keycloak realm role |
 
 Hints: choose **central** when the resource is a shared bus/medium (topics);
 **app-owned** when instances have app-specific lifecycle, sizing and blast radius
@@ -263,6 +279,89 @@ authorization catalog in its own Git-managed config (e.g. OpenSearch
 `securityconfig`) and grant access by **identity** (Keycloak realm role, Kubernetes
 ServiceAccount subject, client-certificate CN). Product-owned `KeycloakOIDCClient`s
 remain the right pattern because that CRD is current.
+
+## Patterns from the Spark / Polaris onboarding
+
+Reusable decisions (and live-verified gotchas) from adding Spark + Polaris. See
+[platforms/spark/README.md](../platforms/spark/README.md) for the full design.
+
+**Workloads submitted by another product (Argo Workflows → Spark).**
+- Ship the integration from the **workload's** tier into the host tier's
+  namespace (`<env>-spark-argo-workflows` → `argo-workflows-system`), like a
+  product-owned Keycloak client: a reusable `WorkflowTemplate` + an env-specific
+  **platform defaults** ConfigMap (image, catalog, storage, credentials pod
+  templates), and a `Role` in the workload namespace for the workflow SA.
+- **Don't use a `resource` template `successCondition` on an operator status
+  that is transient.** The Spark operator moves Succeeded/Failed →
+  `ResourceReleased` within seconds; a stdlib Python step polls
+  `stateTransitionHistory` instead (offline-tested, `products/spark/argo-workflows/tests`).
+- Templates consumed through **`templateRef` do not carry their volumes** —
+  pass scripts/config to the step via `configMapKeyRef` env vars.
+- kustomize `images:` does not know CRD image fields — add a `configurations:`
+  fieldSpec (`spec/templates/container/image` for WorkflowTemplates).
+
+**Optional cross-tier integrations go LAST and alone.** Elements that depend on
+an optional tier (Kafka CA copy, Prometheus Operator CRDs) are their own
+ApplicationSet elements at the final wave, and pod mounts of their outputs are
+`optional: true` — a missing tier degrades only that element instead of blocking
+RollingSync for the whole product.
+
+**Shared RWX storage on kind.** When pods on DIFFERENT nodes must share files
+(Spark driver/executors, Polaris writing Iceberg metadata), bind-mount the SAME
+host directory into every worker (`kind-config.yaml` extraMount on all workers,
+`fill_mount` fills every occurrence) and declare one `local` PV with all workers
+in its nodeAffinity and `accessModes: [ReadWriteMany]`. Two namespaces need two
+PVs on the same path (a PV binds one claim). Pre-bind with `claimRef` **and**
+`volumeName` — an explicit `volumeName` binds immediately (no
+WaitForFirstConsumer delay), so the prereq step goes Healthy. Run every writer
+with the **same UID** (verified: Polaris as its default UID 10000 left
+directories Spark's UID 185 could not write into). Requires recreating kind.
+
+**Service bootstrap before the server (no operator).** An idempotent
+admin/bootstrap tool runs as an Argo CD **Sync hook** Job at the wave between
+the database and the server; a REST config Job runs after the server (see
+"REST-only configuration"). Create DB schemas the app expects to pre-exist with
+the CNPG chart's `initdb.postInitApplicationSQL`.
+
+**Secrets for engines that can't read env vars in config.** Spark does not
+substitute `${env:…}` into catalog options. Build `-D` system properties from
+Secret-backed env vars with Kubernetes `$(VAR)` expansion
+(`SPARK_SUBMIT_OPTS=-Dspark.sql.catalog.lakehouse.credential=$(POLARIS_CREDENTIAL)`)
+and extend the redaction regex — never put the secret in a CR.
+
+**Gateway-enforced JWT for protocols without auth (gRPC).** kgateway
+`GatewayExtension` (JWT provider) + `TrafficPolicy` `jwtAuth` + CEL `rbac` —
+attached to an **HTTPRoute** (TrafficPolicies cannot target `GRPCRoute`;
+verified) with an `h2c` backend, a `ReferenceGrant` for the cross-namespace JWKS
+Service, and a NetworkPolicy making the gateway the only way in. See
+[AUTH.md](AUTH.md) §3.7.
+
+**Pin library versions to what the integrating project tests.** Polaris's Spark
+client is built against Delta 4.2.0; Delta 4.4.1 compiled and loaded fine but
+NPE'd on `CREATE TABLE` (found only by running the real job). Smoke-test the
+built image end to end (local Polaris container) before publishing.
+
+**Live-test gotchas.**
+- Images whose `USER` is a **name** (Polaris admin tool) fail `runAsNonRoot`
+  ("cannot verify user is non-root") — pin `runAsUser`/`runAsGroup`.
+- Operators may add container ports themselves (Spark 4 adds `spark-connect`
+  15002 to every driver) — a duplicate port name in your pod template is
+  rejected.
+- Argo CD never applies `helm.sh/hook: test` resources (hook with no phase) —
+  upstream chart test pods (e.g. `bitnamisecure/kubectl`) need no mirroring.
+- The Keycloak operator ignores `loginFlows: [DEVICE]` →
+  `sync-keycloak-realm.sh` enables the device grant (as it does for
+  service-account roles).
+- On kind, Argo Workflows `archiveLogs` requires an artifact repository; kind
+  now disables log archiving (dev/prod archive to S3).
+
+**dev/prod: Spot for batch executors.** Ephemeral executors go to a dedicated
+**SPOT** node group (`workload=spark`, taint `dedicated=spark`, scale from zero
+via cluster-autoscaler + `eks:DescribeNodegroup`), drivers stay on on-demand
+nodes, and `spark.decommission.enabled` migrates blocks on the Spot notice.
+Every pod that touches S3 must run as the Pod-Identity-bound SA — for Spark that
+includes executors (`spark.kubernetes.authenticate.executor.serviceAccountName`).
+
 
 ## Platform-built images (`build:` in images.yaml)
 
@@ -348,7 +447,9 @@ RollingSync advances past a workload that is still bootstrapping. For every new
 workload/readiness-bearing CRD, add a Lua check under
 `argo-cd.configs.cm.resource.customizations.health.<group>_<Kind>` in
 [bootstrap/values.yaml](bootstrap/values.yaml) (examples: `KeycloakOIDCClient`,
-`OpenSearchCluster`, trust-manager `Bundle`), re-run
+`OpenSearchCluster`, trust-manager `Bundle`, `SparkApplication` — whose
+outcome is read from `stateTransitionHistory` because the operator moves a
+finished app to `ResourceReleased`), re-run
 `scripts/bootstrap/deploy-argo-cd.sh <env>`, and test offline:
 
 ```bash
@@ -1112,3 +1213,6 @@ Legacy app-of-apps path (only if you use it):
 | `x509: certificate signed by unknown authority` between platform components | Client does not trust the platform CA | Label the namespace `platform.devenv/trust-bundle: "true"` and mount ConfigMap `platform-ca-bundle` |
 | Webhook "connection refused" on first sync of a CR | The operator's webhook cert/pod is not ready yet | Transient — Argo CD sync retry absorbs it; keep CRs at a later wave than their operator |
 | Config Job reports "update" on every run | Server adds defaults the payload omits | Declare the defaults in the payload (e.g. ISM action `retry`) |
+| Workflow node `Error` "artifact storage is not configured" (main step succeeded) | `archiveLogs: true` without an artifact repository (kind) | Disable `archiveLogs` (kind default now) or configure `artifactRepository` |
+| `CreateContainerConfigError` "image has non-numeric user … cannot verify user is non-root" | Image `USER` is a name, pod sets `runAsNonRoot` | Pin `runAsUser`/`runAsGroup` to the image's numeric IDs |
+| SparkApplication stuck `ScheduledToRestart` / `SchedulingFailure` 422 "Duplicate value" | Pod template declares a port the operator/Spark already adds (`spark-connect`) | Remove it from the template; read `status.previousAttemptSummary` for the message |

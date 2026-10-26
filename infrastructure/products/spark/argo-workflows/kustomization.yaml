@@ -1,0 +1,35 @@
+# ---------------------------------------------------------------------------
+# spark-argo-workflows — environment-agnostic Kustomize BASE: the Argo
+# Workflows integration the spark tier ships INTO the Argo Workflows namespace
+# (product-owned, like a product's KeycloakOIDCClient lands in `keycloak`):
+#   spark-submit                 reusable submit-and-wait template (+ exit hook)
+#   spark-platform-smoke         SparkPi + Iceberg/Delta lakehouse smoke test
+#   spark-kafka-to-lakehouse     Kafka -> Iceberg batch-incremental ingest
+#   ConfigMap spark-submit-script  spark_submit.py (tests/: offline unit tests)
+#
+# Each environment overlay (environments/<env>/spark/manifests/argo-workflows/)
+# adds the env-specific ConfigMap `spark-platform-defaults` (defaults.json:
+# image, catalog, storage, credentials pod templates) and pins the mirrored
+# python image. Stable ConfigMap names (no hash suffix): the templates read
+# them through configMapKeyRef at pod start, so a change applies to the next
+# workflow run without touching the templates.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argo-workflows-system
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: spark-platform
+    includeSelectors: false
+resources:
+  - workflowtemplate-spark-submit.yaml
+  - workflowtemplate-spark-platform-smoke.yaml
+  - workflowtemplate-spark-kafka-to-lakehouse.yaml
+configurations:
+  - kustomizeconfig.yaml
+configMapGenerator:
+  - name: spark-submit-script
+    files:
+      - spark_submit.py
+    options:
+      disableNameSuffixHash: true

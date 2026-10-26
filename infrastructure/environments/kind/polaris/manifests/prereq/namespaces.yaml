@@ -1,0 +1,17 @@
+# ---------------------------------------------------------------------------
+# Polaris — GitOps prerequisite bundle (Argo CD sync-wave "-2"; namespace
+# "-3"). Applied by the `<env>-polaris` ApplicationSet's prereq element BEFORE
+# the database (wave 0):
+#   polaris — Polaris server (Iceberg REST catalog), its app-owned CNPG
+#             database, bootstrap + config Jobs. Polaris has no operator, so
+#             there is no `-system` control-plane namespace.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: polaris
+  labels:
+    kubernetes.io/metadata.name: polaris
+    app.kubernetes.io/part-of: polaris-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

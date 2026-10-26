@@ -35,6 +35,10 @@
 #                              script enables it too if it ever isn't.)
 #                              A client the operator hasn't created yet is
 #                              skipped — re-run once the product has synced.
+#   client device grant        for every product-owned KeycloakOIDCClient whose
+#                              loginFlows contain DEVICE: set the client
+#                              attribute oauth2.device.authorization.grant.enabled
+#                              (the operator's admin API v2 ignores DEVICE).
 # NOT managed here: client registration itself (the `argocd` client lives in
 # the import; every product owns its KeycloakOIDCClient), realm settings,
 # deletions/renames (remove stale roles/groups/grants by hand with kcadm).
@@ -326,6 +330,35 @@ while IFS= read -r file; do
   done < <(R="$REALM" yq -r "select(.kind == \"KeycloakOIDCClient\" and .spec.realm == strenv(R) and ((.spec.client.loginFlows // []) | contains([\"SERVICE_ACCOUNT\"]))) | [.metadata.name, (.metadata.annotations[\"$SA_ROLES_ANNOTATION\"] // \"\")] | @tsv" "$file")
 done < <(find "$CLIENTS_DIR" -path '*/manifests/*' -name 'keycloak-client*.yaml' -type f 2>/dev/null | sort)
 (( declared == 0 )) && echo "    (no KeycloakOIDCClient requests SERVICE_ACCOUNT under ${CLIENTS_DIR#$REPO_ROOT/})"
+
+# --- 6) device authorization grant (product-owned KeycloakOIDCClients) ----------
+# Keycloak 26.7's client admin API v2 (used by the operator) does not turn
+# loginFlows: [DEVICE] into the client attribute
+# oauth2.device.authorization.grant.enabled, so the device endpoint answers
+# "flow is disabled for the client". Enable it here; the operator keeps the
+# attribute on later reconciles (verified). Example: spark-connect (spark tier).
+echo "--> client device authorization grant"
+declared=0
+while IFS= read -r file; do
+  while IFS= read -r client; do
+    [[ -z "$client" ]] && continue
+    declared=$((declared + 1))
+    cjson="$(kc get clients -r "$REALM" -q "clientId=$client" --fields id,clientId)"
+    cid="$(C="$client" yq -p json -r '.[] | select(.clientId == strenv(C)) | .id' <<<"$cjson")"
+    if [[ -z "$cid" ]]; then
+      echo "    ! client $client (${file#$REPO_ROOT/}) not in realm yet — skipped (re-run after the product syncs)"; continue
+    fi
+    # Full representation: kcadm `--fields attributes` projects an EMPTY map.
+    enabled="$(kc get "clients/$cid" -r "$REALM" | yq -p json -r '.attributes["oauth2.device.authorization.grant.enabled"] // "false"')"
+    if [[ "$enabled" == "true" ]]; then
+      echo "    = $client device grant enabled"
+    else
+      echo "    + $client device grant (enable)"; changes=$((changes + 1))
+      mut update "clients/$cid" -r "$REALM" -s 'attributes."oauth2.device.authorization.grant.enabled"=true'
+    fi
+  done < <(R="$REALM" yq -r "select(.kind == \"KeycloakOIDCClient\" and .spec.realm == strenv(R) and ((.spec.client.loginFlows // []) | contains([\"DEVICE\"]))) | .metadata.name" "$file")
+done < <(find "$CLIENTS_DIR" -path '*/manifests/*' -name 'keycloak-client*.yaml' -type f 2>/dev/null | sort)
+(( declared == 0 )) && echo "    (no KeycloakOIDCClient requests DEVICE under ${CLIENTS_DIR#$REPO_ROOT/})"
 
 if [[ "$DRY_RUN" == "1" ]]; then
   echo "==> Dry run complete: $changes change(s) would be applied."

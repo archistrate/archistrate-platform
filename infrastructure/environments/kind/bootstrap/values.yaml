@@ -28,7 +28,7 @@ global:
 # Empty/absent `include` = all files under applicationsets/ are deployed; add the
 # other product files back to the brace-list to bring them up too.
 applicationSets:
-  include: "{kind-shared-infra.yaml,kind-cert-manager.yaml,kind-postgres.yaml,kind-keycloak.yaml,kind-kafka.yaml,kind-kagent.yaml,kind-agentgateway.yaml,kind-argo-workflows.yaml,kind-opensearch.yaml}"
+  include: "{kind-shared-infra.yaml,kind-cert-manager.yaml,kind-postgres.yaml,kind-keycloak.yaml,kind-kafka.yaml,kind-kagent.yaml,kind-agentgateway.yaml,kind-argo-workflows.yaml,kind-opensearch.yaml,kind-polaris.yaml,kind-spark.yaml}"
   exclude: ""
 
 # AppProject destination namespaces for kind (must include argocd).
@@ -59,6 +59,13 @@ project:
     # (opensearch). Its Keycloak client lands in the already-listed `keycloak`.
     - opensearch-system
     - opensearch
+    # polaris: Iceberg REST catalog (no operator -> single namespace).
+    - polaris
+    # spark: operator (spark-system) + platform-shared data plane (spark). Its
+    # Keycloak clients land in `keycloak`, its WorkflowTemplates in
+    # argo-workflows-system (both already listed).
+    - spark-system
+    - spark
 
 # --- Scoped tenant AppProject(s) (bootstrap templates/additional-projects.yaml)
 # keycloak-tenant: the identity DATA-PLANE project. DEFAULT-DENY on cluster-

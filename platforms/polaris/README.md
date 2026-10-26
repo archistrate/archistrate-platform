@@ -1,0 +1,119 @@
+# Polaris platform (lakehouse catalog)
+
+Apache Polaris is the platform's **Iceberg REST catalog**: the single
+`lakehouse` catalog that Spark (and any future engine — Trino, Flink, DuckDB,
+pyiceberg) uses for **Iceberg** tables and, through Polaris "generic tables",
+**Delta** tables. Delivered as the `<env>-polaris` ApplicationSet from the
+official Helm chart (`1.8.0`). See [platforms/spark](../spark/README.md) for
+how Spark uses it.
+
+> TL;DR of the decisions:
+> - **No operator**: one stateless server (kind 1, dev 2, prod 3 replicas) +
+>   an **app-owned CloudNativePG database** `polaris-db` in `polaris`
+>   (relational-jdbc persistence) — the postgres "app-owned instance" model.
+> - **CENTRAL catalog governance** (like Kafka topics/users): catalogs,
+>   principals, principal/catalog roles and grants are configuration-as-code in
+>   the polaris tier (`config/files/polaris.json`), applied by an idempotent
+>   config Job.
+> - **Mixed auth**: the bootstrapped `root` principal (internal Polaris tokens)
+>   is reserved for the config Job + break-glass; engines and users present
+>   **Keycloak JWTs** (principal = `preferred_username`, roles from `groups`).
+> - **Storage**: FILE on the shared kind lakehouse volume; **S3 with credential
+>   vending** on EKS (Polaris assumes a catalog role and hands engines
+>   table-scoped STS credentials).
+
+## 1. Architecture
+
+| Wave | Element | What |
+| --- | --- | --- |
+| -2 | prereq | namespace `polaris`, Argo CD RBAC, `polaris-db` StorageClass (+ local PV on kind), shared lakehouse PV/PVC (kind) |
+| 0 | secrets | ExternalSecrets `polaris-root-credentials`, `polaris-token-broker` (RSA pair shared by all replicas) |
+| 0 | db | `cloudnative-pg-cluster` chart → Cluster `polaris-db`; `postInitApplicationSQL` creates `polaris_schema` (Polaris never creates its schema) |
+| 1 | bootstrap | `polaris-admin-tool bootstrap` Sync-hook Job (realm `POLARIS` + root principal; idempotent — "already bootstrapped; skipping", exit 0) |
+| 2 | server | `polaris` chart (mixed auth, OIDC, relational-jdbc, metrics) |
+| 3 | config | `polaris-config` Sync-hook Job (`polaris_config.py`, stdlib, read-then-write, additive; offline tests + verified against a live 1.8.0 server: first run 8–9 changes, re-run 0) |
+| 4 | networking | `https://polaris.<host>/api/{catalog,management}` + default-deny NetworkPolicies |
+| 4 | monitoring (kind) | Grafana dashboard *Lakehouse / Polaris catalog* (metrics: chart ServiceMonitor) |
+
+### Authorization model
+
+```
+Keycloak token  ──preferred_username──▶ Polaris principal (must exist: config payload)
+                ──groups polaris-<r>──▶ PRINCIPAL_ROLE:<r> (only if ALSO granted in Polaris)
+PRINCIPAL_ROLE  ──assigned──▶ catalog role ──grants──▶ catalog privileges
+```
+
+| Principal role | Catalog role (`lakehouse`) | Privileges | Who |
+| --- | --- | --- | --- |
+| `lakehouse-admin` | `catalog-admin` | `CATALOG_MANAGE_ACCESS`, `CATALOG_MANAGE_CONTENT` | group `lakehouse-admins` (kind: `argocd-admin`) |
+| `lakehouse-writer` | `content-writer` | `CATALOG_MANAGE_CONTENT` | `service-account-spark` (Spark jobs + Spark Connect) |
+| `lakehouse-reader` | `content-reader` | list/read namespaces, tables, views + `TABLE_READ_DATA` | group `spark-users` |
+
+Realm roles `polaris-lakehouse-{admin,writer,reader}` live in every
+environment's realm import (scope-mapped into `microprofile-jwt`, so clients
+must request that scope). Polaris registers no Keycloak client of its own.
+
+**Issuer**: kind relaxes the issuer check (`quarkus.oidc.token.issuer=any`)
+because in-cluster tokens carry `http://iam.local:8080/…` (Keycloak derives it
+from the request) while browser/CLI tokens carry `https://iam.local/…`;
+signature (realm JWKS from the in-cluster Service — discovery is off because
+in-cluster discovery advertises unreachable `iam.local:8080` URLs), expiry and
+principal existence are still enforced. dev/prod pin the public issuer.
+
+### Storage (credential vending on EKS)
+
+`storageConfigInfo` (config payload) on EKS: `S3`, `roleArn` = Terraform output
+`polaris_catalog_role_arn`, allowed locations `s3://<bucket>/warehouse/`,
+`s3://<bucket>/delta/` and `s3a://<bucket>/delta/` (Delta tables written by S3A;
+verified that Polaris accepts and registers `s3a://` generic-table locations).
+Polaris's Pod Identity role may only `sts:AssumeRole`/`TagSession` the catalog
+role; the catalog role (trusting only the Polaris role) has read/write on the
+lakehouse bucket. Iceberg clients request
+`X-Iceberg-Access-Delegation: vended-credentials`. Generic (Delta) tables get no
+vended credentials — Spark reaches them with its own Pod Identity role.
+
+On kind the catalog uses FILE storage under `file:///lakehouse/` (shared RWX
+volume) — the server writes Iceberg metadata files, so it runs as **UID 185**
+like Spark (verified: with its default UID 10000, Spark cannot create `data/`
+under a Polaris-created table directory).
+
+## 2. Operations
+
+- **Add an engine / team**: Keycloak client (SERVICE_ACCOUNT) + realm role grant
+  (`platform.devenv/service-account-realm-roles`), then a principal named
+  `service-account-<clientId>` with its principal roles in `polaris.json`.
+- **Add a human admin/reader**: principal named after their Keycloak username +
+  membership in `lakehouse-admins` / `spark-users`.
+- **Break-glass**: `root` credentials in `polaris-root-credentials` (kind vault
+  `polaris-local-vault`, AWS SM `devenv-<env>/polaris`); internal token:
+  `curl -u root:<secret> -H 'Polaris-Realm: POLARIS' -d grant_type=client_credentials -d scope=PRINCIPAL_ROLE:ALL https://polaris.<host>/api/catalog/v1/oauth/tokens`.
+- **Revocations** are manual (the config Job is additive).
+- **Backups**: `polaris-db` holds the catalog (pointers to metadata files);
+  back it up together with the lakehouse storage. On kind both are wiped on
+  recreate.
+- **Upgrades**: [UPGRADING.md "Polaris"](../../infrastructure/UPGRADING.md)
+  (server + admin tool in lockstep; Spark's Polaris client on the same minor).
+
+## 3. Deferred / gaps
+
+- Human principals are not auto-provisioned from tokens; token `audiences` are
+  not checked.
+- No Polaris console/UI (the separate Polaris console project could be added
+  behind oauth2-proxy).
+- Catalog policies / table maintenance (Polaris policy store) unused.
+- Iceberg views, federation (external catalogs) unused.
+
+## 4. Layout
+
+```
+infrastructure/
+  registry.yaml                         polaris chart pin
+  charts/polaris/                       vendored chart
+  images/polaris/images.yaml            polaris + polaris-admin-tool
+  products/polaris/bootstrap-job/       admin-tool bootstrap Job (kustomize base)
+  products/polaris/config-job/          polaris_config.py + Job + tests/
+  products/polaris/monitoring/          Grafana dashboard JSON
+  environments/<env>/polaris/           polaris-values.yaml, db-cluster-values.yaml, manifests/
+  environments/<env>/applicationsets/<env>-polaris.yaml
+scripts/bootstrap/deploy-polaris.sh     kind vault seeder (root secret, token-broker RSA pair, /etc/hosts)
+```

@@ -1,0 +1,122 @@
+# ---------------------------------------------------------------------------
+# Polaris kind storage (cluster-scoped, wave -2).
+#
+# 1. polaris-db — ONE static local PV (kind runs a single CNPG instance) for
+#    the app-owned Polaris database, pinned to worker (worker-id=1, the lighter
+#    node). Host path bind-mounted by kind/scripts/deploy-kind-argocd.sh
+#    (/opt/polaris-db-data/instance-1). CNPG creates the PVC; it binds by
+#    StorageClass + capacity + node (WaitForFirstConsumer).
+#
+# 2. polaris-lakehouse — the SHARED kind lakehouse (/opt/lakehouse-data, the
+#    SAME host directory bind-mounted into ALL THREE workers, so a local PV can
+#    be ReadWriteMany across nodes). On kind the `lakehouse` catalog uses
+#    Polaris FILE storage, and with the Iceberg REST protocol the SERVER writes
+#    table metadata files — so Polaris mounts the lakehouse at the same path
+#    (/lakehouse) Spark does. Pre-bound (claimRef) to PVC
+#    polaris/polaris-lakehouse; the spark tier has its own PV/PVC on the same
+#    path (spark/manifests/prereq/storage.yaml). Polaris + Spark both run as
+#    UID 185 so files either side creates stay writable by the other.
+#    On EKS this is S3 instead — no PV (dev/prod overlays).
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: polaris-db-local-path
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Retained local storage for the kind Polaris CNPG database"
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: polaris-db-pv-1
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/part-of: polaris-platform
+    app: polaris-db
+    instance: "1"
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: polaris-db-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/polaris-db-data/instance-1
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [distributed-cluster-worker]
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: polaris-lakehouse-local
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Shared (RWX) kind lakehouse directory mounted on every worker — Polaris FILE storage"
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: polaris-lakehouse-pv
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/part-of: polaris-platform
+    app: lakehouse
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: polaris-lakehouse-local
+  volumeMode: Filesystem
+  claimRef:
+    namespace: polaris
+    name: polaris-lakehouse
+  local:
+    path: /opt/lakehouse-data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - distributed-cluster-worker
+                - distributed-cluster-worker2
+                - distributed-cluster-worker3
+---
+# Explicit volumeName: the claim binds IMMEDIATELY to the pre-bound PV (no
+# WaitForFirstConsumer delay), so this prereq step reports Healthy.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: polaris-lakehouse
+  namespace: polaris
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/part-of: polaris-platform
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: polaris-lakehouse-local
+  volumeName: polaris-lakehouse-pv
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 20Gi

@@ -1,0 +1,143 @@
+# ---------------------------------------------------------------------------
+# Spark Connect edge (dev / EKS): gRPC route + Keycloak JWT authn/authz at kgateway.
+#
+#   HTTPRoute spark-connect   https://spark-connect.dev.example.com (distributed-gateway
+#                             `https` listener, TLS terminated at the gateway;
+#                             hostname on the CA-signed cert + Route53) -> :15002 over
+#                             HTTP/2 cleartext (Service appProtocol
+#                             kubernetes.io/h2c). gRPC is HTTP/2, and kgateway
+#                             TrafficPolicies may only target Gateway/HTTPRoute/
+#                             ListenerSet (NOT GRPCRoute — verified), so an
+#                             HTTPRoute on the Spark Connect service path is
+#                             used to attach the JWT + RBAC policy.
+#   GatewayExtension          JWT provider = Keycloak realm `platform`.
+#     keycloak-jwt            issuer: the PUBLIC frontend URL users' tokens carry
+#                             (device flow via https://iam.dev.example.com); keys fetched
+#                             from the IN-CLUSTER Keycloak Service (split-horizon,
+#                             same as agentgateway's keycloak-jwt policy).
+#   TrafficPolicy             Strict JWT on the route + CEL RBAC: the token's
+#     spark-connect           `groups` claim (microprofile-jwt scope -> realm
+#                             roles) must contain `spark-connect-user`.
+#   ReferenceGrant (keycloak) lets the GatewayExtension in `spark` reference the
+#                             keycloak-service Service for JWKS.
+#   NetworkPolicy             driver :15002 <- kgateway-system only.
+# Spark Connect itself has no authentication: the gateway is the enforcement
+# point, and the NetworkPolicy makes it the ONLY way in.
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: spark-connect
+  namespace: spark
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - spark-connect.dev.example.com
+  rules:
+    # Only the Spark Connect gRPC service (and its add-on artifact service).
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /spark.connect.SparkConnectService/
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: spark-connect
+          port: 15002
+          weight: 1
+---
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: GatewayExtension
+metadata:
+  name: keycloak-jwt
+  namespace: spark
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  jwt:
+    validationMode: Strict
+    providers:
+      - name: keycloak
+        issuer: https://iam.dev.example.com/realms/platform
+        jwks:
+          remote:
+            url: http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs
+            cacheDuration: 5m
+            backendRef:
+              group: ""
+              kind: Service
+              name: keycloak-service
+              namespace: keycloak
+              port: 8080
+---
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: spark-connect
+  namespace: spark
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: spark-connect
+  jwtAuth:
+    extensionRef:
+      name: keycloak-jwt
+  rbac:
+    action: Allow
+    policy:
+      matchExpressions:
+        - "'spark-connect-user' in metadata.filter_metadata['envoy.filters.http.jwt_authn']['payload']['groups']"
+  # Long-running interactive queries / result streams ("0s" = no timeout).
+  timeouts:
+    request: "0s"
+    streamIdle: "0s"
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: spark-connect-jwks
+  namespace: keycloak
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  from:
+    - group: gateway.kgateway.dev
+      kind: GatewayExtension
+      namespace: spark
+  to:
+    - group: ""
+      kind: Service
+      name: keycloak-service
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: spark-connect
+  namespace: spark
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: spark-connect
+      spark-role: driver
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kgateway-system
+      ports:
+        - protocol: TCP
+          port: 15002

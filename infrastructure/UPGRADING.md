@@ -346,6 +346,70 @@ compatibility row of the operator's matrix
    (chart app 2.8.0 vs image 2.16.x) — bump the image in values independently of
    the chart and re-check the pipeline schema.
 
+## Special case — Spark (operator + platform-built runtime + library matrix)
+
+Three independently versioned parts. The runtime is a **compatibility matrix**,
+not a single version — always move it as a set:
+
+| Component | Pinned | Constraint |
+| --- | --- | --- |
+| Apache Spark K8s Operator | chart `1.8.0` / image `1.0.0` | Kubernetes **>= 1.34**, Spark 4.x |
+| Spark (base image) | `apache/spark:4.0.4-scala2.13-java21-python3-ubuntu` | Spark line supported by BOTH the Polaris Spark client and Delta |
+| Polaris Spark client | `polaris-spark-4.0_2.13:1.8.0` **bundle** | bundles the Iceberg Spark runtime (1.11.0) — never add a second `iceberg-spark-runtime` jar; match the Polaris **server** minor |
+| Delta | `delta-spark_4.0_2.13:4.2.0` | the version Polaris builds/tests its client with; Delta 4.3+ NPEs in `AbstractDeltaCatalogClient` when Polaris delegates `CREATE TABLE` (verified) |
+| Hadoop S3A | `hadoop-aws:3.4.1` | **must equal** the image's `hadoop-client-*-3.4.1.jar` |
+| AWS SDK v2 | `iceberg-aws-bundle:1.11.0` (SDK 2.44.4) + `s3-transfer-manager:2.44.4` | ONE SDK for S3A and Iceberg S3FileIO; transfer-manager version = bundle's SDK |
+| Kafka | `spark-sql-kafka-0-10`/`spark-token-provider` = Spark version; `kafka-clients`/`commons-pool2` = Spark's parent-POM pins | |
+
+1. **Operator** (`spark-kubernetes-operator` chart + `images/spark` operator
+   entry): re-vendor (`mirror-charts.sh` re-applies
+   `chart-patches/spark-kubernetes-operator/0001-workload-deletecollection.patch`
+   — drop it once upstream grants `deletecollection`), review the **CRD diff**
+   (`crds/*.yaml`; `v1` is the storage version) and the values schema (1.8.0
+   uses `networkPolicy.enable`; upstream main renamed it `enabled`). Bump
+   `image.tag` in every `operator-values.yaml`. Running SparkApplications
+   survive an operator restart (workload resources are not owned by the release).
+2. **Runtime image** (`images/spark/Dockerfile`): pick the new set from the
+   table above (check Maven Central for `polaris-spark-<sparkMinor>`,
+   `delta-spark_<sparkMinor>` and `iceberg-spark-runtime-<sparkMinor>`; the
+   Polaris client is usually the laggard), update `SPARK_BASE_TAG`, every jar
+   line **and its SHA-1** (`curl -s <maven-url>.sha1`), and bump the image tag
+   revision (`4.0.4-1` → `4.0.4-2`, or `<newSpark>-1`) — prod ECR tags are
+   immutable. Then:
+
+   ```bash
+   docker build -t spark:test infrastructure/images/spark     # checksums verified in-build
+   # local-mode smoke: Delta + Iceberg writes, class loading (S3A, transfer manager,
+   # Polaris catalog, Kafka source), S3A FileSystem init — see platforms/spark/README.md
+   ```
+   and run `lakehouse_smoke.py` against a throwaway Polaris (README "Local
+   verification"). Update the tag in **every** reference: `defaults.json`
+   (`spark.kubernetes.container.image`), `history-server.yaml`,
+   `spark-connect/server.yaml` (+ `runtimeVersions.sparkVersion` if Spark moved),
+   per env.
+3. **After deploy**: `argo submit --from workflowtemplate/spark-platform-smoke
+   --watch` in each environment (SparkPi + Iceberg/Delta via Polaris); for
+   Kafka, `spark-kafka-to-lakehouse`.
+4. **Kubernetes floor**: the operator chart requires 1.34+ — keep EKS
+   (`kubernetes_version`, Terraform) and the kind node image at or above it.
+
+## Special case — Polaris (catalog server + admin tool + metastore schema)
+
+1. Bump the `polaris` chart pin, re-vendor, and diff `values.yaml` /
+   `templates/configmap.yaml` (`application.properties` is generated from
+   values — renamed keys are silently dropped; render and grep it).
+2. Bump **both** images together in `images/polaris/images.yaml` and every
+   `polaris-values.yaml` + `manifests/bootstrap/kustomization.yaml`: the admin
+   tool and server share the relational-jdbc schema and must be the same version.
+3. **Schema migrations**: back up `polaris-db` first (CNPG backup / `pg_dump`).
+   Read the release notes for metastore schema changes; the bootstrap Sync-hook
+   Job is idempotent but does NOT migrate schemas by itself unless the release
+   says so. Never downgrade after a schema change.
+4. Re-run the config payloads (the config Job is idempotent — a no-op second
+   sync proves convergence) and the Spark smoke workflow.
+5. Keep the **Polaris Spark client** (Spark image) on the same minor as the
+   server (see the Spark matrix above).
+
 ## Special case — Argo CD itself (the GitOps engine)
 
 Argo CD is **not** a normal product: it is the engine that reconciles everything

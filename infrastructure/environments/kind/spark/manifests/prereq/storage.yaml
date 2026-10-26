@@ -1,0 +1,83 @@
+# ---------------------------------------------------------------------------
+# Spark kind storage — the SHARED lakehouse volume (cluster-scoped PV +
+# StorageClass, namespaced PVC; wave -2).
+#
+# Spark drivers and executors run on DIFFERENT nodes and must all read/write
+# the same files (Delta/Iceberg data, event logs, streaming checkpoints), so the
+# kind lakehouse is ONE host directory (/opt/lakehouse-data) bind-mounted into
+# ALL THREE workers (kind/kind-config.yaml, filled by
+# kind/scripts/deploy-kind-argocd.sh). Because the backing directory is
+# literally the same on every node, a `local` PV whose nodeAffinity lists all
+# workers behaves as ReadWriteMany. Mounted in Spark pods at /lakehouse:
+#   /lakehouse/warehouse      Iceberg tables (Polaris catalog `lakehouse`)
+#   /lakehouse/delta          Delta tables (explicit LOCATION, Polaris generic)
+#   /lakehouse/spark-events   event logs (History Server)
+#   /lakehouse/checkpoints    structured-streaming checkpoints
+# Polaris mounts the same directory through its own PV/PVC
+# (polaris/manifests/prereq/storage.yaml). Data survives kind delete/recreate.
+#
+# dev/prod (EKS): no PV — the lakehouse is an S3 bucket (Terraform) reached via
+# EKS Pod Identity (s3a:// for Spark/Delta, s3:// for Iceberg via Polaris).
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: spark-lakehouse-local
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Shared (RWX) kind lakehouse directory mounted on every worker — Spark"
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: spark-lakehouse-pv
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+    app: lakehouse
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: spark-lakehouse-local
+  volumeMode: Filesystem
+  claimRef:
+    namespace: spark
+    name: spark-lakehouse
+  local:
+    path: /opt/lakehouse-data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - distributed-cluster-worker
+                - distributed-cluster-worker2
+                - distributed-cluster-worker3
+---
+# Explicit volumeName: binds IMMEDIATELY to the pre-bound PV (Healthy prereq).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: spark-lakehouse
+  namespace: spark
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: spark-lakehouse-local
+  volumeName: spark-lakehouse-pv
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 20Gi

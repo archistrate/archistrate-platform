@@ -54,6 +54,9 @@ output "workload_identity_role_arns" {
     argo_workflows     = module.argo_workflows_workflow_role.role_arn
     argo_server        = module.argo_workflows_server_role.role_arn
     opensearch         = module.opensearch_snapshots_role.role_arn
+    spark              = module.spark_role.role_arn
+    spark_history      = module.spark_history_role.role_arn
+    polaris            = module.polaris_role.role_arn
   }
 }
 
@@ -72,4 +75,14 @@ output "observability" {
     grafana_endpoint        = module.observability.grafana_endpoint
     alerts_sns_topic_arn    = module.observability.alerts_sns_topic_arn
   }
+}
+
+output "spark_lakehouse_bucket" {
+  description = "S3 bucket of the Spark/Polaris lakehouse (Iceberg warehouse/, Delta delta/, spark-events/, checkpoints/)."
+  value       = aws_s3_bucket.spark_lakehouse.bucket
+}
+
+output "polaris_catalog_role_arn" {
+  description = "IAM role Polaris assumes for catalog storage access + credential vending — paste into storageConfigInfo.roleArn of environments/<env>/polaris/manifests/config/files/polaris.json."
+  value       = aws_iam_role.polaris_catalog.arn
 }

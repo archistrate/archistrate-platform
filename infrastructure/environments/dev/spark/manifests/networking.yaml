@@ -1,0 +1,157 @@
+# ---------------------------------------------------------------------------
+# Spark networking (dev / EKS) — History Server route + NetworkPolicies.
+#
+# EXPOSURE: https://spark.dev.example.com (shared kgateway, TLS terminated at the
+# gateway; add the hostname to the gateway's CA-signed certificate + Route53) -> oauth2-proxy (Keycloak SSO)
+# -> Spark History Server. Spark Connect has its own gRPC route
+# (spark-connect/). Nothing else in `spark` is published.
+#
+# NETWORK POLICY: default-deny ingress for the namespace, then:
+#   - Spark drivers/executors (spark-role in driver,executor) <- each other on
+#     ANY port (driver RPC, block managers, shuffle); driver :4040 <- monitoring
+#     + the VPC CIDR 10.20.0.0/16 (agentless AMP scraper, pod annotations)
+#   - History Server :18080 <- its oauth2-proxy only
+#   - oauth2-proxy  :4180  <- kgateway-system (the edge gateway) only
+# Spark pods' EGRESS is unrestricted (Polaris, Keycloak, Kafka, S3); the
+# Polaris and Kafka tiers admit the `spark` namespace on their side.
+# Wave 3: after every backend Service exists.
+# ---------------------------------------------------------------------------
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: spark-history
+  namespace: spark
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - spark.dev.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: spark-history-oauth2-proxy
+          port: 4180
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: spark-history-http-to-https
+  namespace: spark
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - spark.dev.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: spark
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: spark-workloads
+  namespace: spark
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  podSelector:
+    matchExpressions:
+      - key: spark-role
+        operator: In
+        values: [driver, executor]
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: spark-role
+                operator: In
+                values: [driver, executor]
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+        - ipBlock:
+            cidr: 10.20.0.0/16
+      ports:
+        - protocol: TCP
+          port: 4040
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: spark-history-server
+  namespace: spark
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: spark-history-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: spark-history-oauth2-proxy
+      ports:
+        - protocol: TCP
+          port: 18080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: spark-history-oauth2-proxy
+  namespace: spark
+  labels:
+    app.kubernetes.io/part-of: spark-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: spark-history-oauth2-proxy
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kgateway-system
+      ports:
+        - protocol: TCP
+          port: 4180

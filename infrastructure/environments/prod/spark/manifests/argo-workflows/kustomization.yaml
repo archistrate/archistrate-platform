@@ -1,0 +1,40 @@
+# ---------------------------------------------------------------------------
+# Spark <-> Argo Workflows integration (prod overlay) — delivered INTO
+# argo-workflows-system by the spark tier (prod-spark-argo-workflows, last wave
+# so it only lands once the operator, Polaris wiring and secrets exist).
+#
+# Base: infrastructure/products/spark/argo-workflows (WorkflowTemplates
+# spark-submit / spark-platform-smoke / spark-kafka-to-lakehouse + the
+# spark_submit.py runner). This overlay adds:
+#   ConfigMap spark-platform-defaults (defaults.json) — the prod platform
+#   defaults every Argo-submitted SparkApplication starts from:
+#     ECR image spark:4.0.4-1; drivers AND executors run as SA `spark`
+#     (Pod Identity: S3 lakehouse devenv-prod-spark-lakehouse); drivers on the on-demand
+#     `general` nodes, executors on the SPOT `spark` node group (nodeSelector
+#     workload=spark + toleration) with decommissioning; dynamic allocation
+#     0..40; Iceberg + Delta extensions, `lakehouse` catalog = Polaris
+#     (Keycloak client-credentials against the public issuer, Polaris-VENDED
+#     S3 credentials for Iceberg); S3A magic committer; event logs on S3;
+#     Prometheus metrics (AMP pod annotations on the driver),
+#     credentials injected from Secrets (SPARK_SUBMIT_OPTS ->
+#     -Dspark.sql.catalog.lakehouse.credential) — never in the manifest.
+#   python image pinned to the ECR mirror.
+# Keep the Spark image tag in sync with images/spark/images.yaml.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argo-workflows-system
+resources:
+  - ../../../../../products/spark/argo-workflows
+images:
+  - name: python
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/python
+    newTag: "3.13-slim"
+configMapGenerator:
+  - name: spark-platform-defaults
+    files:
+      - defaults.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        app.kubernetes.io/part-of: spark-platform

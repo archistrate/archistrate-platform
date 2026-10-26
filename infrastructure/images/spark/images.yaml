@@ -1,0 +1,44 @@
+# ---------------------------------------------------------------------------
+# Image tracking — spark product (Apache Spark Kubernetes Operator + the
+# platform Spark runtime image).
+#
+# Image inventory (ADDING-A-PRODUCT step 3):
+# | Image                     | Used by                                 | Mirror decision           |
+# |---------------------------|-----------------------------------------|---------------------------|
+# | spark-kubernetes-operator | operator Deployment (spark-system)      | mirror                    |
+# | spark                     | EVERY Spark driver/executor (Argo jobs, | BUILT (./Dockerfile):     |
+# |                           | Spark Connect) + the History Server     | apache/spark + lakehouse  |
+# |                           |                                         | jars + platform jobs      |
+# | oauth2-proxy              | History Server Keycloak SSO             | reused (images/agentgateway) |
+# | python                    | Argo spark-submit step (stdlib only)    | reused (images/opensearch) |
+#
+# The spark image is platform-BUILT so pods never download jars at runtime
+# (no spark.jars.packages / ivy, no internet egress). Version set (all pinned
+# in the Dockerfile; see platforms/spark/README.md "Version matrix"):
+#   Spark 4.0.4 (Scala 2.13, Java 21, Python 3) — the newest Spark line that
+#   BOTH the Polaris Spark client (polaris-spark-4.0) and Delta
+#   (delta-spark_4.0) support. Iceberg 1.11.0 ships INSIDE the Polaris client
+#   bundle (never add a second iceberg-spark-runtime jar).
+#
+# TAG RULE: <spark-version>-<platform revision>. Bump the revision whenever the
+# Dockerfile/jobs change without a Spark bump (prod ECR tags are IMMUTABLE).
+# Keep the tag in sync with every reference in environments/<env>/spark/
+# (platform defaults ConfigMap, History Server, Spark Connect).
+# ---------------------------------------------------------------------------
+images:
+  - name: spark-kubernetes-operator
+    role: operator
+    source: "docker.io/apache/spark-kubernetes-operator"
+    tag: "1.0.0"
+    digest: ""
+  - name: spark
+    role: runtime
+    source: "docker.io/apache/spark"
+    tag: "4.0.4-1"
+    build:
+      context: infrastructure/images/spark
+      dockerfile: Dockerfile
+      platforms: "linux/amd64,linux/arm64"
+      args:
+        SPARK_BASE_TAG: "4.0.4-scala2.13-java21-python3-ubuntu"
+    digest: ""

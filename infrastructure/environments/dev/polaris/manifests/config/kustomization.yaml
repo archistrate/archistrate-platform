@@ -1,0 +1,34 @@
+# ---------------------------------------------------------------------------
+# polaris-config (dev overlay) — the shared base
+# (infrastructure/products/polaris/config-job) + THIS environment's desired
+# Polaris state (files/polaris.json):
+#   catalog lakehouse      INTERNAL, S3 storage in devenv-dev-spark-lakehouse (warehouse/ for
+#                          Iceberg; delta/ s3:// + s3a:// for Delta generic
+#                          tables). roleArn = Terraform output
+#                          polaris_catalog_role_arn (Polaris assumes it and
+#                          VENDS table-scoped credentials to engines)
+#   principal roles        lakehouse-admin / -writer / -reader. Keycloak realm
+#                          roles polaris-<role> (realm-import.yaml) map to
+#                          PRINCIPAL_ROLE:<role> in the token
+#   principals             named after the Keycloak `preferred_username`:
+#                          service-account-spark (Spark jobs + Spark Connect);
+#                          human principals are added here per user
+#   catalog roles          catalog-admin / content-writer / content-reader
+#                          + grants, assigned to the principal roles
+# CENTRAL model (like Kafka topics/users): a new engine/team gets its Polaris
+# principal + roles by a PR here AND a Keycloak role grant.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: polaris
+resources:
+  - ../../../../../products/polaris/config-job
+images:
+  - name: python
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/python
+    newTag: "3.13-slim"
+configMapGenerator:
+  - name: polaris-config-payload
+    behavior: merge
+    files:
+      - files/polaris.json

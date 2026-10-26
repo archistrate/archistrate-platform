@@ -11,6 +11,7 @@ infrastructure/
   bootstrap/        # Argo CD bootstrap umbrella chart — the one manual step (PRIMARY GitOps entry)
   charts/           # vendored Helm charts (unpacked, in git)
   chart-patches/    # local fixes re-applied to vendored charts by mirror-charts.sh
+                    #   (kagent, spark-kubernetes-operator)
   images/           # per-product image tracking (images.yaml) + Dockerfiles of platform-built images
   products/         # environment-agnostic raw manifests / kustomize bases (operators with no Helm chart, config Jobs)
   environments/     # per-environment config + the static ApplicationSets
@@ -152,7 +153,31 @@ infrastructure/
           security/           # securityconfig (authn chain, roles, audit)
           config/             # kustomize overlay: REST payloads for the config Job
           certificates.yaml  external-secrets.yaml  keycloak-client.yaml  networking.yaml
+      polaris/                # Iceberg REST catalog (no operator; app-owned CNPG DB)
+        polaris-values.yaml  db-cluster-values.yaml
+        manifests/
+          prereq/             # namespace, Argo CD RBAC, DB StorageClass/PV,
+                              #   shared lakehouse PV/PVC (kind only)
+          bootstrap/          # kustomize overlay: admin-tool bootstrap Sync-hook Job
+          config/             # kustomize overlay: files/polaris.json (catalog, principals, grants)
+          monitoring/         # kind only: Grafana dashboard ConfigMap
+          external-secrets.yaml  networking.yaml
+      spark/                  # Spark operator (spark-system) + platform data plane (spark)
+        operator-values.yaml
+        manifests/
+          prereq/             # namespaces, Argo CD RBAC, shared lakehouse PV/PVC (kind only)
+          argo-workflows/     # kustomize overlay -> argo-workflows-system: WorkflowTemplates
+                              #   + defaults.json (the env's SparkApplication platform defaults)
+          spark-connect/      # Spark Connect SparkApplication + Keycloak-JWT gRPC edge
+          monitoring/         # kind only: PodMonitors + Grafana dashboards
+          external-secrets.yaml  keycloak-client.yaml  history-server.yaml
+          networking.yaml  argo-workflows-rbac.yaml  kafka-integration.yaml
 ```
+
+A product may ship resources into ANOTHER tier's namespace when it owns them:
+product-owned `KeycloakOIDCClient`s land in `keycloak`, and the spark tier's
+WorkflowTemplates land in `argo-workflows-system` — toggling the product
+removes them with no edit to the host tier.
 
 Each product folder contains **values files** (Helm overrides for that
 environment) and a **manifests/** dir (raw resources the chart does not own,
@@ -185,6 +210,8 @@ charts/
   kagent-crds/
   opensearch-cluster/       # per-instance OpenSearchCluster chart
   opensearch-operator/
+  polaris/                  # Iceberg REST catalog server
+  spark-kubernetes-operator/  # Apache Spark K8s Operator (CRDs SparkApplication/SparkCluster)
   strimzi-kafka-operator/
   trust-manager/
 ```
@@ -227,6 +254,9 @@ images/
   opensearch/               # images.yaml + Dockerfile (BUILT node image)
   opensearch-mcp-server/    # images.yaml + Dockerfile (BUILT, PyPI-only upstream)
   opensearch-operator/
+  polaris/                  # polaris server + admin tool (mirrored)
+  spark/                    # images.yaml + Dockerfile (BUILT runtime: Delta, Iceberg/Polaris,
+                            #   S3A, Kafka jars baked in) + jobs/ (platform smoke/reference jobs)
   strimzi-kafka/
 ```
 
@@ -294,6 +324,14 @@ Some operators ship **no Helm chart** — only a raw install manifest (CRDs + RB
 products/
   keycloak/operator/
   opensearch/config-job/    # kustomize BASE: idempotent REST config Job + script
+  polaris/
+    bootstrap-job/          # kustomize BASE: admin-tool realm/root bootstrap (Sync hook)
+    config-job/             # kustomize BASE: idempotent management-API config Job + tests
+    monitoring/             # Grafana dashboard JSON (kind ConfigMap; AMG import on EKS)
+  spark/
+    argo-workflows/         # kustomize BASE: spark-submit WorkflowTemplate + runner
+                            #   (spark_submit.py, offline tests) + reference workflows
+    monitoring/             # Grafana dashboards (Spark applications, Spark operator)
   postgres/
 ```
 
