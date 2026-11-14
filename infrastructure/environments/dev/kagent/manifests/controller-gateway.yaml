@@ -9,7 +9,9 @@
 #     keycloak-jwt-policy.yaml, mode Strict) verifies the Keycloak JWT;
 #   * the route policy below additionally requires realm role `kagent-user`;
 #   * X-Agent-Name / X-User-Id are stripped (as the UI nginx does) so a user
-#     can't select the controller's agent-impersonation path.
+#     can't select the controller's agent-impersonation path;
+#   * backend auth `passthrough` re-attaches the verified JWT, which
+#     jwtAuthentication strips before forwarding.
 # NetworkPolicies in networking.yaml stop callers from going around this.
 # Requires the agentgateway tier (CRDs + Gateway); Argo CD retries until it exists.
 # ---------------------------------------------------------------------------
@@ -67,3 +69,9 @@ spec:
         # Realm roles arrive in `groups` via the microprofile-jwt scope.
         matchExpressions:
           - "'kagent-user' in jwt.groups"
+  # jwtAuthentication strips the validated Authorization header; trusted-proxy
+  # needs it, so re-attach the same token (otherwise every call is
+  # Unauthenticated / "invalid credentials" in the UI).
+  backend:
+    auth:
+      passthrough: {}

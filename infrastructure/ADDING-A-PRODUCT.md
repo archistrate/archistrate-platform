@@ -702,6 +702,15 @@ JWT (mode `Strict`). Two split-horizon-aware settings matter:
   to avoid both the self-signed kgateway dev cert and the split-horizon DNS
   rewrite. In dev/prod use the real CA-signed public JWKS URL.
 
+`jwtAuthentication` **removes the validated token** before forwarding. If the
+backend needs it too (e.g. kagent's controller in `trusted-proxy` mode, an MCP
+server forwarding it to OpenSearch), add backend auth `passthrough: {}` on that
+route's policy or `AgentgatewayBackend` — it re-attaches the same token. Prefer
+this over `preserveToken` on the Gateway-wide policy, which would forward
+tokens to every backend. Symptom when missing: the backend answers
+`Unauthenticated`/`invalid credentials` although agentgateway logs a `jwt.sub`.
+See [kagent/manifests/controller-gateway.yaml](environments/kind/kagent/manifests/controller-gateway.yaml).
+
 **Static-header clients** (e.g. OpenSearch ML connectors calling the LLM egress
 route) can't send a short-lived JWT. agentgateway merges policies **per field**
 and the most specific attachment wins (Gateway < Listener < Route < Route rule),

@@ -175,7 +175,9 @@ issuer Argo CD uses), using the chart's bundled **oauth2-proxy** subchart.
 - **Controller API behind agentgateway** — oauth2-proxy sends `/api/` to the
   agentgateway East/West Gateway instead of the UI nginx. agentgateway verifies
   the JWT (Gateway-level Strict `AgentgatewayPolicy`), requires `kagent-user`
-  (route `AgentgatewayPolicy`), strips `X-Agent-Name`/`X-User-Id`, then forwards
+  (route `AgentgatewayPolicy`), strips `X-Agent-Name`/`X-User-Id`, re-attaches
+  the verified JWT (backend auth `passthrough` — `jwtAuthentication` strips it,
+  and without it every call fails as `invalid credentials`), then forwards
   to `kagent-controller:8083`
   ([controller-gateway.yaml](../../infrastructure/environments/kind/kagent/manifests/controller-gateway.yaml)).
 - **NetworkPolicies** ([networking.yaml](../../infrastructure/environments/kind/kagent/manifests/networking.yaml)) —
