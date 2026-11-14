@@ -18,7 +18,7 @@ else
 fi
 
 # --- Helm / version env vars ---
-KGATEWAY_VERSION="${KGATEWAY_VERSION:-v2.2.4}"
+KGATEWAY_VERSION="${KGATEWAY_VERSION:-v2.5.2}"
 KGATEWAY_NAMESPACE="kgateway-system"
 GATEWAY_API_VERSION="${GATEWAY_API_VERSION:-v1.4.1}"
 
