@@ -1,19 +1,32 @@
-# Keep the kagent-tool-server RemoteMCPServer in the RELEASE namespace (kagent).
+# Render the agent-facing RemoteMCPServers in the RELEASE namespace (kagent).
 #
-# The kagent values set namespaceOverride: kagent-system so controller-side
-# resources land in kagent-system, but upstream renders this RemoteMCPServer with
-# include "kagent.namespace" (= the override). The bundled Agents (k8s-agent,
-# helm-agent, istio-agent, ...) live in the release namespace `kagent` and
-# reference `kagent-tool-server` WITHOUT a namespace, so upstream's placement
-# breaks every built-in agent. Drop this patch once upstream renders it in
-# .Release.Namespace (or the agents reference it with a namespace).
+# The kagent values set namespaceOverride: kagent-system so control-plane
+# resources land in kagent-system, but upstream renders the two RemoteMCPServers
+# Agents bind to (the kagent-tools server and the 1.0 Kagent API tool server)
+# with include "kagent.namespace" (= the override). In kagent 1.0 an Agent's
+# tool references resolve in the Agent's own namespace (kagent), and the API
+# tool server has no allowedNamespaces knob, so upstream's placement makes both
+# unusable by the platform's Agents. Drop this patch once upstream renders them
+# in .Release.Namespace or exposes allowedNamespaces for both.
 diff --git a/templates/toolserver-kagent.yaml b/templates/toolserver-kagent.yaml
 --- a/templates/toolserver-kagent.yaml
 +++ b/templates/toolserver-kagent.yaml
-@@ -12,7 +12,7 @@ apiVersion: kagent.dev/v1alpha2
+@@ -13,7 +13,7 @@ apiVersion: api.kagent.dev/v1alpha3
  kind: RemoteMCPServer
  metadata:
    name: {{ include "kagent.fullname" . }}-tool-server
+-  namespace: {{ include "kagent.namespace" . }}
++  namespace: {{ .Release.Namespace }}
+   labels:
+     {{- include "kagent.labels" . | nindent 4 }}
+ spec:
+diff --git a/templates/toolserver-api.yaml b/templates/toolserver-api.yaml
+--- a/templates/toolserver-api.yaml
++++ b/templates/toolserver-api.yaml
+@@ -2,7 +2,7 @@ apiVersion: api.kagent.dev/v1alpha3
+ kind: RemoteMCPServer
+ metadata:
+   name: {{ include "kagent.fullname" . }}-api
 -  namespace: {{ include "kagent.namespace" . }}
 +  namespace: {{ .Release.Namespace }}
    labels:

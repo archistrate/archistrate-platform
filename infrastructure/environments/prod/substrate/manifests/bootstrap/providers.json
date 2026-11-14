@@ -1,0 +1,9 @@
+[
+  {
+    "name": "keycloak",
+    "issuer": "https://iam.example.com/realms/platform",
+    "audiences": [
+      "substrate"
+    ]
+  }
+]

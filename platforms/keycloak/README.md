@@ -340,13 +340,34 @@ The realm import adds the five roles, the two groups, their scope mappings, and
 
 | Client (owner) | Flows | Service-account realm roles | Used for |
 | --- | --- | --- | --- |
-| `kagent` (kagent tier) | STANDARD + **SERVICE_ACCOUNT** | `opensearch-rag-reader` | kagent's identity on agentgateway MCP routes (via `kagent-agentgateway-egress`) → OpenSearch `platform_rag_read` |
 | `data-prepper` (opensearch tier) | SERVICE_ACCOUNT | — | Kafka principal (`azp`) via OAuth-over-PLAIN on the `internal` listener; secret shared with Data Prepper from `opensearch-local-vault/data-prepper-oidc-client-secret` |
 | `spark` (spark tier) | SERVICE_ACCOUNT | `polaris-lakehouse-writer` | Polaris catalog principal `service-account-spark` + Kafka principal `spark` |
 
 Roles are declared on the product-owned client with the annotation
 `platform.devenv/service-account-realm-roles` and applied by the realm-sync
 script (next section).
+
+The `kagent` client is browser-SSO only (STANDARD). kagent **agents** no longer
+use a Keycloak service account for MCP tools: each agent authenticates with
+its own Substrate Actor JWT (issuer `https://idp.ate-system.svc`, see
+[platforms/substrate](../substrate/README.md#41-per-agent-identity-actor-jwts-for-downstream-services)).
+**Cleanup on a realm that predates this change.** `sync-keycloak-realm.sh` is
+additive, so it never revokes. A realm imported before the change keeps the
+now-unused `service-account-kagent` user and its `opensearch-rag-reader` grant.
+Fresh realms (every kind recreate, a new dev/prod) never have it. The client
+no longer enables service accounts, so the user cannot obtain tokens. Remove
+the grant anyway (same admin Secret the sync script reads):
+
+```bash
+POD=$(kubectl -n keycloak get pods -l app.kubernetes.io/name=keycloak -o jsonpath='{.items[0].metadata.name}')
+KC_ADMIN_USER=$(kubectl -n keycloak get secret keycloak-bootstrap-admin -o jsonpath='{.data.username}' | base64 -d)
+KC_ADMIN_PASSWORD=$(kubectl -n keycloak get secret keycloak-bootstrap-admin -o jsonpath='{.data.password}' | base64 -d)
+KC=(kubectl -n keycloak exec "$POD" -- /opt/keycloak/bin/kcadm.sh)
+"${KC[@]}" config credentials --config /tmp/kcadm-cleanup.config --server http://localhost:8080 \
+  --realm master --user "$KC_ADMIN_USER" --password "$KC_ADMIN_PASSWORD"
+"${KC[@]}" remove-roles --config /tmp/kcadm-cleanup.config -r platform \
+  --uusername service-account-kagent --rolename opensearch-rag-reader
+```
 
 ## Spark SSO + Polaris catalog roles (product-owned clients)
 
@@ -375,6 +396,25 @@ already exist (polaris config Job payload) and `groups` `polaris-<role>` to
 principal roles. kind seeds `argocd-admin` into `lakehouse-admins` (and a
 matching Polaris principal). See [platforms/spark](../spark/README.md) and
 [platforms/polaris](../polaris/README.md).
+
+## Agent Substrate CLI (product-owned client)
+
+The substrate tier ([platforms/substrate](../substrate/README.md)) owns the
+**public** client `substrate` (`loginFlows: [DEVICE]`,
+`environments/<env>/substrate/manifests/keycloak-client.yaml`). Operators use
+`scripts/substrate/substrate-token.sh` to obtain an **ID token** (aud
+`substrate`) for `kubectl ate --token-file=-`. ate-api-server trusts this realm
+as its `keycloak` JWT provider (`substrate/manifests/bootstrap/providers.json`).
+On kind it verifies the `https://iam.local` issuer with the per-machine gateway
+certificate, which `scripts/bootstrap/deploy-substrate.sh` seeds.
+
+- **No secret.** It is a public client.
+- **No realm roles, groups or test users.** Substrate authorizes by individual
+  principal (`user:<sub>`) in its own access policies and has no group mapping,
+  so a realm role would grant nothing. Admins grant people with
+  `kubectl ate update access-policy` (see the substrate README §4).
+- `sync-keycloak-realm.sh <env>` enables the device grant (step 6), the same
+  as for `spark-connect`.
 
 ## Updating an existing realm
 
@@ -407,10 +447,10 @@ has reconciled the products' `KeycloakOIDCClient`s (until then their tokens lack
 the roles).
 The service-account section is verified on the full kind cluster (Keycloak
 26.7.3): the operator had enabled every `SERVICE_ACCOUNT` client, the script
-granted `service-account-kagent -> opensearch-rag-reader` (re-run: 0 changes),
-and the `kagent` client-credentials token (scope `microprofile-jwt`) carries
-`iss=https://iam.local/realms/platform`, `preferred_username=service-account-kagent`,
-`groups=[opensearch-rag-reader]` — accepted by OpenSearch as `platform_rag_read`.
+granted the declared service-account roles (re-run: 0 changes), and a
+client-credentials token (scope `microprofile-jwt`) carried
+`iss=https://iam.local/realms/platform` and the role in `groups` — accepted by
+OpenSearch (verified with the since-retired `kagent` service account).
 Verified against Keycloak 26.7.3: on a partial realm it applies the delta, a
 re-run reports 0 changes, and a `fullScopeAllowed=false` client's token carries
 the synced roles in `groups`. Each `kcadm` call starts a JVM in the pod: a run

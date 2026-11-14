@@ -148,6 +148,14 @@ ARGOCD_TARGET_REVISION=<branch> scripts/argocd/deploy-applicationsets.sh kind
   to it; `argocd-sync.sh` is the legacy app-of-apps launcher.
 - Argo CD syncs the **remote** branch — push **before** you sync; `mirror-images`
   runs in **CI on push** (or pre-seed with `mirror-images.sh`).
+- **Kubernetes floor is 1.37** (Agent Substrate needs PodCertificateRequest +
+  ClusterTrustBundle GA; EKS cannot enable beta APIs). Never let the kind node
+  image or EKS `kubernetes_version` drop below it; EKS upgrades one minor at a
+  time.
+- **Validate CRs, not just charts.** `validate-helm.sh` renders charts; custom
+  resources in `manifests/` (and other tiers that consume the product's CRDs)
+  are only checked by the API server at sync. After a CRD bump, validate them
+  offline against the new CRD schemas with unknown fields rejected.
 
 ## Worked example — CloudNativePG (postgres)
 
@@ -210,7 +218,7 @@ with three wrinkles worth calling out when upgrading:
 
 1. **Two OCI charts move together.** Bump **both** `agentgateway-crds` and
    `agentgateway` in [`registry.yaml`](registry.yaml) to the same `v<x.y.z>`
-   (the tag carries a `v` prefix, e.g. `v1.5.0`), then re-vendor both:
+   (the tag carries a `v` prefix, e.g. `v1.7.0`), then re-vendor both:
 
    ```bash
    scripts/staging/mirror-charts.sh agentgateway-crds agentgateway
@@ -247,6 +255,100 @@ with three wrinkles worth calling out when upgrading:
 The `agentgateway` GatewayClass is created by the controller at runtime (not a
 manifest), and inbound JWT validation is JWKS-based against Keycloak — neither
 needs a values change on a routine version bump.
+
+4. **Coupled to Agent Substrate.** substrate's router and egress gateway ARE
+   agentgateway: the substrate chart pins one agentgateway digest
+   (`images.agentgateway`) and the substrate tier reuses this product's mirror
+   for it. Move agentgateway to the version the target substrate release pins
+   (v1.7.0 for substrate 1.0.x) — compare the digest in
+   `charts/substrate/values.yaml` with `images/agentgateway/images.yaml`.
+5. **Validate CRs against the new CRD schemas offline** (Helm/Argo CD only see
+   the server's verdict at sync): every `agentgateway.dev` CR in
+   `environments/*/{agentgateway,kagent,opensearch}/manifests` should validate
+   against `charts/agentgateway-crds/templates` with unknown fields rejected.
+
+## Special case — kagent (major upgrade 0.9 → 1.0)
+
+kagent 1.0 is a re-architecture, not a chart bump. Read the release notes and
+[platforms/kagent/README.md "Migrating an existing 0.9 install"](../platforms/kagent/README.md)
+first. What changed and what the platform does about it:
+
+| 1.0 change | Platform consequence |
+| --- | --- |
+| CRD group `kagent.dev/v1alpha2` → **`api.kagent.dev/v1alpha3`** (new CRDs, no conversion) | Every Agent/ModelConfig/RemoteMCPServer manifest is rewritten — including **other tiers'** (`opensearch/manifests/kagent-rag.yaml`). Old CRs are pruned with the old CRDs: export first. |
+| Agents run as **Agent Substrate actors** (deployment-backed agents removed) | Requires the `substrate` tier (separate product) + a kagent-owned WorkerPool and platform Harness (`manifests/runtime`). |
+| No bundled/URL-file database; **owner + read/write logins** with `SET ROLE` | `kagent-db-setup` Sync-hook Job runs the vendored upstream `setup.sql`; ESO renders two connection Secrets. Start from a fresh DB (schema not migrated). |
+| kmcp, built-in agent charts, querydoc, grafana-mcp removed | Their values, images, ECR repos and pull-secret manifests are deleted. |
+| Harness runtime images are **digest-pinned** and pulled by substrate's atelet | `images/kagent/images.yaml` records tag **and** digest. `config.harnessImages` points at the ECR mirror (dev/prod) and at the GHCR mirror (kind). atelet pulls anonymously on kind, so those three GHCR packages must be **public**. |
+| kagent's MCP identity: the 0.x shared Keycloak service account via the `kagent-agentgateway-egress` proxy | **Retired.** Agents use per-actor Substrate Actor JWTs (`RemoteMCPServer.spec.actorJwt`) on agentgateway `/mcp/actors/*`. The `kagent` client is STANDARD-only. |
+| oauth2-proxy subchart 7.x → 10.x | Image is `registry` + `repository` + tag (`v7.15.6`); `extraEnv` replaces the chart list (keep the sign-in checksum entry). |
+
+For later **routine** kagent bumps (1.0.x → 1.y):
+
+1. Upgrade the **substrate tier first** (kagent is a substrate client in its
+   version-skew order), then bump `kagent-crds` + `kagent` together in
+   `registry.yaml` and re-vendor (`mirror-charts.sh kagent-crds kagent`;
+   `chart-patches/kagent/0001` must still apply — drop it once upstream renders
+   the agent-facing RemoteMCPServers in the release namespace).
+2. Re-vendor `products/kagent/db-setup/setup.sql` from the release tag
+   (`go/core/pkg/postgressetup/setup.sql`) and diff it.
+3. Image track: bump controller/ui/tools tags, and for the three harness images
+   copy the new digests from `charts/kagent/files/builtin-harness-images.json`
+   into `images/kagent/images.yaml` **and** every env's `config.harnessImages`
+   (kind: GHCR, dev/prod: ECR; plus `release:`). On kind, new image packages
+   created by the mirror must be made public (atelet pulls anonymously). The controller rejects a catalog whose `release` differs
+   from its own version.
+4. Validate: `validate-helm.sh kind dev prod`, then validate every
+   `api.kagent.dev` CR (`kagent/manifests`, `opensearch/manifests/kagent-rag.yaml`)
+   against `charts/kagent-crds/templates` offline.
+
+## Special case — Agent Substrate (four charts, version-skew order)
+
+The substrate tier ([platforms/substrate/README.md](../platforms/substrate/README.md))
+installs four charts of ONE release (`kagent-dev/substrate`). Upstream's
+version-skew policy fixes the upgrade order — a component may be at most one
+release ahead of the components after it, never ahead of those before it:
+
+```
+substrate-crds -> substrate-podcert -> substrate-atelet -> substrate -> clients (kagent)
+```
+
+The tier's sync waves (0 → 1 → 2 → 3) encode that order, so a single PR that
+bumps all four is applied in the right sequence. Procedure:
+
+1. Read the release notes and `charts/substrate/README.md` upgrade notes
+   (CRD storage-version migrations, preview gates, image-cache format,
+   RustFS/Job recreation notes). Patch/minor releases within 1.x are
+   compatible; a new major means reinstall.
+2. **Chart track:** bump all four `substrate*` entries in `registry.yaml` to the
+   same version and `mirror-charts.sh substrate-crds substrate-podcert
+   substrate-atelet substrate`. Review the `ate.dev` CRD diff. The two
+   platform patches in `chart-patches/substrate/` re-apply automatically
+   (`0001` namespaced credential-provider Secret RBAC, `0002` configurable
+   gVisor asset base URL). If one fails, rebase it on the new template, or
+   drop it if upstream now covers it. Never hand-edit `charts/substrate`.
+3. **Image track:** bump every `images/substrate/images.yaml` component to the
+   release tag (`v<x.y.z>`, the charts' appVersion) and `image.tag` in the
+   three values files per env. Bump `substrate-bootstrap` too: its
+   `KUBECTL_ATE_VERSION` + both SHA-256s (from the release's `.sha256` assets)
+   and a new tag (`v<x.y.z>-1`; ECR tags are immutable). If the chart pins a
+   new `images.agentgateway` digest, move the agentgateway product first.
+4. Re-vendor `products/substrate/db-setup/setup.sql`
+   (`pkg/postgressetup/setup.sql`) and diff it.
+5. **Validate:** `validate-helm.sh kind dev prod`; `DRY_RUN=1
+   scripts/staging/build-images.sh substrate`; validate the kagent WorkerPool +
+   Harness against the new `charts/substrate-crds` / `kagent-crds` schemas.
+6. **Sandbox assets (dev/prod), BEFORE syncing:** if the chart's
+   `gvisor-default` SandboxConfig added or changed a gVisor version, run
+   `scripts/staging/mirror-substrate-assets.sh dev` (and `prod`), with AWS
+   credentials that can write the assets bucket. On S3, a missing `s3://`
+   asset has no internet fallback, so new nodes could not start sandboxes.
+   `DRY_RUN=1` lists what would be copied.
+7. Ship (D–F). After sync, `kubectl ate get workers` (all ACTIVE) and the
+   `ate.dev/WorkerPool` health check.
+
+Never rotate the bootstrap-created CA/JWT pools as part of an upgrade (see the
+substrate README runbooks).
 
 ## Special case — Argo Workflows (SSO + S3 artifacts)
 

@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# substrate-atelet chart values — kind.
+#
+# atelet is the node agent (DaemonSet, privileged host access to /var/lib/ate)
+# that drives the ateworker processes and moves snapshots through its
+# object-store plugin sidecar. Its own release so it upgrades BEFORE
+# ate-api-server (substrate version-skew policy); the substrate release sets
+# atelet.enabled=false.
+# ---------------------------------------------------------------------------
+image:
+  # Registry host only (the chart rejects a path here); the mirror path goes in
+  # repository. Tag = chart appVersion (images/substrate/images.yaml).
+  registry: ghcr.io
+  repository: senglehardt/images
+  tag: v1.0.1
+
+substrateReleaseName: substrate
+
+# Must match the substrate release's preview gates (kagent needs both).
+preview:
+  - PerTemplateSnapshotLocation
+  - GoldenEgressPolicy
+
+# kind: the in-cluster RustFS store (manifests/objectstore), S3 API with
+# path-style addressing and static keys from ESO.
+objectStore:
+  backend: s3
+  endpoint: http://substrate-objectstore.ate-system.svc:9000
+  region: us-east-1
+  pathStyle: true
+  credentialsSecret: substrate-objectstore-credentials
+
+# kind nodes have no kubelet credential-provider plugin, so atelet pulls actor
+# images ANONYMOUSLY: the actor images it runs (kagent harness images, pinned
+# to the GHCR mirror in kagent values config.harnessImages) must be PUBLIC GHCR
+# packages — golang-adk, kagent-claude-harness, kagent-codex-harness.
+
+# OTLP push is OFF: the platform runs no OpenTelemetry collector, and with no
+# endpoint every component retries localhost:4317 forever (verified on a live
+# install). Prometheus scraping is unaffected and actor lifecycle events go to
+# stdout. To enable, set otel.endpoint (and flip these) in BOTH substrate and
+# substrate-atelet values once an OTLP collector exists.
+otel:
+  traces:
+    enabled: false
+  metrics:
+    enabled: false
+  logs:
+    enabled: false

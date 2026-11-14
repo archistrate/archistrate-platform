@@ -49,19 +49,44 @@ charts:
     upstreamRepo: "https://argoproj.github.io/argo-helm"
     upstreamName: "argo-events"
     version: "2.4.24"
+  # kagent 1.0 runs every agent as an Agent Substrate actor. Substrate is NOT a
+  # subchart any more (0.9.x bundled substrate/substrate-crds/kmcp subcharts);
+  # it is the separate `substrate` product below, which kagent consumes. The
+  # kagent chart's remaining subcharts are kagent-tools and oauth2-proxy.
   - name: kagent-crds
     upstreamRepo: "oci://ghcr.io/kagent-dev/kagent/helm"
     upstreamName: "kagent-crds"
-    version: "0.9.10" # upgrade to 0.9.12
+    version: "1.0.0"
   - name: kagent
     upstreamRepo: "oci://ghcr.io/kagent-dev/kagent/helm"
     upstreamName: "kagent"
-    version: "0.9.10"  # upgrade to 0.9.12
-  # kmcp + kmcp-crds are NOT pinned separately: they ship as SUBCHARTS of
-  # kagent (charts/kagent/charts/kmcp, kmcp.enabled) and kagent-crds
-  # (charts/kagent-crds/charts/kmcp-crds) at the versions those charts declare.
-  # Standalone pins were never deployed and only made mirror-charts.yml vendor
-  # unused copies.
+    version: "1.0.0"
+  # Agent Substrate — the actor runtime (gVisor/microVM sandboxes, snapshots,
+  # suspend/resume) kagent 1.0 runs every Agent on. An INDEPENDENT platform
+  # product (substrate tier), not a kagent subchart: one shared control plane
+  # per cluster (cluster-scoped CRDs, a node DaemonSet and a cluster-wide pod
+  # certificate signer cannot be installed twice); consumers such as kagent own
+  # their WorkerPools. Charts come from the kagent-dev/substrate distribution —
+  # a downstream of agent-substrate/substrate (0 commits behind upstream
+  # v1.0.0) that adds the only published Helm charts and is the build kagent
+  # 1.0 is tested against (go.mod replace). Four charts, one version, upgraded
+  # in version-skew order: crds -> podcert -> atelet -> substrate.
+  - name: substrate-crds
+    upstreamRepo: "oci://ghcr.io/kagent-dev/substrate/helm"
+    upstreamName: "substrate-crds"
+    version: "1.0.1"
+  - name: substrate-podcert
+    upstreamRepo: "oci://ghcr.io/kagent-dev/substrate/helm"
+    upstreamName: "substrate-podcert"
+    version: "1.0.1"
+  - name: substrate-atelet
+    upstreamRepo: "oci://ghcr.io/kagent-dev/substrate/helm"
+    upstreamName: "substrate-atelet"
+    version: "1.0.1"
+  - name: substrate
+    upstreamRepo: "oci://ghcr.io/kagent-dev/substrate/helm"
+    upstreamName: "substrate"
+    version: "1.0.1"
   - name: strimzi-kafka-operator
     upstreamRepo: "oci://quay.io/strimzi-helm"
     upstreamName: "strimzi-kafka-operator"
@@ -75,11 +100,11 @@ charts:
   - name: agentgateway-crds
     upstreamRepo: "oci://cr.agentgateway.dev/charts"
     upstreamName: "agentgateway-crds"
-    version: "v1.5.0"
+    version: "v1.7.0"
   - name: agentgateway
     upstreamRepo: "oci://cr.agentgateway.dev/charts"
     upstreamName: "agentgateway"
-    version: "v1.5.0"
+    version: "v1.7.0"
   # cert-manager product (CNCF) — cluster-wide X.509 certificate controller +
   # trust-manager (CA bundle distribution). A shared platform PKI service:
   # issues the platform internal CA (ClusterIssuer platform-internal-ca) used by

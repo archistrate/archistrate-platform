@@ -99,6 +99,13 @@ variable "opensearch_snapshots_force_destroy" {
   default     = false
 }
 
+# --- Agent Substrate -----------------------------------------------------------
+variable "substrate_snapshots_force_destroy" {
+  description = "Allow destroying the Agent Substrate snapshot (and mirrored sandbox assets) buckets while they still hold objects (dev convenience; keep false in prod)."
+  type        = bool
+  default     = false
+}
+
 variable "spark_lakehouse_force_destroy" {
   description = "Allow `terraform destroy` to delete the Spark/Polaris lakehouse bucket even if it still holds tables (dev only)."
   type        = bool

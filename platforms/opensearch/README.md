@@ -32,8 +32,9 @@ agentic RAG process.
 > - **Phase 2 (AI)**: OpenAI models via the **agentgateway LLM egress** (OpenSearch
 >   holds only a gateway API key), server-side embedding + hybrid/RAG search
 >   pipelines, **both MCP servers** behind agentgateway with **caller-token
->   passthrough** (tools run as the caller), kagent's own Keycloak identity via
->   an egress proxy, agentic memory, and **Data Prepper** (Kafka → `rag-*`).
+>   passthrough** (tools run as the caller), **per-agent identity** for kagent
+>   agents (Substrate Actor JWTs on `/mcp/actors/*`), agentic memory, and
+>   **Data Prepper** (Kafka → `rag-*`).
 > - **Phase 3 (EKS)**: `dev`/`prod` trees for cert-manager + opensearch (+ the
 >   phase-2 kafka/kagent/agentgateway pieces) using the standard dev/prod
 >   transforms (ECR, gp3, AWS Secrets Manager, real hostnames); 3 **dedicated
@@ -63,7 +64,8 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | Dashboards **Keycloak SSO** (native OIDC, product-owned client) | ✅ | 📦 | 📦 | 1 | roles via `microprofile-jwt` `groups` claim |
 | REST authn: break-glass basic (`admin`) | 🧪 | 📦 | 📦 | 1 | |
 | REST authn: **mTLS client certificate** (`clientcert`) | 🧪 | 📦 | 📦 | 1 | `CN=opensearch-config` → `all_access` verified |
-| REST authn: **Keycloak JWT** (client-credentials M2M) | 🧪 | 📦 | 📦 | 1 | verified on the kind cluster with `service-account-kagent` |
+| REST authn: **Keycloak JWT** (client-credentials M2M) | 🧪 | 📦 | 📦 | 1 | verified on the kind cluster with a client-credentials service account |
+| REST authn: **Substrate Actor JWT** (`openid_substrate_actor_auth_domain`, kagent agents) | 📦 | 📦 | 📦 | 2 | CRs schema-validated; live test pending (§7) |
 | REST authn: **Kubernetes ServiceAccount JWT** (audience `opensearch`) | 🧪 | 📦 | 📦 | 1 | wrong audience → 401 verified; dev/prod: EKS OIDC issuer (placeholder id until `terraform output cluster_oidc_issuer_url`) |
 | Identity-driven RBAC (realm roles → backend roles → OpenSearch roles) | ✅ | ✅ realm | ✅ realm | 1 | `platform_rag_read` / `platform_rag_write` |
 | Security **audit logging** (`security-auditlog-*`) | 🧪 | 📦 | 📦 | 1 | |
@@ -82,7 +84,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | Standalone **opensearch-mcp-server-py** 0.12.0 Deployment | ✅ | 📦 | 📦 | 2 | no own credentials: forwards the caller's Bearer (`OPENSEARCH_HEADER_AUTH`), URL pinned |
 | agentgateway MCP routes `/mcp/opensearch`, `/mcp/opensearch-ml` (+ role authz, token passthrough) | ✅ | 📦 | 📦 | 2 | product-owned, attach to the shared East/West Gateway |
 | kagent identity: `kagent` client service account → `opensearch-rag-reader` | 🧪 | 📦 | 📦 | 2 | `sync-keycloak-realm.sh <env>` grants the role; token (`iss=https://iam.local/...`) → OpenSearch `platform_rag_read`: search 200, write 403, in-cluster MCP `tools/list` OK |
-| kagent egress identity proxy (`kagent-agentgateway-egress`) | 🧪 | 📦 | 📦 | 2 | kagent tier; unit-tested (token cache/refresh, header stripping, SSE streaming) |
+| kagent per-agent identity (`RemoteMCPServer.spec.actorJwt` → agentgateway `/mcp/actors/*`) | 📦 | 📦 | 📦 | 2 | replaces the retired shared-identity egress proxy |
 | kagent `RemoteMCPServer`s + sample `opensearch-rag-agent` | ✅ | 📦 | 📦 | 2 | delivered into `kagent` by the opensearch tier |
 | **Agentic memory** (container `platform-agents`, role `platform_agent_memory`) | ✅ | 📦 | 📦 | 2 | semantic + preference + summary strategies; MCP memory tools on the py server |
 | **Data Prepper** 2.16.0 (Kafka `rag-documents` → `rag-platform`) | ✅ | 📦 | 📦 | 2 | Kafka: OAuth-over-PLAIN (`data-prepper` client); sink: mTLS `CN=data-prepper` |
@@ -106,7 +108,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | **Dashboards in-cluster TLS** | TLS terminates at kgateway; the hop is restricted by NetworkPolicy. | `dashboards.tls.enable: true` with a cert-manager secret + a kgateway `BackendTLSPolicy`. |
 | **Operator → OpenSearch via mTLS** | Operator uses the break-glass `admin` basic credentials (upstream default). | Set `security.config.operatorClientCert` to a cert-manager client cert mapped to `all_access`. |
 | **In-pipeline chunking** | Kafka messages are already chunks (producer-side chunking): the schema is one document per chunk, and `text_chunking` + `text_embedding` would produce nested vectors. | Data Prepper `split_event`/a custom processor, or a nested `knn_vector` schema with the `text_chunking` processor. |
-| **Per-agent identities** | Phase 2 gives kagent ONE M2M identity (`service-account-kagent`) shared by everything that can reach its egress proxy. | A Keycloak client per agent (+ its own proxy/route), or OBO user tokens (phase 4). |
+| **Per-agent authorization** | Each kagent agent authenticates as its own substrate actor, but OpenSearch/agentgateway authorize per **atespace** (`actor/kagent/*`). | Namespace-per-trust-level, or ext-authz via kagent `ResolveAgentIdentity` ([platforms/substrate/TODO.md](../substrate/TODO.md)); OBO user tokens (phase 4). |
 | **kagent LLM traffic via agentgateway** | kagent's ModelConfig still calls OpenAI directly with its key. | Point the ModelConfig `baseUrl` at `/llm/openai` and give kagent an API key (or route its JWT through a `jwtAuthentication`-protected LLM route). |
 | **Updating an existing memory container** | Its models/indices are fixed at creation; the config Job only creates it and warns on drift. | Delete + recreate deliberately (memories are lost) or use the update API once needed. |
 | **Metrics on dev/prod (AMP)** | `/_prometheus/metrics` sits on the secured REST port (TLS + authn). The Terraform AMP managed scraper only reads `prometheus.io/*` pod annotations and can present neither credentials nor a client cert, and annotating the pods would just produce failing targets. | Deliver an in-cluster Prometheus (`kube-prometheus-stack`, [terraform/TODO.md](../../infrastructure/terraform/TODO.md) "Option 2"), then a ServiceMonitor (`scheme: https`, CA `platform-ca-bundle`) with a cert-manager client cert `CN=opensearch-metrics` mapped to a `platform_metrics` role (`cluster:monitor/*`, `indices:monitor/*`) in `securityconfig.yaml`, and admit the Prometheus namespace on :9200 in `networking.yaml`. |
@@ -133,7 +135,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | PostgreSQL | **No integration required** | OpenSearch needs no DB; kagent long-term memory stays on **pgvector**. |
 | LLM egress auth (phase 2) | **Gateway API key** on `/llm/openai`; OpenAI key injected by agentgateway | ML connectors can only send static headers. agentgateway merges policies per field (Gateway < Listener < Route < Route rule): the route sets `jwtAuthentication` `Optional` (replacing the Gateway's Strict for this route only) and adds `apiKeyAuthentication` Strict. OpenSearch never holds the OpenAI key; connectors may only call the gateway URL. |
 | MCP auth (phase 2) | Caller's **Keycloak JWT end-to-end** (agentgateway Strict + route role check → `passthrough` → MCP server → OpenSearch) | No standing MCP-server credentials; OpenSearch RBAC/audit see the real caller; the same chain carries OBO tokens in phase 4. mTLS for the py server was rejected: the `clientcert` domain (order 1) would win over the forwarded JWT. |
-| kagent identity (phase 2) | **`kagent` client service account** + an identity-injecting egress proxy | kagent's `RemoteMCPServer` sends only static headers (a token would expire); agentgateway can't mint client-credentials tokens (token exchange / jwt-bearer only). The proxy refreshes the token and lets the controller's tool discovery work too. |
+| kagent identity | **Substrate Actor JWT per agent** (`RemoteMCPServer.spec.actorJwt`, aud `opensearch`) on a dedicated route `/mcp/actors/*` | kagent 1.0 + substrate mint, inject and refresh a per-actor token at the egress gateway, so no shared service account or secret is needed. (Replaces the phase-2 `kagent` client service account + identity proxy.) Trade-off: no controller-side tool discovery, because the runtime discovers tools itself. |
 | Service-account roles (phase 2) | Annotation on the product-owned client, applied by `sync-keycloak-realm.sh` | Keycloak 26.7's client API v2 (the operator's) exposes `serviceAccountRoles` read-only; the realm import can't reference operator-created clients. |
 | Data Prepper auth (phase 2) | Kafka **OAuth-over-PLAIN** (Keycloak client `data-prepper`); OpenSearch **mTLS** `CN=data-prepper` | Its Kafka source supports only SASL/PLAIN or MSK IAM (no OAUTHBEARER/mTLS); Strimzi's OAuth-over-PLAIN keeps Keycloak as the Kafka identity. The sink supports client certs since 2.16.0. Raw manifests (one Deployment + ConfigMap), no chart. |
 | Remote models | Three models / connectors (embedding, chat `messages`, memory `system_prompt`/`user_prompt`) | The RAG processor and agentic memory need different request interfaces. |
@@ -157,7 +159,7 @@ issuer-discovery binding on kind / public EKS issuer), audit (on), and PKI
 | `opensearch` | opensearch tier | `OpenSearchCluster opensearch` (StatefulSet `opensearch-nodes`, dev/prod also `opensearch-managers`; bootstrap pod), Dashboards, `opensearch-securityconfig`, Certificates, ExternalSecrets, `opensearch-config` Job, NetworkPolicies, HTTPRoutes; phase 2: `opensearch-mcp-server`, `data-prepper`, agentgateway `HTTPRoute`/`AgentgatewayBackend`s/`AgentgatewayPolicy` for MCP |
 | `keycloak` | opensearch tier (product-owned CRs) | `KeycloakOIDCClient opensearch-dashboards`, `data-prepper` + ESO-sourced secrets |
 | `kagent` | opensearch tier (product-owned CRs) | `RemoteMCPServer opensearch`, `opensearch-ml`, `Agent opensearch-rag-agent` |
-| `agentgateway`, `kagent`, `kafka` | their own tiers (phase-2 dependencies) | LLM egress route + keys; `kagent-agentgateway-egress` + `kagent` service account; `internal` listener, `rag-documents`, KafkaUser `data-prepper`, CA reader RBAC |
+| `agentgateway`, `kagent`, `kafka` | their own tiers (phase-2 dependencies) | LLM egress route + keys; kagent Harness/RemoteMCPServer CRDs (actor identity from the `substrate` tier: issuer + `substrate-ca-bundle`); `internal` listener, `rag-documents`, KafkaUser `data-prepper`, CA reader RBAC |
 | `cert-manager` | **cert-manager product** | ClusterIssuer `platform-internal-ca`, Bundle `platform-ca-bundle` (see [cert-manager README](../cert-manager/README.md)) |
 
 ### Operator product decision (ADDING-A-PRODUCT)
@@ -242,7 +244,7 @@ prerequisite: `vm.max_map_count ≥ 262144` (kind: set on the host by
 | `CN=opensearch-config` (mTLS) | `all_access` (platform REST config) |
 | `CN=opensearch-admin` (mTLS, `adminDn`) | super-admin for `securityadmin` only |
 | `CN=data-prepper` (mTLS) | `platform_rag_write` (ingestion) |
-| `service-account-kagent` (Keycloak JWT, realm role `opensearch-rag-reader`) | `platform_rag_read` (kagent agents via MCP) |
+| `actor/kagent/*` (Substrate Actor JWT, `openid_substrate_actor_auth_domain`) | `platform_rag_read` (kagent agents via MCP, each as its own actor) |
 
 `platform_rag_read` also allows the in-cluster MCP server
 (`cluster:admin/opensearch/ml/mcp/server`), `ml/predict` (neural queries, RAG)
@@ -261,9 +263,9 @@ Certificates (all from `ClusterIssuer platform-internal-ca`, 90d, renew at 30d):
                                                                     v text_embedding (platform-embedding)
  OpenSearch ML connectors --x-api-key--> agentgateway /llm/openai --OpenAI key--> api.openai.com
 
- kagent agent -> kagent-agentgateway-egress (+ Keycloak JWT of service-account-kagent)
-   -> agentgateway /mcp/opensearch-ml | /mcp/opensearch (Strict JWT + role CEL, passthrough)
-   -> /_plugins/_ml/mcp | opensearch-mcp-server -> OpenSearch (caller = service-account-kagent)
+ kagent agent (actor) -> substrate egress gateway (+ Actor JWT, aud opensearch)
+   -> agentgateway /mcp/actors/opensearch-ml | /mcp/actors/opensearch (Strict substrate JWT + atespace CEL, passthrough)
+   -> /_plugins/_ml/mcp | opensearch-mcp-server -> OpenSearch (caller = actor/kagent/<actor>)
 ```
 
 ## 5. Consumer onboarding guide
@@ -294,9 +296,9 @@ Certificates (all from `ClusterIssuer platform-internal-ca`, 90d, renew at 30d):
 ### C) Use it from agents (MCP) or feed it (Kafka)
 
 - **kagent agents**: reference `RemoteMCPServer` `opensearch-ml` (curated RAG
-  tools) and/or `opensearch` (general tools) in the `kagent` namespace; calls go
-  through `kagent-agentgateway-egress` as `service-account-kagent`. Other MCP
-  clients call `http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/opensearch[-ml]`
+  tools) and/or `opensearch` (general tools) in the `kagent` namespace; each
+  agent calls `/mcp/actors/*` with its own Substrate Actor JWT
+  (`actorJwt`). Other MCP clients call `http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/opensearch[-ml]`
   with their own Keycloak JWT carrying a RAG role in `groups`.
 - **Ingestion**: produce one JSON message per **chunk** to Kafka topic
   `rag-documents` (`document_id`, `chunk_index`, `title`, `content`, `uri`,
@@ -375,10 +377,15 @@ re-run the config Job); `403 ... endpoint` = `trusted_connector_*_regex`.
 `kind-opensearch-config` app: the connectors' `platform_credential_hash` changes,
 so the Job undeploys → updates → redeploys the three models.
 
-**kagent can't use the MCP tools** — `kubectl -n kagent logs deploy/kagent-agentgateway-egress`:
-`unauthorized_client` = the `kagent` client/secret or its service account is
-wrong; `403` from agentgateway = the token lacks a RAG role in `groups` → run
-`scripts/bootstrap/sync-keycloak-realm.sh kind`; `401` = issuer/JWKS mismatch.
+**kagent can't use the MCP tools** — check `kubectl -n kagent get remotemcpserver,agent`
+(conditions; `EgressPoliciesApplied`) and agentgateway's logs
+(`kubectl -n agentgateway logs deploy/agentgateway`): `401` = the actor JWT was
+rejected (issuer/audience, or the JWKS fetch failed — is ConfigMap
+`opensearch/substrate-ca-bundle` present?); `403` = the subject is not
+`actor/kagent/...`. If agentgateway accepts it but OpenSearch returns 401,
+check that OpenSearch can fetch the keys:
+`curl http://agentgateway.agentgateway.svc.cluster.local:8080/substrate-idp/openid/v1/jwks`
+from a pod in `opensearch` (route `substrate-idp-jwks`).
 
 **Ingest a test chunk** — with the host Kafka client from
 `environments/kind/kafka/oauth-smoke-test.sh` (`kafka-app` may write
@@ -420,9 +427,10 @@ AZ always has a node.
 |---|---|
 | Full kind run (recreate cluster after `build-images.yml`/`mirror-images.yml` push the new images to GHCR) | **phase 1 done**: all `kind-opensearch-*` apps Synced/Healthy, cluster RUNNING/green (3 nodes), config Job applied templates/ISM/settings |
 | Dashboards Keycloak SSO end-to-end (admin vs read-only user) | pending (needs Keycloak) |
-| Keycloak JWT authc live (`openid_keycloak_auth_domain`) | **verified** (kind): client-credentials token → `service-account-kagent`, backend role `opensearch-rag-reader` → `platform_rag_read` |
+| Keycloak JWT authc live (`openid_keycloak_auth_domain`) | **verified** (kind): client-credentials token (the since-retired `service-account-kagent`), backend role `opensearch-rag-reader` → `platform_rag_read` |
+| Actor JWT authc (`openid_substrate_actor_auth_domain`) + `/mcp/actors/*` | pending live test |
 | NetworkPolicy enforcement on kindnet | pending |
-| kind memory headroom (~6 GiB + phase 2: Data Prepper ≤ 768 MiB, MCP server ≤ 256 MiB, egress proxy ≤ 128 MiB) | watch; fallback = Dashboards/Data Prepper replicas 0 on kind |
+| kind memory headroom (~6 GiB + phase 2: Data Prepper ≤ 768 MiB, MCP server ≤ 256 MiB) | watch; fallback = Dashboards/Data Prepper replicas 0 on kind |
 | `KeycloakOIDCClient` cannot assign service-account roles | **resolved**: the operator enables the service account, but `serviceAccountRoles` is read-only in Keycloak 26.7's client API v2 → `sync-keycloak-realm.sh` grants the roles from the client annotation (verified on the kind cluster). Needs one run after the clients exist, also on fresh clusters |
 | agentgateway API-key vs gateway-wide JWT `Strict` policy precedence | **resolved** (upstream docs): field-level merge, more specific wins → the LLM route overrides `jwtAuthentication` (`Optional`) and adds `apiKeyAuthentication`; MCP routes keep Strict JWT |
 | Data Prepper Kafka OAUTHBEARER support | **resolved**: not supported (SASL/PLAIN or MSK IAM only) → Strimzi OAuth-over-PLAIN on a new `internal` listener |
@@ -432,8 +440,7 @@ AZ always has a node.
 | agentgateway OpenAI backend: `/v1/embeddings` via `routes` + URL rewrite | **verified** |
 | agentgateway MCP backends at a route path prefix; `passthrough` re-attaching the validated JWT | pending (wave 3 after the config fix syncs). Note: agentgateway matches routes before authn (unknown path = 404 even without a token) |
 | opensearch-mcp-server-py 0.12.0 forwarding `Authorization: Bearer` (`OPENSEARCH_HEADER_AUTH`) | pending (documented upstream) |
-| Keycloak 26.7 `iss` with `X-Forwarded-*` from the egress proxy = `https://iam.local/realms/platform` | **verified** |
-| kagent controller tool discovery through the egress proxy; agent tool calls | pending |
+| agent tool calls with Actor JWTs (`actorJwt`; no controller-side discovery by design) | pending |
 | Strimzi 1.1.0 OAuth-over-PLAIN (`JaasServerOauthOverPlainValidatorCallbackHandler`, `oauth.check.issuer=false`) | **verified**: `kafka-app` produced and `data-prepper` consumed `rag-documents` on `:9096` (probe chunk `probe-doc` left in the topic → expect `rag-platform/_doc/probe-doc-0` once Data Prepper runs) |
 | Data Prepper 2.16 sink client cert (PKCS#8 key) + Kafka truststore from Strimzi `ca.p12` | pending |
 | Data Prepper opensearch-sink startup permissions (`platform_rag_write`) | pending — added `cluster:monitor/*`, `indices:admin/get`; widen if the sink reports 403 |
@@ -480,7 +487,6 @@ infrastructure/
   images/opensearch-operator/images.yaml
   images/opensearch-mcp-server/{Dockerfile,images.yaml}   # BUILT (phase 2 consumer)
   products/opensearch/config-job/                 # env-agnostic kustomize base: Job + opensearch_config.py (+ tests/)
-  products/kagent/agentgateway-egress/            # kagent identity proxy base (egress_proxy.py + tests/)
   images/data-prepper/images.yaml                 # mirrored Data Prepper 2.16.0
   environments/kind/applicationsets/kind-opensearch.yaml
   environments/kind/opensearch/
@@ -494,11 +500,10 @@ infrastructure/
       mcp-server.yaml  agentgateway-mcp.yaml  kagent-rag.yaml
       data-prepper/{kustomization,external-secrets,deployment}.yaml + pipelines.yaml
   environments/kind/agentgateway/manifests/llm-egress{,-secrets}.yaml   # LLM egress (agentgateway tier)
-  environments/kind/kagent/manifests/agentgateway-egress/               # kagent identity proxy overlay
   environments/kind/kafka/manifests/cluster/{kafka-cluster,kafka-topic,kafka-user,kafka-ca-readers}.yaml
   environments/{dev,prod}/                        # phase 3 (EKS): same files as kind, with the dev/prod transforms
-    applicationsets/<env>-{cert-manager,opensearch}.yaml   (+ llm-egress / agentgateway-egress elements
-                                                  #  in <env>-agentgateway.yaml / <env>-kagent.yaml)
+    applicationsets/<env>-{cert-manager,opensearch}.yaml   (+ llm-egress element
+                                                  #  in <env>-agentgateway.yaml)
     cert-manager/                                 # see platforms/cert-manager
     opensearch/
       operator-values.yaml  cluster-values.yaml   # managers + nodes pools, tolerations, zone awareness, S3 repo
@@ -507,7 +512,6 @@ infrastructure/
       manifests/config/files/50-snapshot-policy-platform-daily.json        # SM policy (dev/prod only)
       manifests/...                               # rest as kind; ExternalSecrets -> aws-secrets-manager
     agentgateway/manifests/llm-egress{,-secrets}.yaml
-    kagent/manifests/agentgateway-egress/
     kafka/manifests/cluster/{kafka-cluster,kafka-topic,kafka-user,kafka-ca-readers}.yaml
   terraform/modules/eks/                          # node_groups[*].taints + ami_type (AL2023)
   terraform/modules/platform/main.tf              # opensearch snapshot bucket + Pod Identity role
@@ -535,14 +539,13 @@ scripts/bootstrap/sync-keycloak-realm.sh kind        # dev|prod for EKS; honours
 # Phase 2 (AI):
 #  - export OPENAI_API_KEY before step 3 (deploy-kagent.sh seeds kagent-local-vault;
 #    agentgateway injects it on /llm/openai for the OpenSearch connectors).
-#  - once Argo CD has created the KeycloakOIDCClients (kagent, data-prepper), run
-scripts/bootstrap/sync-keycloak-realm.sh kind        # grants kagent's service account opensearch-rag-reader
+#  - kagent agents use their own Substrate Actor JWTs (substrate tier) — no
+#    Keycloak service-account grant is needed for them.
 #  - the kafka listener change rolls the brokers once; Data Prepper waits for the
 #    Strimzi CA secret, the config Job for opensearch-config-secrets.
 #  - try it: kagent UI -> agent opensearch-rag-agent (after ingesting a chunk, §6).
 # Offline tests:
 python3 -m unittest discover -s infrastructure/products/opensearch/config-job/tests
-python3 -m unittest discover -s infrastructure/products/kagent/agentgateway-egress/tests
 ```
 
 ## 11. Deploy (dev / prod on EKS)

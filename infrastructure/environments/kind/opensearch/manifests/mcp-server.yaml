@@ -2,12 +2,15 @@
 # Standalone OpenSearch MCP server (opensearch-mcp-server-py 0.12.0, platform-
 # built image infrastructure/images/opensearch-mcp-server) — wave 2.
 #
-# Reached ONLY through agentgateway (route /mcp/opensearch, agentgateway-mcp.yaml;
+# Reached ONLY through agentgateway (routes /mcp/opensearch and
+# /mcp/actors/opensearch, agentgateway-mcp.yaml;
 # NetworkPolicy in networking.yaml). It holds NO OpenSearch credentials of its
 # own: OPENSEARCH_HEADER_AUTH=true forwards the caller's `Authorization: Bearer
 # <Keycloak JWT>` (re-attached by agentgateway's `passthrough` backend auth) to
-# OpenSearch, so every tool runs with the CALLER's roles (openid_keycloak authc;
-# e.g. kagent's service account -> opensearch-rag-reader -> platform_rag_read).
+# OpenSearch, so every tool runs with the CALLER's roles (openid_keycloak authc
+# for Keycloak principals; openid_substrate_actor for kagent agents reaching it
+# via /mcp/actors/opensearch with their own Substrate Actor JWT ->
+# actor/kagent/* -> platform_rag_read).
 # The same mechanism carries end-user tokens for OBO in phase 4.
 #
 # Hardening: the URL is pinned (OPENSEARCH_DYNAMIC_CONNECTION=false — callers

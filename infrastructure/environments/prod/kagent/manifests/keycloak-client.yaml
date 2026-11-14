@@ -39,15 +39,6 @@ metadata:
   # metadata.name is the Keycloak clientId (the CRD has no clientId field).
   name: kagent
   namespace: keycloak
-  annotations:
-    # Realm roles granted to this client's SERVICE ACCOUNT (service-account-kagent),
-    # i.e. kagent's own M2M identity used by the agentgateway egress proxy
-    # (agentgateway-egress/). Applied by scripts/bootstrap/sync-keycloak-realm.sh
-    # prod: Keycloak 26.7's client admin API v2 (the operator's) treats
-    # spec.client.serviceAccountRoles as read-only, so the script grants these
-    # roles with kcadm (the operator does enable the service account).
-    #   opensearch-rag-reader -> OpenSearch platform_rag_read (rag-* search, MCP)
-    platform.devenv/service-account-realm-roles: "opensearch-rag-reader"
 spec:
   keycloakCRName: keycloak
   realm: platform
@@ -63,9 +54,6 @@ spec:
     loginFlows:
       # Browser SSO for the UI (oauth2-proxy).
       - STANDARD
-      # client-credentials for kagent's M2M egress to agentgateway (agents ->
-      # MCP tools). Enabled by sync-keycloak-realm.sh (see annotation above).
-      - SERVICE_ACCOUNT
     redirectUris:
       - "https://kagent.example.com/oauth2/callback"
     webOrigins:

@@ -9,11 +9,11 @@
 # reserved for workloads (agents + MCP servers).
 #
 # Delivered by the kind-kagent ApplicationSet as `kind-kagent-db` at sync-wave 1,
-# BEFORE the controller (wave 2). The CNPG operator (shared, from kind-postgres)
-# generates the `kagent-db-app` Secret (username/password/uri/...); the kagent
-# controller reads its connection URI from that Secret's `uri` key (mounted via
-# controller.volumes in values.yaml, POSTGRES_DATABASE_URL_FILE). Colocating the
-# cluster with the controller keeps that Secret mount in-namespace.
+# BEFORE the db-setup Job (wave 2) and the controller (wave 3). The controller
+# connects with the owner/readwrite logins db-setup creates (connection strings
+# from ESO, manifests/external-secrets.yaml); the CNPG-generated app Secret is
+# unused by kagent 1.0. Colocating the cluster with the controller keeps its
+# connection Secrets in-namespace.
 #
 # Argo CD RBAC: the Cluster CR and its generated resources are namespaced in
 # `kagent-system`, already covered by the wave -2 argocd-appcontroller-ns Role
@@ -22,7 +22,7 @@
 # ---------------------------------------------------------------------------
 
 # Services become kagent-db-rw (primary) / kagent-db-ro (replicas). The CNPG-
-# generated kagent-db-app Secret `uri` targets kagent-db-rw.
+# kagent connection strings target kagent-db-rw.
 fullnameOverride: kagent-db
 
 type: postgresql
@@ -52,6 +52,10 @@ cluster:
   # No external superuserSecret — the operator manages the postgres superuser
   # password in an auto-generated secret (enableSuperuserAccess default true).
 
+  # Required: the kagent-db-setup Job logs in with the CNPG-generated superuser
+  # Secret (kagent-db-superuser) to create kagent 1.0's roles and schema.
+  enableSuperuserAccess: true
+
   resources:
     requests:
       cpu: "100m"
@@ -76,9 +80,10 @@ cluster:
       - host  all all all scram-sha-256
       - local all all     peer
 
-  # Bootstrap the `kagent` database owned by the `kagent` role. With no
-  # `secret:` override, CNPG auto-generates the kagent-db-app Secret (including
-  # the `uri` connection string the controller consumes).
+  # Bootstrap the `kagent` database owned by the `kagent` role. kagent 1.0 does
+  # NOT connect as this app owner: the kagent-db-setup Sync-hook Job (wave 2)
+  # creates its owner/readwrite logins, roles and `kagent` schema with upstream
+  # setup.sql, using the CNPG superuser Secret kagent-db-superuser.
   initdb:
     database: kagent
     owner: kagent

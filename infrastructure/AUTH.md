@@ -151,13 +151,18 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Argo Events** webhook | External caller → `events.<host>/trigger` | Static **bearer token** (`authSecret`) | `argo-events-webhook-auth` (inline on kind; AWS SM `webhook-token`) | Possession of token | — |
 | **kagent** (UI) | Human → oauth2-proxy → kagent UI | OIDC auth code at **oauth2-proxy** | `kagent-oauth2-proxy` via ESO (`kagent-local-vault` → AWS SM `devenv-<env>/kagent`) | Proxy `allowed-group: kagent-user` (group `kagent-users`); **NetworkPolicy**: UI reachable only from oauth2-proxy | `kagent` (STANDARD, `microprofile-jwt`) |
 | **kagent** controller API | Browser `/api/` → oauth2-proxy → **agentgateway** → controller | Session JWT forwarded by oauth2-proxy, **verified by agentgateway** (Strict, JWKS) | Same session (refreshed every 4m) | agentgateway route policy: CEL `'kagent-user' in jwt.groups`; `X-Agent-Name`/`X-User-Id` stripped; controller `trusted-proxy` | `kagent` |
-| **kagent** agents / UI server → controller | Agent pods, UI SSR → `kagent-controller:8083` | Forwarded user JWT, **not verified** (`trusted-proxy`) | Propagated from the user's request | **NetworkPolicy** `kagent-controller-ingress` (agentgateway, UI, kagent-managed agents only) | — |
+| **kagent** agents / UI server → controller | Agents (substrate actors, via `ate-system/atenet-egress`), UI SSR → `kagent-controller:8083` | Forwarded user JWT / substrate-injected **actor JWT** (issuer `https://idp.ate-system.svc`); user JWT **not verified** (`trusted-proxy`) | Propagated from the user's request; actor JWTs minted by substrate | **NetworkPolicy** `kagent-controller-ingress` (agentgateway, UI, substrate egress gateway only) | — |
 | **kagent** → LLM | agents → OpenAI | API key | `kagent-openai` (`OPENAI_API_KEY`) via ESO | Provider account | — |
-| **kagent** → Postgres | controller → CNPG `kagent-db` | SCRAM-SHA-256 | CNPG-generated `kagent-db-app` (URI file) | DB owner role | — |
+| **kagent** → Postgres | controller → CNPG `kagent-db` | SCRAM-SHA-256 over TLS; **owner** login (migrations) + **read/write** login (runtime), each `SET ROLE` | `kagent-postgres-owner/-readwrite` via ESO (`kagent-local-vault` → AWS SM `devenv-<env>/kagent`); logins created by the `kagent-db-setup` Job (upstream `setup.sql`) | NOLOGIN roles `kagent_owner` / `kagent_readwrite` on schema `kagent` | — |
+| **kagent** → **Agent Substrate** API / actors | controller → `api.ate-system.svc:443`, `atenet-router` | **mTLS**, SPIFFE pod certificate `spiffe://cluster.local/ns/kagent-system/sa/kagent-controller` (substrate podcert signer) | kubelet-projected `podCertificate` (rotating) | Substrate **bootstrap owner** (creates atespaces); router `ingressAllowedSPIFFEIDs`; `ate.dev/api-access=true` namespace label | — |
+| **Substrate** API (people) | Operator → `kubectl ate` → ate-api-server | **Keycloak ID token** (device flow, `aud=substrate`) via JWT provider `keycloak` | `scripts/substrate/substrate-token.sh` | Substrate **access policies** (OpenFGA) on principal `user:<sub>` — no group mapping | `substrate` (PUBLIC, DEVICE) |
+| **Substrate** API (break-glass) | Cluster admin → ate-api-server | ServiceAccount token (aud `api.ate-system.svc`), JWT provider `kubernetes` (auto-detected issuer) | `kubectl -n ate-system create token substrate-admin` | **Bootstrap owner** (global `owner`); kind also `ate-client` | — |
+| **Substrate** internals | components, workers, actors | mTLS SPIFFE pod certificates; per-actor JWTs (`actor-id-jwt-pool`); egress CONNECT tunnels | CA/JWT pools generated **in-cluster** by the `substrate-bootstrap` Job | Substrate system roles; egress policies; default-deny ingress NetworkPolicy in `ate-system` | — |
+| **Substrate** → Postgres / S3 | ate-api-server → CNPG `substrate-db`; object-store plugins → snapshots | SCRAM over TLS (owner + read/write logins); S3: kind static RustFS keys, dev/prod **EKS Pod Identity** | ESO (`substrate-local-vault` → AWS SM `devenv-<env>/substrate`); Terraform `substrate_api_server` / `substrate_atelet` roles | NOLOGIN roles on schema `substrate`; IAM scoped to `<prefix>-substrate-snapshots` (+ ECR pull for atelet) | — |
 | **agentgateway** UI | Human → oauth2-proxy → proxy admin `:15000/ui` | OIDC auth code at **oauth2-proxy** (PKCE) | `agentgateway-ui-oauth2-proxy` (inline on kind; ESO `ui-oidc-client-secret`/`ui-cookie-secret`) | Proxy `allowed-groups: agentgateway-ui-viewer` (realm role via group `agentgateway-ui-users`); edge path allow-list; **NetworkPolicy** on :15000; UI read-only | `agentgateway-ui` (STANDARD, `microprofile-jwt`) |
 | **agentgateway** East/West | Agent / MCP / A2A caller → `agentgateway:8080` | **JWT bearer**, validated via JWKS (`mode: Strict`) | Caller's Keycloak token | `AgentgatewayPolicy` (valid realm token; CEL `authorization` rules ready but commented) | `agentgateway` (SERVICE_ACCOUNT, DIRECT_GRANT) for its own M2M identity |
 | **agentgateway** LLM egress (OpenAI) | OpenSearch ML connectors → `agentgateway:8080/llm/openai/*` → api.openai.com | **API key** (`x-api-key`) on the route — the route-level policy replaces the Gateway's Strict JWT with `mode: Optional` (field-level merge) and adds `apiKeyAuthentication` | Client keys: `llm-egress-api-keys` via ESO (opensearch: `opensearch-local-vault/llm-gateway-api-key`); OpenAI key `llm-openai` via ESO from `kagent-local-vault` — **injected by the gateway**, never held by clients | Possession of a listed key (`metadata.client` usable in CEL) | — |
-| **kagent** agents → MCP tools | Agent / controller tool discovery → `kagent-agentgateway-egress` → agentgateway `/mcp/*` | **Keycloak JWT** (client credentials of `kagent`, scope `microprofile-jwt`) added by the identity proxy; caller `Authorization` dropped | `kagent-agentgateway-egress-client` via ESO (`kagent-local-vault/kagent-oidc-client-secret`) | agentgateway Strict JWT + route CEL; downstream OpenSearch roles of `service-account-kagent` (realm role `opensearch-rag-reader`, granted by `sync-keycloak-realm.sh`); **NetworkPolicy**: proxy reachable from `kagent`, `kagent-system` only | `kagent` (STANDARD + SERVICE_ACCOUNT) |
+| **kagent** agents → MCP tools | Agent actor → substrate egress gateway (`atenet-egress`) → agentgateway `/mcp/actors/*` | **Substrate Actor JWT** — the agent's OWN identity (`sub=actor/kagent/<actor>`, aud `opensearch`, 900 s), minted + injected by substrate (`RemoteMCPServer.spec.actorJwt`); the runtime holds only a placeholder | none (keys: `ate-system/actor-id-jwt-pool`, never leave substrate) | agentgateway route policy: ONLY issuer `https://idp.ate-system.svc` + CEL `actor/kagent/` prefix; OpenSearch `openid_substrate_actor_auth_domain` → `platform_rag_read`; JWKS over TLS via `substrate-ca-bundle` | — (no Keycloak client) |
 | **OpenSearch MCP servers** | agentgateway `/mcp/opensearch` → `opensearch-mcp-server:9900`; `/mcp/opensearch-ml` → `opensearch:9200/_plugins/_ml/mcp` | Caller's Keycloak JWT, re-attached by agentgateway backend auth **`passthrough`**; the py server forwards it (`OPENSEARCH_HEADER_AUTH`) — **no credentials of its own** | Caller's token | Route CEL: `opensearch-rag-reader`/`-writer`/`opensearch-admin` in `groups`; then OpenSearch `roles_mapping.yml` (tools run as the caller); **NetworkPolicy** :9900 from `agentgateway` only | (caller's client) |
 | **Kafka** external | App → kgateway (TLS passthrough) → broker `oauth` listener :9095 | **SASL/OAUTHBEARER**; token from **client credentials**; broker validates via JWKS + `iss` | `kafka-app-oidc-client` (inline on kind; ESO `devenv-<env>/kafka`) | Strimzi **simple ACLs** on `KafkaUser` named after the client (`principal = azp`) | `kafka-app` (SERVICE_ACCOUNT, DIRECT_GRANT) |
 | **Kafka** internal (`internal` :9096, TLS) | In-cluster consumers (Data Prepper) → `kafka-kafka-bootstrap.kafka.svc:9096` | **SASL/OAUTHBEARER** or **OAuth-over-PLAIN** (client sends Keycloak clientId/secret as PLAIN credentials; the broker runs client credentials and validates the token via JWKS — issuer check off for PLAIN only) | `data-prepper-kafka-credentials` = `data-prepper` client secret via ESO (`opensearch-local-vault`) | KafkaUser ACLs on principal = `azp` (`data-prepper`: Read `rag-documents`); `networkPolicyPeers`: `opensearch` pods `app.kubernetes.io/name=data-prepper` only | `data-prepper` (SERVICE_ACCOUNT) |
@@ -548,22 +553,24 @@ sequenceDiagram
 | Own identity | `agentgateway` client (SERVICE_ACCOUNT, DIRECT_GRANT) for future egress / token exchange | [keycloak-client.yaml](environments/kind/agentgateway/manifests/keycloak-client.yaml) |
 | Admin plane | `:15000` bound on pod IP for the UI; **NetworkPolicy** `agentgateway-ui-admin` allows only oauth2-proxy | [ui.yaml](environments/kind/agentgateway/manifests/ui.yaml), [gateway.yaml](environments/kind/agentgateway/manifests/gateway.yaml) |
 
-### 4.4 OpenSearch REST — one resource server, four identities
+### 4.4 OpenSearch REST — one resource server, five identities
 
 OpenSearch is a resource server with an **ordered authentication chain**; the
 first domain that authenticates the request wins. Workloads never share a
-password: they use a Keycloak token, their Kubernetes ServiceAccount token, or a
-client certificate. The REST API is **in-cluster only** (no edge route).
+password: they use a Keycloak token, their Kubernetes ServiceAccount token, a
+Substrate Actor JWT (kagent agents), or a client certificate. The REST API is **in-cluster only** (no edge route).
 
 ```mermaid
 flowchart LR
-  AG[kagent agent / MCP via agentgateway] -- Keycloak JWT --> OS
+  KU[Keycloak principal / MCP via agentgateway] -- Keycloak JWT --> OS
+  AG[kagent agent actor / MCP via agentgateway] -- Substrate Actor JWT aud=opensearch --> OS
   POD[In-cluster pod] -- projected SA token aud=opensearch --> OS
   JOB[config Job / Data Prepper] -- mTLS client cert --> OS
   ADM[Break-glass admin / Dashboards server] -- basic --> OS
   OS[OpenSearch :9200 TLS<br/>authc chain] --> RM[roles_mapping.yml<br/>backend roles / users / CN]
   OS -. JWKS http .-> KC[Keycloak in-cluster]
   OS -. JWKS https + kube CA .-> KAPI[Kubernetes API SA issuer]
+  OS -. JWKS http via agentgateway, TLS + substrate-ca-bundle .-> IDP[ate-idp-server]
 ```
 
 | Order | Domain | Identity → username / backend roles | Use |
@@ -572,6 +579,7 @@ flowchart LR
 | 1 | `clientcert_auth_domain` | cert CN (e.g. `opensearch-config`) | platform config Job, ingestion (Data Prepper, phase 2) |
 | 2 | `openid_keycloak_auth_domain` | `preferred_username`; roles from `groups` | Dashboards users, client-credentials agents/MCP, OBO user tokens (phase 4) |
 | 3 | `openid_kubernetes_auth_domain` | `system:serviceaccount:<ns>:<sa>`; `required_audience: opensearch` | pods with a projected token (Dremio pattern) |
+| 4 | `openid_substrate_actor_auth_domain` | `actor/<atespace>/<actor>` (`sub`); `required_audience: opensearch`; issuer `https://idp.ate-system.svc` | kagent agents, each as its own actor (§4.5); `platform_rag_read` maps users `actor/kagent/*` |
 
 - **kind** needs `ClusterRoleBinding opensearch-service-account-issuer-discovery`
   (`system:service-account-issuer-discovery` → `system:unauthenticated`) so the
@@ -580,8 +588,9 @@ flowchart LR
 - Verified on a throwaway kind cluster: admin → `all_access`, mTLS
   `opensearch-config` → `all_access`, SA token → authenticated, SA token with the
   wrong audience → 401, anonymous → 401.
-- MCP servers reach OpenSearch with the **caller's** Keycloak token (agentgateway
-  `passthrough` → MCP server → OpenSearch, §4.5); Data Prepper writes with
+- MCP servers reach OpenSearch with the **caller's** token — Keycloak, or a
+  kagent agent's Actor JWT (agentgateway `passthrough` → MCP server →
+  OpenSearch, §4.5); Data Prepper writes with
   `CN=data-prepper` (§4.7); phase 4 adds DLS on `acl_groups`.
 
 ### 4.3 Static secrets (no IdP)
@@ -592,45 +601,53 @@ flowchart LR
 | kagent agents → OpenAI | API key on `ModelConfig.apiKeySecret` | `kagent-openai` ([modelconfig.yaml](environments/kind/kagent/manifests/modelconfig.yaml)) |
 | OpenSearch ML connectors → agentgateway `/llm/openai` | `x-api-key` gateway API key (§4.6); the OpenAI key is injected by agentgateway | `opensearch-config-secrets` → connector `credential` (config Job); `llm-egress-api-keys` (agentgateway) |
 
-### 4.5 kagent → MCP tools — identity proxy + token passthrough
+### 4.5 kagent → MCP tools — per-agent Actor JWT + token passthrough
 
-kagent's `RemoteMCPServer` only sends **static** headers, but the East/West
-Gateway requires a fresh Keycloak JWT. The kagent tier therefore runs
-`kagent-agentgateway-egress`, a tiny proxy that attaches a client-credentials
-token of the **`kagent`** client (its service account `service-account-kagent`
-holds the realm role `opensearch-rag-reader`). agentgateway validates it, checks
-the route's role rule and **passes the same token through**; the MCP server
-forwards it to OpenSearch, which authorizes the tools as that identity.
+Each kagent agent calls MCP tools as **itself**. Substrate assigns every actor
+an identity and mints a short-lived **Actor JWT** for it
+(`iss=https://idp.ate-system.svc`, `sub=actor/<atespace>/<actor>`, audience
+chosen by the RemoteMCPServer). kagent compiles `RemoteMCPServer.spec.actorJwt`
+into an egress-gateway binding. Substrate's egress gateway then injects and
+refreshes `Authorization: Bearer <actor JWT>` on requests to that origin, and
+the runtime only ever holds a placeholder. agentgateway validates the token on a
+dedicated route, checks the atespace and **passes the same token through**. The
+MCP server forwards it to OpenSearch, which authorizes the tools as that actor.
+There is no shared service account and no secret.
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant A as kagent agent (or controller tool discovery)
-  participant P as kagent-agentgateway-egress (kagent ns)
-  participant K as Keycloak (in-cluster :8080)
+  participant A as kagent agent (actor, gVisor sandbox)
+  participant E as substrate egress gateway (ate-system/atenet-egress)
+  participant I as ate-idp-server (JWKS, TLS: substrate-ca-bundle)
   participant G as agentgateway :8080
   participant M as MCP server (py :9900 or /_plugins/_ml/mcp)
   participant O as OpenSearch :9200
-  A->>P: POST /mcp/opensearch (no credentials)
-  P->>K: client_credentials kagent, scope microprofile-jwt (X-Forwarded-Host iam.local)
-  K-->>P: JWT iss=https://iam.local/realms/platform, groups=[opensearch-rag-reader]
-  P->>G: same request + Bearer JWT (caller Authorization dropped)
-  G->>G: keycloak-jwt Strict + route CEL (rag reader/writer/admin in groups)
-  G->>M: forward + Bearer JWT (backend auth passthrough)
-  M->>O: API call + Bearer JWT (OPENSEARCH_HEADER_AUTH)
-  O->>O: openid_keycloak -> service-account-kagent -> platform_rag_read
+  A->>E: POST /mcp/actors/opensearch (placeholder credential)
+  E->>E: allow-list check, mint Actor JWT aud=opensearch, replace Authorization
+  E->>G: request + Bearer <actor JWT>
+  G->>I: (cached 5m) GET /openid/v1/jwks
+  G->>G: route policy opensearch-mcp-actors: Strict, iss idp.ate-system.svc, aud opensearch, sub startsWith actor/kagent/
+  G->>M: forward + same token (backend auth passthrough)
+  M->>O: API call + same token (OPENSEARCH_HEADER_AUTH)
+  O->>O: openid_substrate_actor -> user actor/kagent/<actor> -> platform_rag_read
 ```
 
 | | Setting | File |
 | --- | --- | --- |
-| Identity | `kagent` client: `SERVICE_ACCOUNT` flow + annotation `platform.devenv/service-account-realm-roles: opensearch-rag-reader`. Keycloak 26.7's client API v2 treats `serviceAccountRoles` as read-only, so `scripts/bootstrap/sync-keycloak-realm.sh` grants the roles (kcadm); the operator enables the service account itself | [kind/kagent/manifests/keycloak-client.yaml](environments/kind/kagent/manifests/keycloak-client.yaml), [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh) |
-| Proxy | path allow-list `/mcp/`, token cache + refresh on 401, SSE streaming; **NetworkPolicy**: only `kagent`/`kagent-system` | [products/kagent/agentgateway-egress](products/kagent/agentgateway-egress), overlays [kind](environments/kind/kagent/manifests/agentgateway-egress) / [dev](environments/dev/kagent/manifests/agentgateway-egress) / [prod](environments/prod/kagent/manifests/agentgateway-egress) |
-| Routes + authz | `HTTPRoute opensearch-mcp`, `AgentgatewayBackend opensearch-mcp`/`opensearch-ml-mcp` (`passthrough`, CA-verified TLS to OpenSearch), `AgentgatewayPolicy opensearch-mcp-access` | [kind/opensearch/manifests/agentgateway-mcp.yaml](environments/kind/opensearch/manifests/agentgateway-mcp.yaml) |
+| Identity | Actor JWT per actor (substrate). `actorJwt: {audiences: [opensearch], expirationSeconds: 900}` on each RemoteMCPServer; all actorJwt servers on one origin must use identical settings (one token per origin and header) | [kind/opensearch/manifests/kagent-rag.yaml](environments/kind/opensearch/manifests/kagent-rag.yaml) |
+| Trust | `Bundle substrate-ca-bundle` (substrate tier) → namespaces labelled `platform.devenv/substrate-trust-bundle=true` (`opensearch`). The source ConfigMap is published by the substrate bootstrap Job | [kind/substrate/manifests/trust-bundle.yaml](environments/kind/substrate/manifests/trust-bundle.yaml) |
+| Routes + authz | `HTTPRoute opensearch-mcp-actors` (`/mcp/actors/opensearch{,-ml}`), `AgentgatewayBackend substrate-idp` (TLS, SNI/SAN `idp.ate-system.svc`), `AgentgatewayPolicy opensearch-mcp-actors` (route-level JWT **replaces** the Gateway's Keycloak policy; CEL atespace check). Keycloak callers keep `/mcp/opensearch{,-ml}` | [kind/opensearch/manifests/agentgateway-mcp.yaml](environments/kind/opensearch/manifests/agentgateway-mcp.yaml) |
+| OpenSearch | `openid_substrate_actor_auth_domain` (order 4); `platform_rag_read` users `actor/kagent/*`; keys from `http://agentgateway…:8080/substrate-idp/openid/v1/jwks` (route `substrate-idp-jwks`; agentgateway does the TLS), so no CA file and no startup ordering | [kind/opensearch/manifests/security/securityconfig.yaml](environments/kind/opensearch/manifests/security/securityconfig.yaml), [cluster-values.yaml](environments/kind/opensearch/cluster-values.yaml) |
 | MCP server | no own credentials; `OPENSEARCH_DYNAMIC_CONNECTION=false` so callers can't redirect the forwarded token | [kind/opensearch/manifests/mcp-server.yaml](environments/kind/opensearch/manifests/mcp-server.yaml) |
 
-Anything that can reach the proxy acts as kagent's service account — that is the
-trust boundary (kagent's own namespaces). End-user tokens (OBO) reuse the same
-passthrough chain in phase 4.
+The trust boundary is the **atespace**: any actor in atespace `kagent` (the
+Agents in namespace `kagent`) is authorized. Each request, though, carries a
+distinct per-actor subject, which audit logs record. kagent's
+`AgentIdentityService/ResolveAgentIdentity` maps a token to its Agent and
+Session. Per-agent authorization is a follow-up
+([platforms/substrate/TODO.md](../platforms/substrate/TODO.md)). End-user
+tokens (OBO) can still use the Keycloak routes' passthrough chain in phase 4.
 
 ### 4.6 agentgateway LLM egress — API keys for static-header clients
 
@@ -717,6 +734,32 @@ Pod Identity role; Iceberg uses Polaris-vended credentials instead
 
 ---
 
+### 4.10 Agent Substrate — SPIFFE workload identity + Keycloak for operators
+
+Agent Substrate (substrate tier, [platforms/substrate](../platforms/substrate/README.md))
+brings its own workload PKI: a cluster-wide **pod certificate signer**
+(Kubernetes 1.37 PodCertificateRequest / ClusterTrustBundle) issues SPIFFE
+certificates to every substrate component **and to its clients**. The kagent
+controller mounts one (`controller.substrateClientCertificate`) and is
+authorised by SPIFFE ID — as a substrate **bootstrap owner** (it creates
+atespaces) and as the only allowed actor-ingress client of the router. Each
+actor additionally gets a substrate-minted **actor JWT** (issuer
+`https://idp.ate-system.svc`), which kagent's runtime uses toward the controller
+and, injected by substrate's egress gateway, as the **agent's own identity** at
+downstream services (§4.5). Relying parties verify the key set over TLS with the
+service-DNS CA that trust-manager distributes as `substrate-ca-bundle`.
+
+People use `kubectl ate` with a **Keycloak ID token** from the product-owned
+public client `substrate` (device flow, `scripts/substrate/substrate-token.sh`):
+ate-api-server trusts the realm as JWT provider `keycloak` with audience
+`substrate`. **Authorization stays in substrate**: OpenFGA access policies grant
+roles to individual principals (`user:<sub>`); substrate has no group/claim
+mapping, so Keycloak realm roles cannot grant substrate access. Break-glass is a
+dedicated ServiceAccount bootstrap owner (`ate-system/substrate-admin`). The
+shared `ate-client` is not an owner in any environment, including kind. All CA/JWT
+key material is generated in-cluster by the `substrate-bootstrap` Job and never
+stored in Git or a vault.
+
 ## 5. Platform & infrastructure auth
 
 ### 5.1 Keycloak operator ↔ Keycloak
@@ -746,7 +789,8 @@ sequenceDiagram
 | Database | Auth | Secret | Network |
 | --- | --- | --- | --- |
 | `keycloak-db` | SCRAM-SHA-256, `pg_hba host all all all scram-sha-256` (no TLS yet; `hostssl` + client certs planned) | `keycloak-db-app` (ESO); `keycloak-db-superuser` break-glass DBA | **NetworkPolicy** `allow-only-keycloak-to-postgres` |
-| `kagent-db` | SCRAM-SHA-256 | CNPG-generated `kagent-db-app` (mounted as URI file) | — |
+| `kagent-db` | SCRAM-SHA-256 over TLS (`sslmode=require`); owner + read/write logins that `SET ROLE` (kagent 1.0) | `kagent-postgres-owner/-readwrite` (ESO); logins created by the `kagent-db-setup` Job with `kagent-db-superuser` | — |
+| `substrate-db` | SCRAM-SHA-256 over TLS; owner + read/write logins that `SET ROLE` (substrate contract) | `substrate-postgres-owner/-readwrite` (ESO); logins created by the `substrate-db-setup` Job with `substrate-db-superuser` | **NetworkPolicy** `substrate-db` (ate-api-server, db-setup Job, CNPG peers, `cnpg-system`) inside substrate's default-deny `ate-system` |
 | Argo Workflows DB | CNPG app owner `argo_workflows`, superuser disabled | CNPG-generated | — |
 | `polaris-db` | SCRAM-SHA-256 | CNPG-generated `polaris-db-app` (JDBC URI) | **NetworkPolicy** `polaris-db` (server, bootstrap Job, CNPG peers, `cnpg-system`) |
 
@@ -802,7 +846,6 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `default-deny-ingress` + `opensearch-nodes` (`opensearch`) | OpenSearch :9200 / :9300 | :9200 from `opensearch`, `opensearch-system`, `agentgateway`; :9300 from OpenSearch pods only |
 | `opensearch-dashboards` (`opensearch`) | Dashboards :5601 | `kgateway-system` only |
 | `opensearch-mcp-server` (`opensearch`) | MCP server :9900 | `agentgateway` only |
-| `kagent-agentgateway-egress` (`kagent`) | kagent identity proxy :8080 | `kagent`, `kagent-system` |
 | `kafka-network-policy-kafka` (Strimzi-generated, `kafka`) | Kafka brokers | :9090/:9091 Strimzi components only; :9095 `kgateway-system` only; :9096 Data Prepper pods in `opensearch` and Spark driver/executor pods in `spark` (`networkPolicyPeers`) |
 | `default-deny-ingress` + `spark-workloads` (`spark`) | Spark drivers/executors | each other (any port); driver :4040 from `monitoring` (+ VPC CIDR on EKS for AMP) |
 | `spark-history-server` / `spark-history-oauth2-proxy` (`spark`) | History Server :18080 / proxy :4180 | proxy only / `kgateway-system` only |
@@ -862,9 +905,9 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
   a service account realm roles, so `sync-keycloak-realm.sh` must run once after
   the product clients exist (fresh clusters included) — until then tokens lack
   the role and authorization fails (403 at agentgateway / OpenSearch).
-- kagent's MCP identity is shared by every pod that can reach
-  `kagent-agentgateway-egress` (kagent's namespaces); per-agent identities need
-  per-agent Keycloak clients (or OBO, phase 4).
+- kagent agents authenticate to MCP tools with per-actor Substrate Actor JWTs
+  (§4.5), but authorization is per **atespace** (`actor/kagent/*`), not per
+  Agent. See platforms/substrate/TODO.md.
 - Realm import is bootstrap-only. Existing realms are reconciled by the
   imperative `scripts/bootstrap/sync-keycloak-realm.sh <env>` (roles, groups,
   `microprofile-jwt` scope mappings, kind users; additive and idempotent; auto-run

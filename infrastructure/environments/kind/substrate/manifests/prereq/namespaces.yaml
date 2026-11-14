@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# Agent Substrate namespaces — GitOps prerequisite bundle (wave "-3").
+#
+#   ate-system                       substrate control plane (API server, IdP,
+#                                    controller, router/egress, atelet) + its
+#                                    app-owned database (substrate-db) and, on
+#                                    kind, the RustFS snapshot store.
+#   podcertificate-controller-system the cluster-wide pod certificate signer
+#                                    (one per cluster) and its CA pools.
+#
+# Both names are upstream's defaults and an ESTABLISHED EXCEPTION to the
+# <product>-system convention (like cnpg-system): consumers hard-code them
+# (kagent's config.substrate endpoints default to *.ate-system.svc, the API
+# audience is api.ate-system.svc, kubectl-ate defaults to ate-system).
+# Workloads (WorkerPools + actors) run in the CONSUMER's namespace (kagent),
+# not here.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ate-system
+  labels:
+    kubernetes.io/metadata.name: ate-system
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: podcertificate-controller-system
+  labels:
+    kubernetes.io/metadata.name: podcertificate-controller-system
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

@@ -1,0 +1,10 @@
+[
+  {
+    "name": "keycloak",
+    "issuer": "https://iam.local/realms/platform",
+    "audiences": [
+      "substrate"
+    ],
+    "certificateAuthorityFile": "/etc/ateapi/authentication/oidc-ca.crt"
+  }
+]

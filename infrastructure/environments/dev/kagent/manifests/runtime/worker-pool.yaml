@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# kagent's Agent Substrate WorkerPool (capacity) — app-owned instance of the
+# shared substrate control plane (substrate tier, ate-system).
+#
+# Agents run as substrate actors inside these worker pods; substrate's
+# ate-controller renders the pool into a Deployment in THIS namespace. A
+# Harness may only reference a WorkerPool in its own namespace, so the pool
+# lives in kagent (the chart's substrateWorkerPool would render it into
+# kagent-system). The two kagent.dev/worker-pool-* labels are the placement
+# labels kagent-generated ActorTemplates select on — keep them.
+#
+# Requires the substrate tier (ate.dev CRDs + the gvisor-default
+# SandboxConfig); Argo CD retries until they exist.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kagent-default
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+---
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: kagent-default
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+    kagent.dev/worker-pool-name: kagent-default
+    kagent.dev/worker-pool-namespace: kagent
+spec:
+  # Two workers; each worker pod hosts many actors. Size
+  # with the actor mix (config.runtimeDefaults cpu/memory per agent).
+  replicas: 2
+  # Kubelet-pulled from the ECR mirror (node IAM role). Same release as the
+  # substrate tier (images/substrate/images.yaml).
+  workerImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/ateworker-gvisor:v1.0.1
+  sandboxClasses:
+    - name: gvisor
+      configRef:
+        name: gvisor-default
+  # WorkerPool v1 exposes nodeSelector/nodeAffinity/tolerations/resources but
+  # no topologySpreadConstraints; zone spreading is left to the scheduler.
+  template:
+    serviceAccountName: kagent-default

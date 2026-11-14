@@ -254,6 +254,76 @@ argo-cd:
         return hs
 
       # -------------------------------------------------------------------
+      # Agent Substrate WorkerPool (ate.dev/v1; kagent tier's runtime element).
+      # No built-in check -> Healthy on creation. Degraded when a sandbox
+      # class's SandboxConfig does not resolve (Resolved=False); Healthy once
+      # every requested worker pod is ready; Progressing otherwise.
+      # -------------------------------------------------------------------
+      resource.customizations.health.ate.dev_WorkerPool: |
+        hs = {}
+        hs.status = "Progressing"
+        hs.message = "Waiting for worker pods"
+        if obj.status == nil then
+          return hs
+        end
+        if obj.status.sandboxClasses ~= nil then
+          for _, class in ipairs(obj.status.sandboxClasses) do
+            if class.conditions ~= nil then
+              for _, c in ipairs(class.conditions) do
+                if c.type == "Resolved" and c.status == "False" then
+                  hs.status = "Degraded"
+                  hs.message = "sandbox class " .. (class.name or "?") .. ": " .. (c.message or c.reason or "not resolved")
+                  return hs
+                end
+              end
+            end
+          end
+        end
+        local want = obj.spec.replicas or 0
+        local ready = obj.status.readyReplicas or 0
+        if ready >= want and (obj.status.replicas or 0) == want then
+          hs.status = "Healthy"
+          hs.message = ready .. "/" .. want .. " workers ready"
+        else
+          hs.message = ready .. "/" .. want .. " workers ready"
+        end
+        return hs
+
+      # -------------------------------------------------------------------
+      # kagent 1.0 Agent (api.kagent.dev). Ready=True once its revision is
+      # compiled and the substrate golden actor is snapshotted. Accepted/
+      # Compatible/ResolvedRefs=False are configuration errors (Degraded);
+      # anything else (e.g. golden actor still booting) is Progressing.
+      # EgressPoliciesApplied does not affect readiness (upstream contract).
+      # -------------------------------------------------------------------
+      resource.customizations.health.api.kagent.dev_Agent: |
+        hs = {}
+        hs.status = "Progressing"
+        hs.message = "Waiting for the agent revision to become ready"
+        if obj.status == nil or obj.status.conditions == nil then
+          return hs
+        end
+        if obj.status.observedGeneration ~= nil and obj.metadata.generation ~= nil and obj.status.observedGeneration < obj.metadata.generation then
+          return hs
+        end
+        for _, c in ipairs(obj.status.conditions) do
+          if (c.type == "Accepted" or c.type == "Compatible" or c.type == "ResolvedRefs") and c.status == "False" then
+            hs.status = "Degraded"
+            hs.message = c.type .. ": " .. (c.message or c.reason or "")
+            return hs
+          end
+        end
+        for _, c in ipairs(obj.status.conditions) do
+          if c.type == "Ready" then
+            if c.status == "True" then
+              hs.status = "Healthy"
+            end
+            hs.message = c.message or c.reason or hs.message
+          end
+        end
+        return hs
+
+      # -------------------------------------------------------------------
       # trust-manager Bundle (cluster-scoped) has no built-in Argo health
       # check. Healthy once trust-manager reports the bundle Synced to every
       # target namespace (cert-manager product, platform-ca-bundle).

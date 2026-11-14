@@ -1,0 +1,31 @@
+# ---------------------------------------------------------------------------
+# substrate-ca-bundle — distributes the PUBLIC roots of substrate's service-DNS
+# CA (podcertificate-controller-system/service-dns-ca-pool) to relying parties
+# that must verify substrate's in-cluster TLS — today: agentgateway's
+# substrate-idp backend (opensearch namespace), which fetches the actor-JWT key
+# set from https://idp.ate-system.svc for the /mcp/actors/* routes and serves it
+# to OpenSearch. Consumers that read CA files only at startup should fetch
+# through such a dynamic-reload proxy instead of mounting this bundle.
+#
+# Source: cert-manager/substrate-servicedns-ca, published (and re-published on
+# CA rotation) by the substrate-bootstrap Job. Opt-in per namespace with the
+# label platform.devenv/substrate-trust-bundle: "true" — deliberately separate
+# from platform-ca-bundle so only namespaces that verify substrate trust it.
+# ---------------------------------------------------------------------------
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: substrate-ca-bundle
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+spec:
+  sources:
+    - configMap:
+        name: substrate-servicedns-ca
+        key: ca.crt
+  target:
+    configMap:
+      key: ca.crt
+    namespaceSelector:
+      matchLabels:
+        platform.devenv/substrate-trust-bundle: "true"

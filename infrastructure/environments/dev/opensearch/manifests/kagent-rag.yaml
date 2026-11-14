@@ -4,19 +4,28 @@
 # resolves an Agent's RemoteMCPServers), like product-owned Keycloak clients
 # land in `keycloak`: removing the opensearch tier removes them too.
 #
-#   Agent opensearch-rag-agent
-#     -> RemoteMCPServer opensearch-ml / opensearch
-#     -> kagent-agentgateway-egress (kagent tier): adds a Keycloak token of
-#        service-account-kagent (realm role opensearch-rag-reader)
-#     -> agentgateway /mcp/opensearch-ml | /mcp/opensearch (Strict JWT + role
-#        authz, agentgateway-mcp.yaml) -> MCP server -> OpenSearch, tools run
-#        as service-account-kagent => platform_rag_read on rag-*.
+#   Agent opensearch-rag-agent (its OWN identity: each executing actor gets a
+#   Substrate Actor JWT, sub actor/kagent/<actor>, aud opensearch)
+#     -> RemoteMCPServer opensearch-ml / opensearch (spec.actorJwt)
+#     -> substrate egress gateway (ate-system/atenet-egress): mints, injects and
+#        refreshes `Authorization: Bearer <actor JWT>`; the runtime only holds
+#        an inert placeholder
+#     -> agentgateway /mcp/actors/opensearch-ml | /mcp/actors/opensearch
+#        (Strict substrate-issuer JWT + atespace authz, agentgateway-mcp.yaml)
+#     -> MCP server -> OpenSearch (openid_substrate_actor_auth_domain): tools
+#        run as actor/kagent/<actor> => platform_rag_read on rag-*.
 #
-# Requires: dev-kagent.yaml (CRDs, egress proxy, default-model-config),
-# dev-agentgateway.yaml, and a one-off scripts/bootstrap/sync-keycloak-realm.sh
-# dev after the kagent client exists (grants its service account the role).
+# actorJwt disables controller-side tool discovery (no actor at that point):
+# the runtime discovers tools with its own identity, so these servers show no
+# tool catalog in the UI. Every actorJwt RemoteMCPServer on the SAME origin
+# (agentgateway:8080) must use IDENTICAL actorJwt settings — substrate injects
+# one token per (origin, header); kagent rejects conflicting ones.
+#
+# Requires: dev-substrate.yaml (actor identity, egress gateway, substrate-ca-
+# bundle), dev-kagent.yaml (CRDs, Harness, default-model-config) and
+# dev-agentgateway.yaml. No Keycloak client or secret is involved.
 # ---------------------------------------------------------------------------
-apiVersion: kagent.dev/v1alpha2
+apiVersion: api.kagent.dev/v1alpha3
 kind: RemoteMCPServer
 metadata:
   name: opensearch-ml
@@ -27,11 +36,16 @@ spec:
   description: >-
     OpenSearch in-cluster MCP server (ML Commons) via agentgateway: curated
     platform knowledge-base tools (RagSemanticSearch, RagQuerySearch).
-  url: http://kagent-agentgateway-egress.kagent.svc.cluster.local:8080/mcp/opensearch-ml
+  url: http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/actors/opensearch-ml
   protocol: STREAMABLE_HTTP
   timeout: 60s
+  # Per-agent identity: substrate mints a short-lived Actor JWT for the
+  # executing actor (validated by agentgateway and OpenSearch).
+  actorJwt:
+    audiences: [opensearch]
+    expirationSeconds: 900
 ---
-apiVersion: kagent.dev/v1alpha2
+apiVersion: api.kagent.dev/v1alpha3
 kind: RemoteMCPServer
 metadata:
   name: opensearch
@@ -43,11 +57,18 @@ spec:
     Standalone OpenSearch MCP server (opensearch-mcp-server-py) via
     agentgateway: index discovery, mappings, query DSL search, counts,
     agentic memory. Runs as the caller's OpenSearch identity.
-  url: http://kagent-agentgateway-egress.kagent.svc.cluster.local:8080/mcp/opensearch
+  url: http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/actors/opensearch
   protocol: STREAMABLE_HTTP
   timeout: 60s
+  # Per-agent identity: substrate mints a short-lived Actor JWT for the
+  # executing actor (validated by agentgateway and OpenSearch).
+  actorJwt:
+    audiences: [opensearch]
+    expirationSeconds: 900
 ---
-apiVersion: kagent.dev/v1alpha2
+# kagent 1.0 Agent = a template (WHAT it does) + a platform Harness (WHERE/HOW it
+# runs: the kagent tier's `kagent` Harness on its substrate WorkerPool).
+apiVersion: api.kagent.dev/v1alpha3
 kind: Agent
 metadata:
   name: opensearch-rag-agent
@@ -55,66 +76,54 @@ metadata:
   labels:
     app.kubernetes.io/part-of: opensearch-platform
 spec:
-  description: >-
-    Sample agentic-RAG agent: answers questions from the platform knowledge
-    base in OpenSearch (rag-* indices) with semantic, keyword and hybrid
-    retrieval, citing its sources.
-  type: Declarative
-  declarative:
-    modelConfig: default-model-config
-    promptTemplate:
-      dataSources:
-        - kind: ConfigMap
-          name: kagent-builtin-prompts
-          alias: builtin
-    systemMessage: |
-      You are the platform knowledge-base assistant. You answer questions using
-      ONLY documents retrieved from OpenSearch (the rag-* indices: one document
-      per chunk with title, content, uri, source, document_id, chunk_index).
+  harnessRef:
+    name: kagent
+  template:
+    inline:
+      description: >-
+        Sample agentic-RAG agent: answers questions from the platform knowledge
+        base in OpenSearch (rag-* indices) with semantic, keyword and hybrid
+        retrieval, citing its sources.
+      modelConfig:
+        name: default-model-config
+      promptTemplate:
+        dataSources:
+          - name: kagent-builtin-prompts
+            alias: builtin
+      systemPrompt: |
+        You are the platform knowledge-base assistant. You answer questions using
+        ONLY documents retrieved from OpenSearch (the rag-* indices: one document
+        per chunk with title, content, uri, source, document_id, chunk_index).
 
-      {{include "builtin/safety-guardrails"}}
+        {{include "builtin/safety-guardrails"}}
 
-      How to retrieve:
-      1. Start with RagSemanticSearch, passing the user's question as `input`.
-      2. If results are thin, or the question names exact terms, identifiers or
-         filters, use RagQuerySearch with an OpenSearch query DSL body on
-         index `rag-*` (e.g. a `match` on `content`, a `term` on `source` or
-         `tags`). For best recall, combine both with a `hybrid` query
-         (keyword `match` + `neural` on `embedding`).
-      3. Use ListIndexTool / IndexMappingTool / CountTool only to discover what
-         knowledge exists.
+        How to retrieve:
+        1. Start with RagSemanticSearch, passing the user's question as `input`.
+        2. If results are thin, or the question names exact terms, identifiers or
+           filters, use RagQuerySearch with an OpenSearch query DSL body on
+           index `rag-*` (e.g. a `match` on `content`, a `term` on `source` or
+           `tags`). For best recall, combine both with a `hybrid` query
+           (keyword `match` + `neural` on `embedding`).
+        3. Use ListIndexTool / IndexMappingTool / CountTool only to discover what
+           knowledge exists.
 
-      How to answer:
-      - Ground every statement in retrieved chunks and cite them as
-        [title](uri). If nothing relevant is found, say so — never invent.
-      - Keep answers concise; quote short passages when precision matters.
-    tools:
-      - type: McpServer
-        mcpServer:
-          apiGroup: kagent.dev
-          kind: RemoteMCPServer
-          name: opensearch-ml
-          toolNames:
-            - RagSemanticSearch
-            - RagQuerySearch
-      - type: McpServer
-        mcpServer:
-          apiGroup: kagent.dev
-          kind: RemoteMCPServer
-          name: opensearch
-          toolNames:
-            - ListIndexTool
-            - IndexMappingTool
-            - CountTool
-    a2aConfig:
-      skills:
-        - id: answer-from-knowledge-base
-          name: Answer from the platform knowledge base
-          description: Retrieves relevant chunks from OpenSearch (semantic, keyword or hybrid search) and answers with citations.
-          tags:
-            - rag
-            - opensearch
-            - knowledge-base
-          examples:
-            - "How do I add a new product to the platform?"
-            - "What authentication modes does the shared OpenSearch cluster support?"
+        How to answer:
+        - Ground every statement in retrieved chunks and cite them as
+          [title](uri). If nothing relevant is found, say so — never invent.
+        - Keep answers concise; quote short passages when precision matters.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: opensearch-ml
+            tools:
+              - RagSemanticSearch
+              - RagQuerySearch
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: opensearch
+            tools:
+              - ListIndexTool
+              - IndexMappingTool
+              - CountTool

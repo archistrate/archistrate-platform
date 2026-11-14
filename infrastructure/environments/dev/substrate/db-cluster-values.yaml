@@ -1,0 +1,76 @@
+# ---------------------------------------------------------------------------
+# Agent Substrate database — CloudNativePG CLUSTER chart values (dev).
+#
+# Chart: infrastructure/charts/cloudnative-pg-cluster — the SAME shared chart
+# keycloak/kagent/polaris use, as an APP-OWNED cluster in substrate's own
+# namespace (ate-system), reconciled by the shared CNPG operator (postgres
+# tier). Substrate does not deploy or initialise PostgreSQL itself; the
+# identities it requires (substrate_owner/substrate_readwrite roles, their
+# logins and the `substrate` schema) are created by the db-setup Sync-hook Job
+# (products/substrate/db-setup, upstream setup.sql) at the next wave.
+#
+# Separate from kagent-db on purpose (decoupled products: own lifecycle,
+# sizing, backups and blast radius) — kagent's CLI dev install shares one
+# database between both; a production install should not.
+#
+# Network: substrate's chart installs a default-deny INGRESS policy for all of
+# ate-system; manifests/networking.yaml admits the API server, the CNPG
+# operator, replication and the db-setup Job to these pods.
+# ---------------------------------------------------------------------------
+fullnameOverride: substrate-db
+
+type: postgresql
+
+version:
+  postgresql: "18"
+
+mode: standalone
+
+cluster:
+  instances: 2
+
+  imageName: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/postgresql:18.4"
+  imagePullPolicy: IfNotPresent
+
+  storage:
+    size: 10Gi
+    storageClass: "substrate-db-gp3-retain"
+
+  # The operator generates the postgres superuser Secret (substrate-db-
+  # superuser) — the db-setup Job's administrator login.
+  enableSuperuserAccess: true
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "2"
+      memory: "1Gi"
+
+  affinity:
+    topologyKey: topology.kubernetes.io/zone
+    enablePodAntiAffinity: true
+
+  enablePDB: true
+
+  monitoring:
+    enabled: false
+
+  postgresql:
+    pg_hba:
+      - host  all all all scram-sha-256
+      - local all all     peer
+    parameters:
+      # ate-api-server pools connections per replica (upstream bundles 300 for
+      # size0 clusters); sized for the API server + headroom.
+      max_connections: "300"
+
+  # Database `substrate`; its CNPG app owner is unused by substrate itself
+  # (the db-setup Job creates the owner/readwrite logins it connects as).
+  initdb:
+    database: substrate
+    owner: substrate
+
+backups:
+  enabled: false

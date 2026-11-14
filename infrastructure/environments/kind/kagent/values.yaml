@@ -1,265 +1,192 @@
 # ---------------------------------------------------------------------------
 # kagent chart values — kind (local).
 #
-# Chart: infrastructure/charts/kagent (0.9.10). CRDs are installed separately by
-# the kagent-crds chart (kind-kagent-crds, sync-wave 0); this app is wave 1.
+# Chart: infrastructure/charts/kagent (1.0.0). CRDs (api.kagent.dev/v1alpha3)
+# come from the kagent-crds chart (kind-kagent-crds, wave 0); this app is wave 3.
 #
-# All runtime images are pulled from the GHCR mirror
-# (ghcr.io/senglehardt/images/...) tracked in infrastructure/images/kagent/
-# images.yaml. The global `registry` covers the controller + UI (whose per-image
-# registry is empty and falls back to it); subcharts with their own full image
-# path (kmcp, kagent-tools, bundled postgres) are overridden individually.
+# kagent 1.0 runs every Agent as an Agent Substrate ACTOR. Substrate is the
+# separate `substrate` product (kind-substrate.yaml, namespace ate-system); this
+# chart only CONSUMES it (config.substrate below). The WorkerPool the agents
+# run in is product-owned (manifests/runtime/), not rendered by this chart,
+# because the chart would place it in kagent-system while a Harness may only
+# reference a WorkerPool in its own namespace (kagent).
+#
+# Control-plane resources (controller, UI, oauth2-proxy, tools server) render
+# into kagent-system via namespaceOverride; Agent-facing resources (Harness,
+# WorkerPool, ModelConfig, RemoteMCPServers, Agents) live in kagent.
+#
+# Images: everything comes from the GHCR mirror (images/kagent/images.yaml).
+# The HARNESS RUNTIME (actor) images are pulled by substrate's atelet, NOT the
+# kubelet, and atelet authenticates only through a kubelet credential-provider
+# plugin — kind nodes have none (the kubelet's own /var/lib/kubelet/config.json
+# GHCR auth does not apply). So on kind these three mirror packages MUST be
+# PUBLIC on GHCR (golang-adk, kagent-claude-harness, kagent-codex-harness; see
+# platforms/substrate/README.md). dev/prod pin the same digests in ECR.
 # ---------------------------------------------------------------------------
 
-# The release stays in kagent so bundled agents and MCP servers render there;
-# controller-side resources are placed in kagent-system.
 namespaceOverride: "kagent-system"
 
-# Global image settings. Empty per-component registries fall back here.
-# Image-pull auth is node-level (kubelet config.json, see kind/scripts/deploy-kind.sh;
-# the AKS attach-ACR / EKS ECR analog), so no imagePullSecrets are needed.
-registry: "ghcr.io/senglehardt/images"
-tag: "0.9.10"
-
-# Core kagent controller — mirrored controller image.
-controller:
+global:
+  clusterDomain: cluster.local
+  # One value drives both the per-namespace RBAC Roles and the controller's
+  # watch scope (replaces 0.9's rbac.namespaces + controller.watchNamespaces).
   watchNamespaces:
+    - kagent-system
     - kagent
-  # trusted-proxy: the controller trusts the JWT that oauth2-proxy sets on the
-  # Authorization header (Keycloak SSO). See the oauth2-proxy block below.
-  auth:
-    mode: trusted-proxy
-  # Mount the CNPG-generated app Secret so the controller can read the DB
-  # connection URI from a file (database.postgres.urlFile below).
-  volumes:
-    - name: kagent-db-uri
-      secret:
-        secretName: kagent-db-app
-        items:
-          - key: uri
-            path: uri
-  volumeMounts:
-    - name: kagent-db-uri
-      mountPath: /etc/kagent/db
-      readOnly: true
-  agentImage:
-    registry: "ghcr.io/senglehardt/images"
-    repository: "kagent-app"
-    tag: "0.9.10"
-  skillsInitImage:
-    registry: "ghcr.io/senglehardt/images"
-    repository: "kagent-skills-init"
-    tag: "0.9.10"
+
+registry: "ghcr.io/senglehardt/images"
+tag: "1.0.0"
+
+controller:
   image:
     registry: "ghcr.io/senglehardt/images"
     repository: "kagent-controller"
-    tag: "0.9.10"
+    tag: "1.0.0"
+  # Mount the rotating Substrate pod-identity certificate (mTLS client identity
+  # spiffe://cluster.local/ns/kagent-system/sa/kagent-controller) and the
+  # service-DNS trust bundle used to verify api.ate-system.svc and the actor
+  # JWT issuer. Required for every call to Substrate.
+  substrateClientCertificate:
+    enabled: true
   resources:
     requests:
       cpu: 100m
       memory: 128Mi
     limits:
       cpu: 2
-      memory: 256Mi
+      memory: 512Mi
 
-rbac:
-  namespaces:
-    - kagent-system
-    - kagent
-
-# Web UI — mirrored ui image.
 ui:
   image:
     registry: "ghcr.io/senglehardt/images"
     repository: "kagent-ui"
-    tag: "0.9.10"
+    tag: "1.0.0"
+  # Lets share-link tools return absolute URLs.
+  externalUrl: "https://kagent.local"
 
-# kagent-tools MCP server subchart — mirrored tools image.
-# Pinned to kagent-system so the tool-server URL (built from the chart's parent
-# namespace, kagent-system) resolves; the RemoteMCPServer CR agents consume
-# still renders into the kagent workload namespace.
+# Application configuration (ControllerConfig schema, rendered to
+# /etc/kagent/controller.yaml).
+config:
+  # Release catalog pinned to the (PUBLIC) GHCR mirror. `crane copy` preserves
+  # digests, so these equal charts/kagent/files/builtin-harness-images.json
+  # (images/kagent/images.yaml records them) — update all three with every
+  # kagent upgrade.
+  harnessImages:
+    release: "1.0.0"
+    kagent: "ghcr.io/senglehardt/images/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf"
+    claude: "ghcr.io/senglehardt/images/kagent-claude-harness@sha256:54629b4e47ad08ab931ae815492d2533f4a3dd6ce007eda06863675afb4f99d2"
+    codex: "ghcr.io/senglehardt/images/kagent-codex-harness@sha256:7da600c1bc342b31bccb281dd9a48c6bdbf33d80a20f89e69128f052858fe9f3"
+  server:
+    auth:
+      # The controller trusts the JWT oauth2-proxy forwards (Keycloak SSO). It
+      # does NOT verify it — agentgateway (controller-gateway.yaml) and the
+      # NetworkPolicies in networking.yaml are what make that safe.
+      mode: trusted-proxy
+  database:
+    owner:
+      role: kagent_owner
+    readWrite:
+      role: kagent_readwrite
+    schema: kagent
+  # Substrate endpoints (the chart defaults, made explicit: they couple this
+  # tier to the substrate tier's namespace and actor JWT issuer).
+  substrate:
+    apiEndpoint: dns:///api.ate-system.svc:443
+    routerUrl: https://atenet-router.ate-system.svc:443
+    # Must equal substrate's ateApi.actorJWTIssuer (substrate-values.yaml).
+    actorJwtIssuer: https://idp.ate-system.svc
+  # Every agent runtime must declare CPU + memory limits (Substrate requires both).
+  runtimeDefaults:
+    cpu: "1"
+    memory: 1Gi
+
+# The controller reads both connection strings from Secrets in kagent-system,
+# materialised by ESO (manifests/external-secrets.yaml) from the kagent vault.
+# The logins/roles/schema they use are created by the db-setup Sync-hook Job
+# (manifests/db-setup) running kagent's upstream setup.sql against kagent-db.
+database:
+  postgres:
+    ownerConnectionStringSecretRef:
+      name: kagent-postgres-owner
+      key: ownerConnectionString
+    readWriteConnectionStringSecretRef:
+      name: kagent-postgres-readwrite
+      key: readWriteConnectionString
+
+# The WorkerPool is product-owned in the kagent namespace (manifests/runtime/).
+substrateWorkerPool:
+  create: false
+
+# The default ModelConfig is product-owned in the kagent namespace
+# (manifests/modelconfig.yaml): references resolve in the Agent's namespace, and
+# the chart would render it into kagent-system.
+providers: null
+
+# kagent-tools MCP server subchart — mirrored tools image. Runs in
+# kagent-system; its RemoteMCPServer renders into the release namespace (kagent)
+# next to the Agents that use it (chart-patches/kagent/0001-*).
 kagent-tools:
   namespaceOverride: "kagent-system"
   tools:
     image:
       registry: "ghcr.io/senglehardt/images"
       repository: "kagent-tools"
-      tag: "0.2.1"
-
-# kmcp controller subchart — mirrored kmcp controller image.
-kmcp:
-  enabled: true
-  namespaceOverride: "kagent-system"
-  rbac:
-    namespaces:
-      - kagent-system
-      - kagent
-  image:
-    repository: "ghcr.io/senglehardt/images/kmcp-controller"
-    tag: "0.3.0"
-
-# Dev-only bundled PostgreSQL — mirrored postgres image.
-database:
-  postgres:
-    # Point the controller at the dedicated CloudNativePG cluster (kind-kagent-db,
-    # wave 1) instead of the bundled DB. The connection URI is read from the
-    # CNPG-generated kagent-db-app Secret, mounted read-only at /etc/kagent/db
-    # via controller.volumes above.
-    urlFile: /etc/kagent/db/uri
-    bundled:
-      # Disabled — replaced by the external CNPG cluster. Section retained (not
-      # removed) for reference / quick local fallback: set enabled: true and
-      # clear database.postgres.urlFile to switch back to the bundled instance.
-      enabled: false
-      image:
-        registry: "ghcr.io/senglehardt"
-        repository: "images"
-        name: "kagent-postgres"
-        tag: "18.3-alpine"
-      # Fallback only: the dedicated kagent-local-path StorageClass/PV was
-      # removed (the external CNPG cluster replaced this bundled DB). Empty ->
-      # kind's default StorageClass if you ever re-enable this for a quick local
-      # fallback.
-      storageClassName: ""
-      # -- Resource requests/limits for the demo PostgreSQL container
-      resources:
-        requests:
-          cpu: 250m
-          memory: 128Mi
-        limits:
-          cpu: 500m
-          memory: 256Mi
-
-# Optional demo tools that pull additional non-mirrored images. Disabled for the
-# kind footprint; enable them (and mirror their images) when needed.
-providers:
-  openAI:
-    enabled: true
-    model: "gpt-5"
-
-istio-agent:
-  enabled: false
-  namespaceOverride: "kagent"
-  runtime: "go"
-cilium-policy-agent:
-  enabled: false
-  namespaceOverride: "kagent"
-  runtime: "go"
-cilium-manager-agent:
-  enabled: false
-  namespaceOverride: "kagent"
-  runtime: "go"
-cilium-debug-agent:
-  enabled: false
-  namespaceOverride: "kagent"
-  runtime: "go"
-
-promql-agent:
-  enabled: true
-  namespaceOverride: "kagent"
-  runtime: "go"
-kgateway-agent:
-  enabled: true
-  namespaceOverride: "kagent"
-  runtime: "go"
-k8s-agent:
-  enabled: true
-  namespaceOverride: "kagent"
-  runtime: "go"
-
-grafana-mcp:
-  enabled: true
-  # mcp-grafana rejects any Host not in its loopback-only default allowlist with
-  # "403 forbidden: host not allowed". The controller reaches it in-cluster at
-  # this Service host, so allow it (the connection isn't loopback, so mcp-go's
-  # DNS-rebinding check doesn't apply). ClusterIP-only, no browser access.
-  args:
-    - --allowed-hosts
-    - "kagent-grafana-mcp.kagent:8000"
-  serviceAccount:
-    create: false
-    name: "kagent-grafana-mcp"
-  image:
-    registry: "ghcr.io"
-    repository: "senglehardt/images/grafana-mcp"
-    tag: "latest"
-querydoc:
-  enabled: true
-  serviceAccount:
-    create: false
-    name: "kagent-querydoc"
-  image:
-    registry: "ghcr.io"
-    repository: "senglehardt/images/querydoc"
-    tag: "1.1.14"
-observability-agent:
-  enabled: true
-  namespaceOverride: "kagent"
-  runtime: "go"
-argo-rollouts-agent:
-  enabled: true
-  namespaceOverride: "kagent"
-  runtime: "go"
-helm-agent:
-  enabled: true
-  namespaceOverride: "kagent"
-  runtime: "go"
+      tag: "0.3.0"
 
 # ---------------------------------------------------------------------------
 # SSO via Keycloak (OIDC) — bundled oauth2-proxy fronting the kagent UI.
 #
 # oauth2-proxy authenticates users against the shared Keycloak `platform` realm
-# (same issuer Argo CD uses) and forwards the JWT to the controller, which runs
-# in trusted-proxy mode (controller.auth.mode above). Reach the UI through the
-# oauth2-proxy HTTPRoute at https://kagent.local (manifests/networking.yaml);
-# add `127.0.0.1  kagent.local` to /etc/hosts on the host.
-#
-# The matching confidential client `kagent` (redirectUris + clientSecret) is
-# OWNED BY KAGENT: it is a KeycloakOIDCClient CR delivered by the kagent tier
-# (manifests/keycloak-client.yaml), not embedded in the keycloak realm import.
-# Only users with realm role `kagent-user` (group `kagent-users`) pass the proxy.
-#
-# Secrets come from ESO: oauth2-proxy reads config.existingSecret
-# (kagent-oauth2-proxy) and the KeycloakOIDCClient reads its own secret, both
-# materialised from the SAME kagent vault entry (seeded by deploy-kagent.sh) so
-# the client secret always matches. Swap the ESO SecretStore to a real vault in
-# dev/prod. cookieSecret is generated per-cluster into the vault too.
+# and forwards the JWT to the controller (trusted-proxy). Reach the UI through
+# the oauth2-proxy HTTPRoute at https://kagent.local (manifests/networking.yaml).
+# The confidential client `kagent` is OWNED BY KAGENT (KeycloakOIDCClient in
+# manifests/keycloak-client.yaml). Only realm role `kagent-user` passes.
+# Secrets come from ESO (kagent-oauth2-proxy), from the same vault entry as the
+# KeycloakOIDCClient so the client secret always matches.
 # ---------------------------------------------------------------------------
 oauth2-proxy:
   enabled: true
-  # Control-plane resource: pin to kagent-system alongside the UI it fronts and
-  # the parent-chart kagent-oauth2-proxy-templates ConfigMap it mounts (both
-  # rendered there via the top-level namespaceOverride). Without this the
-  # subchart would deploy to the release namespace and fail to find the UI
-  # Service / templates ConfigMap.
   namespaceOverride: "kagent-system"
-  # Mirrored oauth2-proxy image (no direct quay pulls; see images/kagent/images.yaml).
   image:
-    repository: "ghcr.io/senglehardt/images/oauth2-proxy"
-    tag: "v7.6.0"
+    registry: "ghcr.io"
+    repository: "senglehardt/images/oauth2-proxy"
+    tag: "v7.15.6"
   redis:
     enabled: false
   sessionStorage:
     type: cookie
   config:
-    # ESO-materialised (manifests/external-secrets.yaml): client-id, client-secret,
-    # cookie-secret. client-secret matches the kagent KeycloakOIDCClient.
     existingSecret: kagent-oauth2-proxy
+  # extraEnv REPLACES the chart's list, so keep the chart's sign-in template
+  # checksum entry alongside the cluster-specific OIDC settings.
   extraEnv:
-    # Keycloak issuer — resolved in-cluster via the CoreDNS iam.local rewrite
-    # wired by kind/scripts/deploy-kgateway.sh (same as Argo CD SSO).
+    - name: KAGENT_OAUTH2_PROXY_SIGNIN_TEMPLATE_CHECKSUM
+      value: '{{ include "kagent.oauth2ProxySignInHTML" . | sha256sum }}'
+    # Resolved in-cluster via the CoreDNS iam.local rewrite (deploy-kgateway.sh).
     - name: OIDC_ISSUER_URL
       value: "https://iam.local/realms/platform"
     - name: OIDC_REDIRECT_URL
       value: "https://kagent.local/oauth2/callback"
-    # UI service is <release>-ui == kagent-ui.
-    # /api/ goes via agentgateway (strict JWT + kagent-user check) to the controller;
-    # harness gateway calls are skip-auth (no token), so they keep the UI path.
+    # /api/ goes via agentgateway (strict JWT + kagent-user) to the controller;
+    # everything else (UI, /a2a/, /mcp) goes to the UI nginx.
     - name: UPSTREAM_URL
-      value: "http://kagent-ui:8080/,http://agentgateway.agentgateway.svc.cluster.local:8080/api/,http://kagent-ui:8080/api/agentharnesses/"
+      value: "http://kagent-ui:8080/,http://agentgateway.agentgateway.svc.cluster.local:8080/api/"
   extraArgs:
-    # KIND ONLY: iam.local is fronted by a self-signed dev cert, so skip OIDC
-    # provider cert verification. Use a CA-signed cert and remove in dev/prod.
+    provider: oidc
+    oidc-issuer-url: "$(OIDC_ISSUER_URL)"
+    redirect-url: "$(OIDC_REDIRECT_URL)"
+    upstream: "$(UPSTREAM_URL)"
+    email-domain: "*"
+    pass-authorization-header: true
+    set-authorization-header: true
+    approval-prompt: "auto"
+    cookie-secure: true
+    cookie-samesite: "lax"
+    skip-jwt-bearer-tokens: true
+    skip-auth-route: "^/(health|login)$"
+    skip-auth-regex: "^/(login|assets/|env-config\\.js|logo-.*\\.png|favicon\\.ico).*$"
+    custom-templates-dir: "/templates"
+    # KIND ONLY: iam.local is fronted by a self-signed dev cert. Remove in dev/prod.
     ssl-insecure-skip-verify: true
     # microprofile-jwt carries realm roles in `groups`; only kagent-user may sign in.
     scope: "openid profile email microprofile-jwt"
@@ -267,6 +194,4 @@ oauth2-proxy:
     allowed-group: kagent-user
     # Refresh before Keycloak's 5m token expiry: agentgateway rejects expired JWTs on /api.
     cookie-refresh: "4m"
-    # Match the kagent HTTPRoute request timeout — agents run stream:false, so a
-    # slow LLM reply must not be cut by oauth2-proxy's 30s default upstream timeout.
     upstream-timeout: "300s"

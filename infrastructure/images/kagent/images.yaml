@@ -1,13 +1,22 @@
 # ---------------------------------------------------------------------------
 # Image mirror tracking — kagent.
 #
-# The kagent chart (0.9.10) runs a controller + UI, bundles the kmcp controller
-# and kagent-tools MCP server, and (dev-only) a bundled PostgreSQL. These are
-# the images that actually run for the kind onboarding. Built-in Agent CRs run
-# on either the app image (`runtime: python`) or the golang-adk image
-# (`runtime: go`); both are mirrored below. Optional demo tools that pull extra
-# images (grafana-mcp, querydoc/doc2vec, argo-rollouts demo) are enabled in the
-# kind values and mirrored here too.
+# The kagent chart (1.0.0) runs a controller + UI, the kagent-tools MCP server
+# subchart and the oauth2-proxy subchart. Agents no longer run as kagent-owned
+# Deployments: every Agent is an Agent Substrate actor, pulled and started by
+# substrate's atelet inside the kagent WorkerPool (the ateworker image is
+# tracked by the substrate product, images/substrate/images.yaml).
+#
+# The three HARNESS RUNTIME images (kagent = Go ADK, claude, codex) are actor
+# images. kagent pins them BY DIGEST (charts/kagent/files/
+# builtin-harness-images.json) and the controller rejects tag-only refs, so the
+# values reference <mirror>/<name>@<digest>. `crane copy` preserves the
+# manifest-list digest, so the mirrored digest equals the upstream one recorded
+# below — bump `tag` AND `digest` together on every kagent upgrade.
+#
+# Removed with 1.0.0 (no longer shipped by the chart): kagent-app (Python ADK
+# Deployment runtime), skills-init, kmcp-controller, the bundled postgres,
+# querydoc (doc2vec) and grafana-mcp (now contrib/tools/mcp-grafana upstream).
 #
 # Each entry mirrors to <registry.target>/images/<name>:<tag> and the values
 # files reference that mirror.
@@ -15,71 +24,38 @@
 images:
   - name: kagent-controller
     role: controller
-    source: "cr.kagent.dev/kagent-dev/kagent/controller"
-    tag: "0.9.10"
-    # Mirrored to: <registry.target>/images/kagent-controller:<tag>
-    digest: "sha256:07d33ecf4a9c5e80454f7387409e35bcb5c028fe49e920cc4cb6ae3d93d85f83"
-  - name: kagent-app
-    role: agent-runtime
-    source: "cr.kagent.dev/kagent-dev/kagent/app"
-    tag: "0.9.10"
-    # Mirrored to: <registry.target>/images/kagent-app:<tag>
-    digest: "sha256:d4be31832676c6d1a58bc1dcae09b3562a11e931e47668d88ed0d1fd2496fde0"
-  - name: golang-adk
-    role: agent-runtime-go
-    # Runtime image for agents with `runtime: go` (k8s/promql/kgateway/helm/
-    # observability/argo-rollouts). The controller injects it prefixed with the
-    # global `registry`, and agent pods pin it by digest — so it MUST be mirrored.
-    source: "ghcr.io/kagent-dev/kagent/golang-adk"
-    tag: "0.9.10"
-    # Mirrored to: <registry.target>/images/golang-adk:<tag>
-    digest: "sha256:4683a34eb50de2b87e5d823437a5c81138195e29a3e0acc95fd664a7d508498f"
-  - name: kagent-skills-init
-    role: skills-init
-    source: "cr.kagent.dev/kagent-dev/kagent/skills-init"
-    tag: "0.9.10"
-    # Mirrored to: <registry.target>/images/kagent-skills-init:<tag>
-    digest: "sha256:ec1d8dea2745a981226d9f4c465b4310b79d5e04af0519d37cbe1dbe720b55a8"
+    source: "ghcr.io/kagent-dev/kagent/controller"
+    tag: "1.0.0"
+    digest: "sha256:a85cc7452b403e879f592a094dfb3fb3f40b3552a2c1c91956184c7280850ed5"
   - name: kagent-ui
     role: ui
-    source: "cr.kagent.dev/kagent-dev/kagent/ui"
-    tag: "0.9.10"
-    # Mirrored to: <registry.target>/images/kagent-ui:<tag>
-    digest: "sha256:1d6aede3cb180380161f22b5f76cb332a1768550c7e5e2abc0dc3fdc48c60b75"
+    source: "ghcr.io/kagent-dev/kagent/ui"
+    tag: "1.0.0"
+    digest: "sha256:f51f882aef6b6e1b8616fb87e3429961197720a95c01832dbb1a76b8958c0206"
+  # Harness runtime (actor) images — referenced by digest (config.harnessImages).
+  - name: golang-adk
+    role: harness-kagent
+    source: "ghcr.io/kagent-dev/kagent/golang-adk"
+    tag: "1.0.0"
+    digest: "sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf"
+  - name: kagent-claude-harness
+    role: harness-claude
+    source: "ghcr.io/kagent-dev/kagent/claude-harness"
+    tag: "1.0.0"
+    digest: "sha256:54629b4e47ad08ab931ae815492d2533f4a3dd6ce007eda06863675afb4f99d2"
+  - name: kagent-codex-harness
+    role: harness-codex
+    source: "ghcr.io/kagent-dev/kagent/codex-harness"
+    tag: "1.0.0"
+    digest: "sha256:7da600c1bc342b31bccb281dd9a48c6bdbf33d80a20f89e69128f052858fe9f3"
   - name: kagent-tools
     role: tools
     source: "ghcr.io/kagent-dev/kagent/tools"
-    tag: "0.2.1"
-    # Mirrored to: <registry.target>/images/kagent-tools:<tag>
-    digest: "sha256:50b431281d3e32666f27a292962fd486aabaac157083a844d037c12137e353aa"
-  - name: kmcp-controller
-    role: kmcp
-    source: "ghcr.io/kagent-dev/kmcp/controller"
     tag: "0.3.0"
-    # Mirrored to: <registry.target>/images/kmcp-controller:<tag>
-    digest: "sha256:86ab878da25a639358aad18933c6b99e06a7ac34a801dc17fd657db0f28cee28"
-  - name: kagent-postgres
-    role: database
-    source: "docker.io/library/postgres"
-    tag: "18.3-alpine"
-    # Mirrored to: <registry.target>/images/kagent-postgres:<tag>
-    digest: "sha256:54451ecb8ab38c24c3ec123f2fd501303a3a1856a5c66e98cecf2460d5e1e9d7"
-  - name: querydoc
-    role: document-query
-    source: "ghcr.io/kagent-dev/doc2vec/mcp"
-    tag: "1.1.14"
-    # Mirrored to: <registry.target>/images/querydoc:<tag>
-    digest: "sha256:ace1de323f4abfe93865d558b47613ac4091df63f2045ef3210c6dd391d72f6b"
-  - name: grafana-mcp
-    role: observability-tools
-    source: "docker.io/mcp/grafana"
-    tag: "latest"
-    # Mirrored to: <registry.target>/images/grafana-mcp:<tag>
-    digest: "sha256:9362bcf6aa0e44e61f645b905cec03fb346a946a34a4dafecd7f3e28d3724014"
+    digest: "sha256:cb89eb76216195a90cac73846b447525b6e6e33e45154d1ded9621bf11340315"
   - name: oauth2-proxy
     role: sso-proxy
-    # Bundled oauth2-proxy subchart (appVersion 7.6.0) fronting the kagent UI.
+    # appVersion of the oauth2-proxy subchart (10.7.2) bundled by kagent 1.0.0.
     source: "quay.io/oauth2-proxy/oauth2-proxy"
-    tag: "v7.6.0"
-    # Mirrored to: <registry.target>/images/oauth2-proxy:<tag>
-    digest: "sha256:dcb6ff8dd21bf3058f6a22c6fa385fa5b897a9cd3914c88a2cc2bb0a85f8065d"
+    tag: "v7.15.6"
+    digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"

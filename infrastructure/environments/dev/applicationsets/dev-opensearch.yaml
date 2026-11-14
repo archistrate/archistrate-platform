@@ -45,8 +45,10 @@
 #   Phase 2 (AI) elements additionally need — and only they degrade without:
 #   - dev-agentgateway.yaml    East/West Gateway (MCP routes) + OpenAI LLM
 #                              egress (ML connectors; config Job wave 2)
-#   - dev-kagent.yaml          kagent CRDs, egress identity proxy, the OpenAI
+#   - dev-kagent.yaml          kagent CRDs + Harness, the OpenAI
 #                              key (AWS SM devenv-dev/kagent; wave 4 element)
+#   - dev-substrate.yaml       agents' actor identity (Actor JWT issuer) +
+#                              substrate-ca-bundle (agentgateway substrate-idp backend)
 #   - dev-kafka.yaml           `internal` listener, rag-documents, KafkaUser
 #                              data-prepper, cluster CA reader (data-prepper)
 # AWS prerequisites (Terraform, infrastructure/terraform): the dedicated
@@ -55,9 +57,7 @@
 # bucket devenv-dev-opensearch-snapshots + Pod Identity role for
 # opensearch/opensearch, and the ECR repos. Secrets: AWS SM entry
 # devenv-dev/opensearch (keys in manifests/external-secrets.yaml) — there is NO
-# local seeder on EKS. After the first sync of the Keycloak clients run
-# scripts/bootstrap/sync-keycloak-realm.sh dev once (grants kagent's service
-# account opensearch-rag-reader).
+# local seeder on EKS.
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
 # either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them

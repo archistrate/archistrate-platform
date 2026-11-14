@@ -17,8 +17,27 @@
 #   3. Backend auth `passthrough` re-attaches the SAME token towards the MCP
 #      server, which forwards it to OpenSearch; the security plugin maps the
 #      `groups` to platform_rag_read/_write — tools run as the caller.
-# kagent reaches these routes through its identity proxy
-# (kagent/manifests/agentgateway-egress), i.e. as service-account-kagent.
+# These /mcp/opensearch* routes are for Keycloak principals (humans, M2M
+# clients); `mcp.provider: Keycloak` serves MCP OAuth discovery for them.
+#
+# kagent AGENTS use the separate /mcp/actors/* routes (opensearch-mcp-actors,
+# below) with their OWN identity — a Substrate Actor JWT, one per executing
+# actor, minted and injected by substrate's egress gateway (RemoteMCPServer
+# spec.actorJwt, kagent-rag.yaml). No shared service account, no secret:
+#   1. Route-level AgentgatewayPolicy opensearch-mcp-actors REPLACES the
+#      Gateway's keycloak-jwt for these routes: Strict, ONLY substrate's issuer
+#      (https://idp.ate-system.svc), audience `opensearch`; keys fetched over
+#      TLS verified with substrate's service-DNS CA (Bundle substrate-ca-bundle,
+#      substrate tier) — Keycloak tokens are NOT accepted here and actor tokens
+#      are not accepted on the Keycloak routes. A separate route because
+#      jwtAuthentication.mcp (OAuth discovery) allows exactly one provider.
+#   2. Authz: only actors of the `kagent` atespace (sub actor/kagent/<actor>);
+#      `worker-for-actor/...` tokens share the signing keys and are rejected.
+#   3. Passthrough as above; OpenSearch verifies the same token
+#      (openid_substrate_actor_auth_domain, keys fetched from the
+#      substrate-idp-jwks route below) and maps actor/kagent/* to
+#      platform_rag_read. Audit logs record the per-actor subject; kagent's
+#      AgentIdentityService resolves it to the exact Agent + Session.
 #
 # TLS to OpenSearch (in-cluster MCP) is verified with the platform CA bundle
 # ConfigMap in this namespace; the py server is plain HTTP inside the cluster
@@ -128,3 +147,175 @@ spec:
         # Realm roles arrive in `groups` via the microprofile-jwt scope.
         matchExpressions:
           - "'opensearch-rag-reader' in jwt.groups || 'opensearch-rag-writer' in jwt.groups || 'opensearch-admin' in jwt.groups"
+---
+# ===========================================================================
+# Agent (Substrate Actor JWT) access — /mcp/actors/opensearch{,-ml}.
+# ===========================================================================
+# JWKS of substrate's actor-identity issuer. ate-idp-server serves it on 443
+# with a podcert serving certificate (signer servicedns.podcert.ate.dev; only
+# SAN idp.ate-system.svc) — verified against the substrate-ca-bundle ConfigMap
+# that trust-manager copies into this namespace (label
+# platform.devenv/substrate-trust-bundle on the namespace, prereq). substrate's
+# own NetworkPolicy admits any source to the IdP (public documents only).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: substrate-idp
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  static:
+    host: idp.ate-system.svc.cluster.local
+    port: 443
+  policies:
+    tls:
+      sni: idp.ate-system.svc
+      verifySubjectAltNames:
+        - idp.ate-system.svc
+      caCertificateRefs:
+        - kind: ConfigMap
+          name: substrate-ca-bundle
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: opensearch-mcp-actors
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      namespace: agentgateway
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mcp/actors/opensearch
+      timeouts:
+        request: 300s
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: opensearch-mcp
+          weight: 1
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mcp/actors/opensearch-ml
+      timeouts:
+        request: 300s
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: opensearch-ml-mcp
+          weight: 1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: opensearch-mcp-actors
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: opensearch-mcp-actors
+  traffic:
+    # Replaces (not merges with) the Gateway-wide keycloak-jwt for this route.
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: https://idp.ate-system.svc
+          # Must equal RemoteMCPServer spec.actorJwt.audiences (kagent-rag.yaml).
+          audiences:
+            - opensearch
+          validation:
+            requiredClaims: ["exp", "sub", "aud"]
+          jwks:
+            remote:
+              backendRef:
+                group: agentgateway.dev
+                kind: AgentgatewayBackend
+                name: substrate-idp
+              jwksPath: openid/v1/jwks
+              cacheDuration: 5m
+    authorization:
+      action: Allow
+      policy:
+        # Actors of the `kagent` atespace only (sub actor/<atespace>/<actor>).
+        matchExpressions:
+          - "jwt.sub.startsWith('actor/kagent/')"
+---
+# substrate's actor-JWT key set for in-cluster relying parties that cannot hold
+# substrate's CA themselves (OpenSearch): GET
+#   http://agentgateway.agentgateway.svc.cluster.local:8080/substrate-idp/openid/v1/jwks
+# -> substrate-idp backend (TLS verified with substrate-ca-bundle) /openid/v1/jwks.
+# Why: OpenSearch's security plugin reads a CA file only when it builds the auth
+# domain, so a file-based trust would break whenever OpenSearch starts before
+# the substrate tier publishes the bundle (Argo CD cannot order or re-trigger
+# across ApplicationSets). agentgateway reloads the CA ConfigMap whenever it
+# appears and OpenSearch fetches keys lazily — no startup ordering at all.
+# Same split-horizon pattern as Keycloak's JWKS (in-cluster HTTP). Exposes ONLY
+# the public key set (substrate's own NetworkPolicy admits any source to it).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: substrate-idp-jwks
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      namespace: agentgateway
+      sectionName: http
+  rules:
+    - matches:
+        - method: GET
+          path:
+            type: Exact
+            value: /substrate-idp/openid/v1/jwks
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /openid/v1/jwks
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: substrate-idp
+          weight: 1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: substrate-idp-jwks
+  namespace: opensearch
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: substrate-idp-jwks
+  traffic:
+    # A public document: replaces the Gateway's Strict keycloak-jwt with
+    # Optional (no token needed; a token, if sent, must still be valid).
+    jwtAuthentication:
+      mode: Optional
+      providers:
+        - issuer: https://iam.example.com/realms/platform
+          jwks:
+            remote:
+              url: http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs
+              cacheDuration: 5m

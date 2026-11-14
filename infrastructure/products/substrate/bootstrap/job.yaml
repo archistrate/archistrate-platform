@@ -1,0 +1,83 @@
+# ---------------------------------------------------------------------------
+# substrate-bootstrap — creates Agent Substrate's per-cluster CA pools, actor
+# JWT pool and API authentication config (./bootstrap.sh) BEFORE the pod
+# certificate controller and the substrate releases that consume them.
+#
+# Idempotent (create-if-absent for key material, reconcile for the
+# authentication ConfigMap), so it is an Argo CD Sync hook that runs on every
+# sync of its element. Key material is generated IN the cluster and never
+# leaves it (no copy in Git or a vault): losing the cluster re-keys substrate,
+# which only invalidates identities that died with it.
+# ---------------------------------------------------------------------------
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: substrate-bootstrap
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/name: substrate-bootstrap
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: substrate-bootstrap
+        app.kubernetes.io/part-of: substrate-platform
+    spec:
+      restartPolicy: Never
+      serviceAccountName: substrate-bootstrap
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bootstrap
+          # Pinned per environment by the overlay (platform-built image,
+          # images/substrate: kubectl + kubectl-ate).
+          image: substrate-bootstrap
+          command: ["/bin/bash", "/scripts/bootstrap.sh"]
+          env:
+            - name: SUBSTRATE_NAMESPACE
+              value: ate-system
+            - name: PODCERT_NAMESPACE
+              value: podcertificate-controller-system
+            - name: EXTRA_PROVIDERS_FILE
+              value: /etc/substrate-bootstrap/providers.json
+            - name: OIDC_CA_FILE
+              value: /etc/substrate-oidc-ca/ca.crt
+            # trust-manager's trust namespace (cert-manager product).
+            - name: TRUST_NAMESPACE
+              value: cert-manager
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            - { name: providers, mountPath: /etc/substrate-bootstrap, readOnly: true }
+            - { name: oidc-ca, mountPath: /etc/substrate-oidc-ca, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: scripts
+          configMap:
+            name: substrate-bootstrap-script
+        - name: providers
+          configMap:
+            name: substrate-authn-providers
+        # Optional extra-provider CA bundle (kind: the per-machine gateway
+        # certificate, seeded by scripts/bootstrap/deploy-substrate.sh).
+        - name: oidc-ca
+          configMap:
+            name: substrate-oidc-ca
+            optional: true
+        - name: tmp
+          emptyDir: {}

@@ -28,6 +28,16 @@ output "cluster_oidc_issuer_url" {
   value       = module.platform.cluster_oidc_issuer_url
 }
 
+output "substrate_snapshots_bucket" {
+  description = "S3 bucket for Agent Substrate snapshots (keep substrate-values.yaml + the kagent Harness in sync)."
+  value       = module.platform.substrate_snapshots_bucket
+}
+
+output "substrate_assets_bucket" {
+  description = "S3 bucket for mirrored Agent Substrate sandbox assets (scripts/staging/mirror-substrate-assets.sh; substrate-values.yaml gvisorAssets.baseURL)."
+  value       = module.platform.substrate_assets_bucket
+}
+
 output "opensearch_snapshots_bucket" {
   description = "S3 bucket backing the OpenSearch snapshot repository platform-s3."
   value       = module.platform.opensearch_snapshots_bucket

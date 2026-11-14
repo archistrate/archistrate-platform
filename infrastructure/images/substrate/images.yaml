@@ -1,0 +1,98 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — Agent Substrate (substrate tier).
+#
+# Component images of the kagent-dev/substrate v1.0.1 release (the charts'
+# appVersion; every component of a release is built from one commit and
+# carries one version). The charts compose <image.registry>/<image.repository>/
+# <component>:<image.tag>, so the mirror keeps the flat component names below.
+#
+# Image inventory (what runs, who pulls it):
+#   podcertcontroller          substrate-podcert chart   kubelet
+#   atelet, objectstore-plugin substrate-atelet chart    kubelet (DaemonSet)
+#   ateapi, atecontroller, ate-idp-server, kubernetes-secrets,
+#   objectstore-plugin         substrate chart           kubelet
+#   ateworker-gvisor           WorkerPools (kagent tier's manifests/runtime)
+#   agentgateway v1.7.0        router + egress dataplane — NOT listed here: the
+#                              substrate chart pins the exact digest the
+#                              agentgateway product mirrors (images/agentgateway).
+#   rustfs, aws-cli            kind only: the local S3-compatible snapshot store
+#                              (environments/kind/substrate/manifests/objectstore)
+#   substrate-bootstrap        platform-BUILT (Dockerfile): kubectl + kubectl-ate
+#                              for the CA/JWT-pool bootstrap Sync-hook Job
+# NOT mirrored: ateworker-microvm / envoy-dataplane / atenet (microVM sandboxes
+# and the envoy dataplane are not enabled; add them before enabling).
+# ---------------------------------------------------------------------------
+images:
+  - name: podcertcontroller
+    role: pod-certificate-signer
+    source: "ghcr.io/kagent-dev/substrate/podcertcontroller"
+    tag: "v1.0.1"
+    digest: "sha256:f6c4a40f9afedc46df580470ca12cc309b135543cda64396968936800fd4ee7f"
+  - name: atelet
+    role: node-agent
+    source: "ghcr.io/kagent-dev/substrate/atelet"
+    tag: "v1.0.1"
+    digest: "sha256:f72d7bf21d6424548330c75815e9efa94680bda7b40c2bbbc5e4007aabb7c043"
+  - name: objectstore-plugin
+    role: snapshot-transfer
+    source: "ghcr.io/kagent-dev/substrate/objectstore-plugin"
+    tag: "v1.0.1"
+    digest: "sha256:7396d01fdbf162158fdd2a24649b780fcb5b161c724e6a6824efdcb6d2442107"
+  - name: ateapi
+    role: api-server
+    source: "ghcr.io/kagent-dev/substrate/ateapi"
+    tag: "v1.0.1"
+    digest: "sha256:fb8e2c71e8f8c2f22748ae0994ea1313b16fb774d626bf0cdcfce5fb335b6f47"
+  - name: atecontroller
+    role: controller
+    source: "ghcr.io/kagent-dev/substrate/atecontroller"
+    tag: "v1.0.1"
+    digest: "sha256:7a535bc5fe22e4db18d7444ecb2d4da9c5d344e69383ca79347932790b724829"
+  - name: ate-idp-server
+    role: actor-jwt-issuer
+    source: "ghcr.io/kagent-dev/substrate/ate-idp-server"
+    tag: "v1.0.1"
+    digest: "sha256:f27e38b0616c22caf067612105f569bd8ec54860bb6a6bb36862fd1d6130060a"
+  - name: kubernetes-secrets
+    role: egress-credential-provider
+    source: "ghcr.io/kagent-dev/substrate/kubernetes-secrets"
+    tag: "v1.0.1"
+    digest: "sha256:6953ba2b57f8886dc9fb9122bb2ab098c3debe3b0cce5b14929f8efeb29f8c5b"
+  - name: ateworker-gvisor
+    role: worker
+    source: "ghcr.io/kagent-dev/substrate/ateworker-gvisor"
+    tag: "v1.0.1"
+    digest: "sha256:97ca74cd2cabc3fd28ac67790ed3b1f25b7b4247709a316ff374a428822c420e"
+  # kind-only local S3 (same pins as the upstream chart's bundled RustFS).
+  - name: rustfs
+    role: kind-object-store
+    source: "docker.io/rustfs/rustfs"
+    tag: "1.0.3"
+    digest: "sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b"
+  - name: aws-cli
+    role: kind-object-store-init
+    source: "docker.io/amazon/aws-cli"
+    tag: "2.38.5"
+    digest: "sha256:c8156a0e74e13929a42d7e60f0d4e14e7d28d980cd21822505d4bff80e5460c1"
+  # Platform-built: base image + pinned, checksum-verified kubectl and
+  # kubectl-ate (the substrate release's CLI; its `admin make-ca-pool` /
+  # `make-jwt-pool` write the CA/JWT pool Secrets in substrate's own format).
+  # Tag = kubectl-ate release + build revision; bump build.args with it (prod
+  # ECR tags are immutable: a rebuild of the same versions needs a new -N).
+  - name: substrate-bootstrap
+    role: bootstrap
+    source: "docker.io/library/alpine"
+    tag: "v1.0.1-1"
+    build:
+      context: infrastructure/images/substrate
+      dockerfile: Dockerfile
+      platforms: "linux/amd64,linux/arm64"
+      args:
+        ALPINE_VERSION: "3.24.4"
+        KUBECTL_VERSION: "v1.37.2"
+        KUBECTL_SHA256_AMD64: "c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4"
+        KUBECTL_SHA256_ARM64: "fcc16f63186659d9722014b7e02d5fdd2d4e669cb8c0ab66365d7d3b8ba03509"
+        KUBECTL_ATE_VERSION: "v1.0.1"
+        KUBECTL_ATE_SHA256_AMD64: "455a3c465e9473575083cb54d5646eac0ba6f299f8e1b7e42077a3997c17afaa"
+        KUBECTL_ATE_SHA256_ARM64: "e3973b4fffd1a509beec322cae4bdfc63b9dc9057bcd9ce858565bb9436d5b32"
+    digest: ""

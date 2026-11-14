@@ -47,6 +47,16 @@ exact file, a template, and the gotchas.
   grants — CENTRAL like Kafka users), mixed auth (root + Keycloak JWT). See
   [platforms/polaris/README.md](../platforms/polaris/README.md).
 
+- `substrate` — **Agent Substrate**, a shared runtime other products consume
+  (kagent 1.0 runs every Agent on it): four charts of one release delivered in
+  the upstream **version-skew order**, per-cluster key material created by an
+  in-cluster **bootstrap Sync-hook Job** running the upstream CLI, an app-owned
+  CNPG database with **owner/read-write role identities**, a product that
+  installs a **default-deny** policy in its own namespace, actor images pulled
+  by a **non-kubelet** node agent, a Kubernetes **version floor**, and a
+  kind-only S3 stand-in (RustFS). See "Patterns from the Agent Substrate
+  onboarding" below and [platforms/substrate/README.md](../platforms/substrate/README.md).
+
 Related docs: [AUTH.md](AUTH.md) (authentication/authorization across all
 products — update it when you add one), [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
 bootstrap chart — PRIMARY path), [UPGRADING.md](UPGRADING.md)
@@ -363,6 +373,137 @@ Every pod that touches S3 must run as the Pod-Identity-bound SA — for Spark th
 includes executors (`spark.kubernetes.authenticate.executor.serviceAccountName`).
 
 
+## Patterns from the Agent Substrate onboarding
+
+Decisions and live-verified gotchas from adding the `substrate` tier and
+upgrading kagent to 1.0 on top of it. Details:
+[platforms/substrate/README.md](../platforms/substrate/README.md).
+
+**Shared runtime vs. embedded subchart.** When a product (kagent) bundles or
+requires another system (substrate), install it as its **own product** if any
+of these hold: it owns cluster-scoped singletons (CRDs, a node DaemonSet, a
+cluster-wide signer), it has its own upgrade/skew policy, or other consumers
+could use it. Never install it twice. The consumer owns only its tenant
+objects (WorkerPools, Harness) in its own namespace, and both tiers' headers
+name each other as cross-tier prerequisites (`applicationSets.include` must
+keep both). Record the integration contract (endpoints, identities, gates,
+labels) as a two-column table in the provider's README.
+
+**Choosing among upstream distributions.** If upstream ships only an
+imperative installer (e.g. `ate-setup`, `ko://` manifests) but a downstream
+distribution publishes Helm charts built from the same commits, prefer the
+chart distribution the consumer is tested against. Verify it with the GitHub
+compare API (ahead/behind upstream), pin one version for all its charts, and
+document the decision and the switch-back path.
+
+**Key material only the upstream CLI can create.** Don't re-implement a
+proprietary secret format or seed CAs from a laptop. Build a small
+platform image with the **released, checksum-pinned** CLI (`images/<product>/
+Dockerfile`, `build:` block) and run it as an idempotent **create-if-absent**
+Argo CD Sync-hook Job before the consumers. Use least-privilege RBAC (`create`
+plus `get` on named Secrets only), and give the SA/Role/ConfigMaps an earlier
+in-app `sync-wave` than the hook. Key material generated in-cluster never
+reaches Git or a vault. **Kustomize gotcha:** a top-level `namespace:` rewrites
+every namespaced resource, so a base that writes into two namespaces must name
+them per resource (`configMapGenerator` supports `namespace:`).
+
+**Role-separated database identities.** Apps that connect as an *owner*
+(migrations) and a *read/write* login, each running `SET ROLE` (kagent 1.0,
+substrate), get an app-owned CNPG cluster plus a Sync-hook Job running the
+app's **vendored upstream** `setup.sql` with psql (`\getenv` needs psql ≥ 15,
+so use the mirrored CNPG operand image), using the `<cluster>-superuser`
+Secret. Set `enableSuperuserAccess: true` explicitly. The Job re-applies
+passwords, so a vault rotation converges on the next sync. ESO templates the
+connection strings (`sslmode=require`, hex passwords for URL safety, no role in
+the URL). Re-vendor the SQL on every upgrade.
+
+**A product that default-denies its own namespace.** If the chart installs a
+`podSelector: {}` ingress deny (substrate in `ate-system`), every platform pod
+you add there (CNPG instances, RustFS, hook Jobs) needs its own ingress policy:
+app clients, CNPG peers, `cnpg-system` on 5432/8000, and the Job by label.
+
+**Images pulled by something other than the kubelet.** Node agents that pull
+workload images themselves (substrate's atelet pulls actor images) ignore the
+kubelet's `config.json` and only use kubelet **credential-provider exec
+plugins**. On EKS, point them at the node's `ecr-credential-provider`. The
+plugin inherits the agent's environment, so grant ECR pull to the agent's
+**Pod Identity** role, scoped to the repositories it pulls (not the whole
+prefix). kind nodes have no plugin, so pulls are anonymous: pin the GHCR mirror
+by digest and make **exactly those packages** public (GitHub UI, after the
+first mirror run). Everything the kubelet pulls stays private.
+
+**Kubernetes version floors.** If a product needs an API that is beta (and off
+by default) on the current version, don't rely on feature gates: EKS can't
+enable them. Raise the platform floor to the release where it is GA, in both
+the kind node image and Terraform `kubernetes_version`. The floor is now
+**1.37**.
+
+**Namespace exceptions.** Keep upstream namespace names that consumers
+hard-code (`ate-system`, `podcertificate-controller-system`) as a documented
+exception, like `cnpg-system`, instead of renaming them. This applies
+especially when identities are derived from the namespace (SPIFFE IDs, token
+issuers and audiences), because renaming would change every relying party.
+State the exception explicitly (convention name → used name → reason) in the
+product README.
+
+**Least privilege where upstream is broader.** Audit every ClusterRole a
+chart installs. If one is broader than the product needs (substrate's
+credential provider could `get` every Secret cluster-wide), fix it with a
+reviewed chart patch (`chart-patches/<chart>/NNNN-*.patch`, header explaining
+why and when to drop it) that derives namespaced Roles from the same values
+the product uses for its own check. Platform NetworkPolicies in a namespace
+the product default-denies must select **only platform pods**, never the
+product's components, so they can never open a path the product closes.
+
+**A product's private CA that relying parties must trust.** If other tiers
+verify a product's in-cluster TLS (substrate's IdP serves the actor-JWT key
+set), publish **only the public roots** from the bootstrap Job into the
+trust-manager namespace (`cert-manager`, Role pinned by `resourceNames`) and
+add a product-owned `Bundle` that targets an **opt-in label** separate from
+`platform-ca-bundle` (`platform.devenv/substrate-trust-bundle`). Consumers
+label their namespace. **Startup-order trap:** a consumer that reads the CA
+file only at startup (OpenSearch's security plugin) breaks if it starts before
+the bundle exists, and Argo CD cannot order or re-trigger across
+ApplicationSets. Don't fix that with restart hooks. Let a component that
+reloads trust dynamically (agentgateway: backend TLS from the ConfigMap) do the
+TLS, and have the startup-only consumer fetch the public document from it over
+in-cluster HTTP. Then nothing depends on startup order.
+
+**Workload identity from a runtime instead of a Keycloak client.** If a
+platform runtime already gives each workload a signed identity (substrate actor
+JWTs), use it for East/West calls instead of a shared Keycloak service account
+behind a proxy. Relying parties pin the runtime's issuer and their own
+audience, on a **dedicated route** when the human route needs a different
+provider set.
+
+**Assets fetched at runtime from the internet.** If a product downloads pinned
+binaries at runtime (substrate's gVisor tarballs from `gs://gvisor`), mirror
+them to the environment's own bucket on EKS. Make the URL prefix a value with a
+chart patch so the upstream sha256 pins stay the single source of truth.
+Generate the mirror list by rendering the chart (never a duplicated
+inventory). Give the mirror script sha256 verification and idempotent skips,
+and run it before syncing a chart bump. kind keeps the public source.
+
+**Shared pinned images across products.** If product A's chart pins product
+B's image by digest (substrate → agentgateway), check that the digest equals
+B's mirrored tag and reference B's mirror instead of tracking the image twice.
+Upgrade B to the version A pins.
+
+**Telemetry defaults.** Charts with OTLP push enabled and an empty endpoint
+fall back to `localhost:4317` and log export errors forever. Disable push
+explicitly until the platform has a collector.
+
+**kind object storage.** For a product that needs S3/GCS, run **RustFS** (S3
+API, Apache-2.0) on a host-backed local PV and configure the product exactly as
+it is configured for external S3. Only the endpoint, path-style addressing and
+ESO-sourced static keys differ. On recreate, wipe it together with any database
+that references its objects.
+
+**Validate the real thing.** For a product with this many moving parts, run
+the tier once on a throwaway `kind create cluster` (separate kubeconfig) with
+upstream images. Offline checks missed the worker-selection labels and the OTLP
+noise; the live run caught them.
+
 ## Platform-built images (`build:` in images.yaml)
 
 Most images are **mirrored** (copied) from upstream. Build your own only when
@@ -568,10 +709,16 @@ so a route-level `AgentgatewayPolicy` may set `traffic.jwtAuthentication`
 (`mode: Optional`) to replace the Gateway's Strict setting for that route only
 and add `traffic.apiKeyAuthentication` (per-client keys from a Secret) — see
 [agentgateway/manifests/llm-egress.yaml](environments/kind/agentgateway/manifests/llm-egress.yaml).
-Workloads that *have* a Keycloak client but can only send static headers (kagent
-`RemoteMCPServer`s) go through an identity proxy that injects a fresh
-client-credentials token instead
-([products/kagent/agentgateway-egress](products/kagent/agentgateway-egress)).
+Workloads that run as **Agent Substrate actors** (kagent agents) don't need a
+Keycloak client at all for East/West calls. Substrate mints a per-actor JWT and
+its egress gateway injects it (`RemoteMCPServer.spec.actorJwt`). Give the
+service a **dedicated route** whose route-level `jwtAuthentication` trusts only
+substrate's issuer (`https://idp.ate-system.svc`, JWKS via an
+`AgentgatewayBackend` with `substrate-ca-bundle` TLS) and authorizes by atespace.
+A dedicated route is needed because `jwtAuthentication.mcp` (OAuth discovery for
+human MCP clients) allows exactly one provider. See
+[opensearch/manifests/agentgateway-mcp.yaml](environments/kind/opensearch/manifests/agentgateway-mcp.yaml)
+and [platforms/substrate §4.1](../platforms/substrate/README.md#41-per-agent-identity-actor-jwts-for-downstream-services).
 
 The product still **owns its Keycloak client** (see below) — a
 `SERVICE_ACCOUNT` client for M2M/A2A egress — even though inbound validation is
@@ -1186,6 +1333,18 @@ ApplicationSet path (primary):
       `scripts/argocd/deploy-applicationsets.sh <env>` run) → ApplicationSet
       generates the Applications
 - [ ] `yq`/`bash -n` + `validate-helm.sh` sanity checks pass
+- [ ] custom resources validated offline against the CRD schemas (unknown
+      fields rejected), including CRs other tiers ship for this product
+- [ ] cross-tier prerequisites named in both ApplicationSet headers and kept in
+      `applicationSets.include`; Kubernetes floor checked (kind node image +
+      Terraform `kubernetes_version`)
+- [ ] least privilege audited: chart ClusterRoles reviewed (over-broad ones
+      fixed by a `chart-patches/` patch); platform NetworkPolicies select only
+      platform pods; cloud roles scoped to the buckets/repos actually used
+- [ ] runtime-downloaded assets (if any) mirrored to the env's bucket on EKS,
+      with a sha256-verifying mirror script run before chart bumps
+- [ ] workload identities: prefer a runtime-issued per-workload identity over a
+      shared service account; relying parties pin issuer + audience
 
 Legacy app-of-apps path (only if you use it):
 

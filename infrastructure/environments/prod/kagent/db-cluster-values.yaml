@@ -3,9 +3,9 @@
 #
 # Chart: infrastructure/charts/cloudnative-pg-cluster (cnpg/cluster) — the SAME
 # shared chart keycloak/postgres use, deployed as a dedicated cluster in the
-# `kagent-system` namespace (control plane; it backs the controller there). The
-# CNPG-generated `kagent-db-app` Secret carries the `uri` the controller mounts
-# read-only at /etc/kagent/db (values.yaml controller.volumes).
+# `kagent-system` namespace (control plane; it backs the controller there).
+# kagent 1.0 connects with the owner/readwrite logins the kagent-db-setup
+# Sync-hook Job creates (connection strings from ESO / AWS Secrets Manager).
 #
 # prod differs from kind: image from the ECR mirror; dynamically-provisioned gp3
 # storage (kagent-db-gp3-retain, manifests/storage.yaml) instead of static local
@@ -33,6 +33,10 @@ cluster:
     size: 10Gi
     storageClass: "kagent-db-gp3-retain"
 
+  # Required: the kagent-db-setup Job logs in with the CNPG-generated superuser
+  # Secret (kagent-db-superuser) to create kagent 1.0's roles and schema.
+  enableSuperuserAccess: true
+
   resources:
     requests:
       cpu: "250m"
@@ -56,9 +60,10 @@ cluster:
       - host  all all all scram-sha-256
       - local all all     peer
 
-  # Bootstrap the `kagent` database owned by the `kagent` role. With no `secret:`
-  # override, CNPG auto-generates the kagent-db-app Secret (including the `uri`
-  # connection string the controller consumes).
+  # Bootstrap the `kagent` database owned by the `kagent` role. kagent 1.0 does
+  # NOT connect as this app owner: the kagent-db-setup Sync-hook Job (wave 2)
+  # creates its owner/readwrite logins, roles and `kagent` schema with upstream
+  # setup.sql, using the CNPG superuser Secret kagent-db-superuser.
   initdb:
     database: kagent
     owner: kagent

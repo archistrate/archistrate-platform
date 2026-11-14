@@ -1,0 +1,26 @@
+# ---------------------------------------------------------------------------
+# substrate-bootstrap — environment-agnostic Kustomize BASE (products/: shared
+# by kind/dev/prod). Each environment overlay
+# (environments/<env>/substrate/manifests/bootstrap/) pins the built image and
+# supplies providers.json: the extra ate-api-server JWT providers (Keycloak).
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# No top-level `namespace:` — it would move the podcertificate-controller-system
+# Role/RoleBinding into ate-system. Every resource names its namespace.
+resources:
+  - admin-serviceaccount.yaml
+  - rbac.yaml
+  - job.yaml
+configMapGenerator:
+  - name: substrate-bootstrap-script
+    namespace: ate-system
+    files:
+      - bootstrap.sh
+    options:
+      disableNameSuffixHash: true
+      labels:
+        app.kubernetes.io/part-of: substrate-platform
+      # Applied before the hook Job (wave 0) inside this Application.
+      annotations:
+        argocd.argoproj.io/sync-wave: "-1"

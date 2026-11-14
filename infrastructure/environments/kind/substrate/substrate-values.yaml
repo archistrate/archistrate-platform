@@ -1,0 +1,122 @@
+# ---------------------------------------------------------------------------
+# substrate chart values — kind.
+#
+# The Agent Substrate control plane in ate-system: ate-api-server (+ its
+# object-store plugin), ate-idp-server (actor JWT issuer), ate-controller
+# (WorkerPools -> worker Deployments), the atenet router (ingress to actors)
+# and egress gateway (the policy enforcement point for ALL actor egress) —
+# both agentgateway v1.7.0 — and the Kubernetes-Secret credential provider.
+#
+# Integration contract with consumers (kagent): see platforms/substrate/README.md.
+# The values below that MUST stay in sync with the kagent tier are marked
+# [kagent].
+# ---------------------------------------------------------------------------
+image:
+  # Registry host only (the chart rejects a path here); the mirror path goes in
+  # repository. Tag = chart appVersion (images/substrate/images.yaml).
+  registry: ghcr.io
+  repository: senglehardt/images
+  tag: v1.0.1
+
+images:
+  # The router/egress dataplane. Upstream pins agentgateway v1.7.0 by this
+  # digest; it is the same image the agentgateway product mirrors
+  # (images/agentgateway/images.yaml), so it is pulled from that mirror.
+  agentgateway: ghcr.io/senglehardt/images/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
+
+# atelet is its own release (substrate-atelet), upgraded first (version skew).
+atelet:
+  enabled: false
+  # Still selects the backend of ate-api-server's object-store plugin.
+  storageBackend: s3
+
+# The bundled RustFS is replaced by external S3-compatible storage in every env
+# (kind: manifests/objectstore, dev/prod: AWS S3).
+rustfs:
+  enabled: false
+
+# [kagent] kagent sets snapshot storage per Harness and requires golden egress
+# policies for runtime bootstrap.
+preview:
+  - PerTemplateSnapshotLocation
+  - GoldenEgressPolicy
+
+# App-owned CNPG cluster substrate-db (db-cluster-values.yaml); logins/roles/
+# schema from the db-setup Job; connection strings from ESO.
+postgres:
+  clientCertificates:
+    enabled: false
+  readWriteConnectionStringSecretRef:
+    name: substrate-postgres-readwrite
+    key: readWriteConnectionString
+  ownerConnectionStringSecretRef:
+    name: substrate-postgres-owner
+    key: ownerConnectionString
+  readWriteRole: substrate_readwrite
+  ownerRole: substrate_owner
+  schema: substrate
+
+objectStorePlugin:
+  extraEnv:
+    - name: AWS_REGION
+      value: us-east-1
+    - name: AWS_ENDPOINT_URL
+      value: http://substrate-objectstore.ate-system.svc:9000
+    - name: AWS_S3_USE_PATH_STYLE
+      value: "true"
+    - name: AWS_ACCESS_KEY_ID
+      valueFrom: { secretKeyRef: { name: substrate-objectstore-credentials, key: AWS_ACCESS_KEY_ID } }
+    - name: AWS_SECRET_ACCESS_KEY
+      valueFrom: { secretKeyRef: { name: substrate-objectstore-credentials, key: AWS_SECRET_ACCESS_KEY } }
+
+ateApi:
+  # Cluster-wide default snapshot location (bucket `ate-snapshots`). Tenants
+  # override per template (kagent Harness: gs://ate-snapshots/kagent/).
+  # Substrate writes gs://<bucket>/<prefix>/ for the S3 backend too.
+  snapshotLocation: gs://ate-snapshots/substrate/
+  logLevel: info
+  # [kagent] must equal kagent's config.substrate.actorJwtIssuer.
+  actorJWTIssuer: https://idp.ate-system.svc
+  authorization:
+    # Global owners, read at startup. [kagent] the controller's SPIFFE identity
+    # (its pod certificate) creates atespaces, so it must be one. Then the
+    # break-glass ServiceAccount (products/substrate/bootstrap). People get
+    # roles through access policies (Keycloak `sub`), not this list.
+    bootstrapOwners:
+      - "spiffe://cluster.local/ns/kagent-system/sa/kagent-controller"
+      - system:serviceaccount:ate-system:substrate-admin
+      # Least privilege on every env: NOT the shared `ate-client` (anyone who can
+      # mint its token — every `kubectl ate` user without --token-file — would be
+      # a global owner). Use the substrate-admin token, even on kind.
+
+atenetRouter:
+  # [kagent] mTLS identities allowed to reach actors. Empty denies everything.
+  ingressAllowedSPIFFEIDs:
+    - "spiffe://cluster.local/ns/kagent-system/sa/kagent-controller"
+
+# Kubernetes-Secret egress credential injection (least privilege). The egress
+# gateway injects a credential only if the actor's atespace is granted the
+# Secret's namespace; everything else is denied. [kagent] kagent compiles
+# ModelConfig API keys (kagent-openai) into ate-secret:// references in the
+# Agent's namespace, and its atespace IS that namespace — so the kagent
+# atespace may read Secrets in `kagent` only. chart-patches/substrate/0001 makes
+# Kubernetes RBAC mirror these grants (a namespaced Role per allowed namespace
+# instead of upstream's cluster-wide Secret reader). Add a grant per tenant.
+credentialProvider:
+  namespacePolicies:
+    - atespace: kagent
+      allowedNamespaces:
+        - kagent
+
+# OTLP push is OFF: the platform runs no OpenTelemetry collector, and with no
+# endpoint every component retries localhost:4317 forever (verified on a live
+# install). Prometheus scraping is unaffected and actor lifecycle events go to
+# stdout. To enable, set otel.endpoint (and flip these) in BOTH substrate and
+# substrate-atelet values once an OTLP collector exists.
+otel:
+  traces:
+    enabled: false
+  metrics:
+    enabled: false
+  logs:
+    enabled: false

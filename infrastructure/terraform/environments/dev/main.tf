@@ -86,18 +86,27 @@ locals {
     "keycloak-operator",
     "strimzi-kafka-operator",
     "strimzi-kafka",
-    "kagent-app",
-    "kagent-skills-init",
+    # kagent 1.0 (actors run on Agent Substrate; the harness runtimes are
+    # pulled by substrate's atelet by digest)
     "kagent-controller",
     "kagent-ui",
     "kagent-tools",
-    "kmcp-controller",
-    "kagent-postgres",
+    "golang-adk",
+    "kagent-claude-harness",
+    "kagent-codex-harness",
     "oauth2-proxy",
-    "grafana-mcp",
-    "querydoc",
     "agentgateway-controller",
     "agentgateway",
+    # substrate product (Agent Substrate; substrate-bootstrap is platform-BUILT)
+    "podcertcontroller",
+    "atelet",
+    "objectstore-plugin",
+    "ateapi",
+    "atecontroller",
+    "ate-idp-server",
+    "kubernetes-secrets",
+    "ateworker-gvisor",
+    "substrate-bootstrap",
     "argo-workflows-crdinstaller",
     "workflow-controller",
     "argoexec",
@@ -141,9 +150,13 @@ locals {
 module "platform" {
   source = "../../modules/platform"
 
-  name_prefix        = local.name_prefix
-  region             = local.region
-  kubernetes_version = "1.34" # >= 1.34 required by the Apache Spark K8s Operator chart
+  name_prefix = local.name_prefix
+  region      = local.region
+  # >= 1.37: Agent Substrate needs PodCertificateRequest + ClusterTrustBundle,
+  # GA and served by default from 1.37 (EKS cannot enable beta APIs or feature
+  # gates). Also satisfies the Spark operator's >= 1.34. An existing cluster
+  # upgrades one minor at a time (1.34 -> 1.35 -> 1.36 -> 1.37).
+  kubernetes_version = "1.37"
 
   vpc_cidr             = local.vpc_cidr
   azs                  = local.azs
@@ -162,6 +175,7 @@ module "platform" {
   secrets_manager_prefix = local.name_prefix
 
   opensearch_snapshots_force_destroy = true
+  substrate_snapshots_force_destroy  = true
   spark_lakehouse_force_destroy      = true
 
   observability_log_retention_days = 30

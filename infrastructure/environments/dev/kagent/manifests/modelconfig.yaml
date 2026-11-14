@@ -1,5 +1,7 @@
-# Default model configuration for Agent resources in the kagent workload namespace.
-apiVersion: kagent.dev/v1alpha2
+# Default model configuration for Agents in the kagent workload namespace.
+# kagent 1.0 resolves an Agent's ModelConfig in the Agent's own namespace, so it
+# is product-owned here rather than rendered by the chart (into kagent-system).
+apiVersion: api.kagent.dev/v1alpha3
 kind: ModelConfig
 metadata:
   name: default-model-config
@@ -7,7 +9,7 @@ metadata:
   labels:
     app.kubernetes.io/part-of: kagent-platform
 spec:
-  provider: "OpenAI"
+  provider: OpenAI
   model: "gpt-5"
   apiKeySecret: kagent-openai
   apiKeySecretKey: OPENAI_API_KEY

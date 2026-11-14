@@ -1,0 +1,158 @@
+# ---------------------------------------------------------------------------
+# substrate-bootstrap RBAC — least privilege for ./bootstrap.sh.
+#
+# Secret writes are `create` only (the script never updates or deletes key
+# material); reads are limited to the named Secrets. The ConfigMap verbs cover
+# the server-side apply of ate-api-authentication; the Deployment verb is the
+# rollout restart after a provider change.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: substrate-bootstrap
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: \"-1\"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: substrate-bootstrap
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: \"-1\"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["actor-id-jwt-pool", "actor-id-ca-pool", "egress-mitm-ca-pool", "actor-id-ca-certs"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["ate-api-authentication"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["ate-api-server"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: substrate-bootstrap
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: \"-1\"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: substrate-bootstrap
+subjects:
+  - kind: ServiceAccount
+    name: substrate-bootstrap
+    namespace: ate-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: substrate-bootstrap
+  namespace: podcertificate-controller-system
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: \"-1\"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["service-dns-ca-pool", "pod-identity-ca-pool", "postgres-ca-pool"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: substrate-bootstrap
+  namespace: podcertificate-controller-system
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: \"-1\"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: substrate-bootstrap
+subjects:
+  - kind: ServiceAccount
+    name: substrate-bootstrap
+    namespace: ate-system
+---
+# Publishes ONLY the public service-DNS CA roots into the trust-manager trust
+# namespace (cert-manager), the source of the substrate-ca-bundle Bundle.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: substrate-bootstrap
+  namespace: cert-manager
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["substrate-servicedns-ca"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: substrate-bootstrap
+  namespace: cert-manager
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: substrate-bootstrap
+subjects:
+  - kind: ServiceAccount
+    name: substrate-bootstrap
+    namespace: ate-system
+---
+# Reads the ServiceAccount issuer (GET /.well-known/openid-configuration) so the
+# `kubernetes` JWT provider matches the cluster (EKS issuers are per-cluster).
+# Explicit, rather than relying on the default binding of this built-in role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: substrate-bootstrap-issuer-discovery
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: \"-1\"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:service-account-issuer-discovery
+subjects:
+  - kind: ServiceAccount
+    name: substrate-bootstrap
+    namespace: ate-system

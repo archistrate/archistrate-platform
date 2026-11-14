@@ -12,14 +12,15 @@ Every real kind product is present (kind-only test helpers `mock-oauth` and
 
 ```
 environments/dev/
-├── applicationsets/      dev-{shared-infra,cert-manager,postgres,keycloak,kafka,kagent,agentgateway,argo-workflows,opensearch,polaris,spark}.yaml
+├── applicationsets/      dev-{shared-infra,cert-manager,postgres,keycloak,kafka,substrate,kagent,agentgateway,argo-workflows,opensearch,polaris,spark}.yaml
 ├── bootstrap/values.yaml Argo CD overlay (HA, Keycloak SSO, ECR image, *.dev.example.com)
 ├── external-secrets/     ESO operator + shared AWS Secrets Manager ClusterSecretStore
 ├── cert-manager/         cert-manager + trust-manager + platform internal CA (HA)
 ├── postgres/             CloudNativePG operator (cluster-wide)
 ├── keycloak/             operator + dedicated CNPG DB + realm (two-project split)
 ├── kafka/                Strimzi operator + KRaft cluster (OAuth + in-cluster `internal` listener)
-├── kagent/               controller + UI + oauth2-proxy + dedicated CNPG DB + M2M egress proxy
+├── kagent/               kagent 1.0: controller + UI + oauth2-proxy + dedicated CNPG DB (+ db-setup Job) + Harness/WorkerPool
+├── substrate/            Agent Substrate: control plane + atelet + pod-cert signer + bootstrap Job + CNPG DB; snapshots in S3 (Pod Identity)
 ├── agentgateway/         East/West AI gateway + Keycloak JWT policy + OpenAI LLM egress
 ├── argo-workflows/       Workflows + Events + dedicated CNPG archive DB
 ├── polaris/              Iceberg REST catalog (Polaris) + dedicated CNPG DB, bootstrap/config Jobs
@@ -60,6 +61,9 @@ Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
 2. **Mirror images into ECR** — push every tag the dev values reference into the
    ECR repos Terraform created (`devenv-dev/<image>`). (A dev/prod analog of
    `scripts/staging/mirror-images.sh`; wire an ECR target before go-live.)
+   Also mirror Agent Substrate's sandbox assets (gVisor) into the S3 assets
+   bucket — `scripts/staging/mirror-substrate-assets.sh dev` — before the
+   substrate tier syncs (atelet has no internet fallback for `s3://` assets).
 3. **Install kgateway + the Kubernetes Gateway API CRDs** out-of-band (the dev
    analog of `kind/scripts/deploy-kgateway.sh`), plus the AWS Load Balancer
    Controller / ExternalDNS so the `distributed-gateway` gets a real LB + DNS.
@@ -70,7 +74,8 @@ Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
    | --- | --- |
    | `devenv-dev/keycloak` | `db-username`, `db-password`, `db-superuser-username`, `db-superuser-password`, `admin-username`, `admin-password`, `operator-client-id`, `operator-client-secret` |
    | `devenv-dev/kafka` | `client-secret` |
-   | `devenv-dev/kagent` | `OPENAI_API_KEY` (also injected by agentgateway's OpenAI LLM egress), `oidc-client-secret` (also the `kagent` client's service-account secret used by the egress proxy), `oidc-cookie-secret` |
+   | `devenv-dev/kagent` | `OPENAI_API_KEY` (also injected by agentgateway's OpenAI LLM egress), `oidc-client-secret` (the `kagent` UI SSO client), `oidc-cookie-secret`, `KAGENT_DB_OWNER_PASSWORD` + `KAGENT_DB_READWRITE_PASSWORD` (kagent 1.0 DB logins; `openssl rand -hex 32`) |
+   | `devenv-dev/substrate` | `SUBSTRATE_DB_OWNER_PASSWORD`, `SUBSTRATE_DB_READWRITE_PASSWORD` (`openssl rand -hex 32`; hex keeps the connection URLs valid). Substrate's CA pools / JWT keys are generated in-cluster, and its S3 bucket uses Pod Identity — nothing else to store |
    | `devenv-dev/agentgateway` | `client-secret`, `ui-oidc-client-secret` (UI SSO — feeds both the `agentgateway-ui` Keycloak client and the oauth2-proxy), `ui-cookie-secret` (16/24/32 bytes) |
    | `devenv-dev/argo-workflows` | `oidc-client-secret` (Argo Workflows UI SSO — feeds both the Keycloak client and `argo-server-sso`), `webhook-token` (bearer token for the public Argo Events webhook) |
    | `devenv-dev/opensearch` | `admin-password`, `kibanaserver-password` (security-plugin policy: upper, lower, digit, special, ≥ 8), `dashboards-oidc-client-secret`, `dashboards-cookie-password` (≥ 32 chars), `llm-gateway-api-key` (OpenSearch → agentgateway LLM egress), `data-prepper-oidc-client-secret` (Data Prepper's Kafka SASL/PLAIN password = its Keycloak client secret) |
@@ -101,9 +106,11 @@ Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
    and its Pod Identity role for `opensearch/opensearch`. Replace the EKS OIDC
    placeholder `EXAMPLED539D4633E53DE1B71EXAMPLE` in
    `opensearch/manifests/security/securityconfig.yaml` with
-   `terraform output cluster_oidc_issuer_url`; after the first sync run
-   `scripts/bootstrap/sync-keycloak-realm.sh dev` (grants kagent's service account
-   `opensearch-rag-reader`). Details:
+   `terraform output cluster_oidc_issuer_url`. kagent agents reach the
+   OpenSearch MCP routes with their own Substrate Actor JWTs (no Keycloak
+   service-account grant). Tier sync order doesn't matter: OpenSearch fetches
+   substrate's keys lazily through agentgateway.
+   Details:
    [platforms/opensearch/README.md §11](../../../platforms/opensearch/README.md#11-deploy-dev--prod-on-eks).
 8. **Argo Events webhook security.** `https://events.dev.example.com/trigger` is
    publicly reachable; the `webhook` EventSource rejects requests without
@@ -127,6 +134,21 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
 [`UPGRADING.md`](../../UPGRADING.md)).
 
 ## Still placeholder (wire before go-live)
+
+- **Agent Substrate / kagent 1.0**: the bucket names (TBD,
+  [platforms/substrate/TODO.md](../../../platforms/substrate/TODO.md)) — assets
+  `devenv-dev-substrate-assets` in `substrate/substrate-values.yaml`
+  (`gvisorAssets.baseURL`) ← Terraform output `substrate_assets_bucket`, and the
+  snapshot bucket `devenv-dev-substrate-snapshots` in `substrate/substrate-values.yaml` (`ateApi.snapshotLocation`) and
+  `kagent/manifests/runtime/harness.yaml` (`snapshotPolicy.location`) ← Terraform
+  output `substrate_snapshots_bucket` (Pod Identity roles `substrate_api` /
+  `substrate_atelet` are associated automatically). The cluster must run
+  Kubernetes **>= 1.37** (Terraform `kubernetes_version`; upgrade one minor at a
+  time). The substrate tier must be Healthy before kagent's controller starts.
+  After the first sync of the Keycloak clients run
+  `scripts/bootstrap/sync-keycloak-realm.sh dev` (enables the `substrate`
+  device grant), then grant operators substrate access as the break-glass
+  `ate-system/substrate-admin` (platforms/substrate/README.md §4).
 
 - **Spark/Polaris**: `storageConfigInfo.roleArn` in `polaris/manifests/config/files/polaris.json`
   ← Terraform output `polaris_catalog_role_arn`; bucket `devenv-dev-spark-lakehouse`

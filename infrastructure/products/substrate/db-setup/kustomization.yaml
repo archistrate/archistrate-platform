@@ -1,0 +1,21 @@
+# ---------------------------------------------------------------------------
+# substrate-db-setup — environment-agnostic Kustomize BASE (products/: shared
+# by kind/dev/prod). Each environment overlay
+# (environments/<env>/substrate/manifests/db-setup/) pins the mirrored CNPG
+# operand image (kind: GHCR, dev/prod: ECR).
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ate-system
+resources:
+  - job.yaml
+configMapGenerator:
+  - name: substrate-db-setup-sql
+    files:
+      - setup.sql
+    options:
+      disableNameSuffixHash: true
+      labels:
+        app.kubernetes.io/part-of: substrate-platform
+      annotations:
+        argocd.argoproj.io/sync-wave: "-1"

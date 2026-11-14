@@ -28,7 +28,7 @@ global:
 # Empty/absent `include` = all files under applicationsets/ are deployed; add the
 # other product files back to the brace-list to bring them up too.
 applicationSets:
-  include: "{kind-shared-infra.yaml,kind-cert-manager.yaml,kind-postgres.yaml,kind-keycloak.yaml,kind-kafka.yaml,kind-kagent.yaml,kind-agentgateway.yaml,kind-argo-workflows.yaml,kind-opensearch.yaml,kind-polaris.yaml,kind-spark.yaml}"
+  include: "{kind-shared-infra.yaml,kind-cert-manager.yaml,kind-postgres.yaml,kind-keycloak.yaml,kind-kafka.yaml,kind-substrate.yaml,kind-kagent.yaml,kind-agentgateway.yaml,kind-argo-workflows.yaml,kind-opensearch.yaml,kind-polaris.yaml,kind-spark.yaml}"
   exclude: ""
 
 # AppProject destination namespaces for kind (must include argocd).
@@ -47,6 +47,12 @@ project:
     # already-listed `keycloak` namespace.
     - agentgateway-system
     - agentgateway
+    # substrate (Agent Substrate): control plane + its CNPG DB (ate-system) and
+    # the cluster-wide pod certificate signer. Its Keycloak client lands in the
+    # already-listed `keycloak`; consumers' WorkerPools live in their own
+    # namespaces (kagent).
+    - ate-system
+    - podcertificate-controller-system
     # Keycloak control-plane namespace (operator). The data-plane namespace
     # `keycloak` is owned by the scoped keycloak-tenant project below, not this
     # (privileged `kind`) one — but Argo CD still needs it whitelisted as a

@@ -1,0 +1,70 @@
+# ---------------------------------------------------------------------------
+# substrate-atelet chart values — prod.
+#
+# atelet is the node agent (DaemonSet, privileged host access to /var/lib/ate)
+# that drives the ateworker processes and moves snapshots through its
+# object-store plugin sidecar. Its own release so it upgrades BEFORE
+# ate-api-server (substrate version-skew policy); the substrate release sets
+# atelet.enabled=false.
+# ---------------------------------------------------------------------------
+image:
+  # Registry host only (the chart rejects a path here); the mirror path goes in
+  # repository. Tag = chart appVersion (images/substrate/images.yaml).
+  registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
+  repository: devenv-prod
+  tag: v1.0.1
+
+substrateReleaseName: substrate
+
+# Must match the substrate release's preview gates (kagent needs both).
+preview:
+  - PerTemplateSnapshotLocation
+  - GoldenEgressPolicy
+
+# prod: S3 bucket devenv-prod-substrate-snapshots (Terraform modules/platform). No static
+# keys: credentialsSecret "" selects the AWS SDK default chain, i.e. EKS Pod
+# Identity for ServiceAccount ate-system/atelet (Terraform substrate_atelet).
+objectStore:
+  backend: s3
+  endpoint: ""
+  region: us-east-1
+  pathStyle: false
+  credentialsSecret: ""
+
+# atelet (not the kubelet) pulls ACTOR images (the kagent harness runtimes)
+# and authenticates only through kubelet credential-provider exec plugins.
+# EKS AL2023 nodes ship ecr-credential-provider; the plugin inherits atelet's
+# environment, so it authenticates as atelet's Pod Identity role (Terraform
+# grants it ECR read on this account's repositories).
+atelet:
+  imageCredentialProviderBinDir: /etc/eks/image-credential-provider
+  imageCredentialProviderConfigYAML: |
+    apiVersion: kubelet.config.k8s.io/v1
+    kind: CredentialProviderConfig
+    providers:
+      - name: ecr-credential-provider
+        apiVersion: credentialprovider.kubelet.k8s.io/v1
+        defaultCacheDuration: "12h"
+        matchImages:
+          - "*.dkr.ecr.*.amazonaws.com"
+          - "*.dkr.ecr.*.amazonaws.com.cn"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+# OTLP push is OFF: the platform runs no OpenTelemetry collector, and with no
+# endpoint every component retries localhost:4317 forever (verified on a live
+# install). Prometheus scraping is unaffected and actor lifecycle events go to
+# stdout. To enable, set otel.endpoint (and flip these) in BOTH substrate and
+# substrate-atelet values once an OTLP collector exists.
+otel:
+  traces:
+    enabled: false
+  metrics:
+    enabled: false
+  logs:
+    enabled: false

@@ -1,0 +1,270 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — substrate tier (kind). Agent Substrate: the shared actor
+# runtime (gVisor sandboxes, snapshots, suspend/resume, actor identity, egress
+# policy) that kagent 1.0 runs every Agent on. An INDEPENDENT platform product:
+# one control plane per cluster (cluster-scoped CRDs, a node DaemonSet and a
+# cluster-wide pod certificate signer cannot be installed twice); consumers own
+# their WorkerPools (kagent: environments/kind/kagent/manifests/runtime).
+# Design + integration contract: platforms/substrate/README.md.
+#
+# RollingSync ordering (also substrate's version-skew UPGRADE order:
+# crds -> podcertificate-controller -> atelet -> ate-api-server/controller):
+#   -2 prereq: ate-system + podcertificate-controller-system namespaces, Argo CD
+#      RBAC, local PVs
+#    0 CRDs; ESO secrets (DB logins, RustFS keys); bootstrap Sync-hook Job (CA
+#      pools, actor JWT pool, API JWT providers); Keycloak client `substrate`
+#    1 pod certificate controller; substrate-db (CNPG); NetworkPolicies; RustFS
+#    2 db-setup Sync-hook Job (upstream setup.sql); atelet (substrate-atelet)
+#    3 control plane (substrate chart, atelet.enabled=false, rustfs disabled)
+# Snapshots: RustFS (kind-only, manifests/objectstore).
+#
+# CROSS-TIER PREREQUISITES: postgres (shared CNPG operator), external-secrets
+# (ESO), keycloak (client CR), agentgateway (its mirrored v1.7.0 image is the
+# router/egress dataplane), and Kubernetes >= 1.37 (PodCertificateRequest +
+# ClusterTrustBundle GA). Consumer: kagent (keep both files in
+# applicationSets.include).
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-substrate
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: substrate
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+  generators:
+    - list:
+        elements:
+          - name: kind-substrate-prereq
+            namespace: ate-system
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/substrate/manifests/prereq
+          # ate.dev CRDs (WorkerPool, SandboxConfig, CSIDriverConfig) — first in the
+          # version-skew order.
+          - name: kind-substrate-crds
+            namespace: ate-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/substrate-crds
+            releaseName: substrate-crds
+          - name: kind-substrate-secrets
+            namespace: ate-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/substrate/manifests
+            directoryInclude: external-secrets.yaml
+          # CA pools + actor JWT pool (create-if-absent, in-cluster) and the
+          # ate-api-server JWT providers (kubernetes + Keycloak) — Sync-hook Job.
+          - name: kind-substrate-bootstrap
+            namespace: ate-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/substrate/manifests/bootstrap
+          - name: kind-substrate-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/substrate/manifests
+            directoryInclude: keycloak-client.yaml
+          # trust-manager Bundle: service-DNS CA roots (published by bootstrap) ->
+          # namespaces labelled platform.devenv/substrate-trust-bundle (actor-JWT
+          # verifiers fetching substrate's JWKS over TLS).
+          - name: kind-substrate-trust-bundle
+            namespace: cert-manager
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/substrate/manifests
+            directoryInclude: trust-bundle.yaml
+          # Cluster-wide pod certificate signer (needs the CA pools from bootstrap).
+          - name: kind-substrate-podcert
+            namespace: podcertificate-controller-system
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/substrate-podcert
+            releaseName: substrate-podcert
+            valuesFile: infrastructure/environments/kind/substrate/podcert-values.yaml
+          # App-owned CloudNativePG cluster (shared operator from the postgres tier).
+          - name: kind-substrate-db
+            namespace: ate-system
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/cloudnative-pg-cluster
+            releaseName: substrate-db
+            valuesFile: infrastructure/environments/kind/substrate/db-cluster-values.yaml
+          - name: kind-substrate-networking
+            namespace: ate-system
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/substrate/manifests
+            directoryInclude: networking.yaml
+          # kind-only S3-compatible snapshot store (RustFS) + bucket.
+          - name: kind-substrate-objectstore
+            namespace: ate-system
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/substrate/manifests/objectstore
+          # Substrate DB identities (upstream setup.sql) — Sync-hook Job.
+          - name: kind-substrate-db-setup
+            namespace: ate-system
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/substrate/manifests/db-setup
+          # Node agent — upgraded BEFORE ate-api-server (version-skew policy).
+          - name: kind-substrate-atelet
+            namespace: ate-system
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/substrate-atelet
+            releaseName: substrate-atelet
+            valuesFile: infrastructure/environments/kind/substrate/atelet-values.yaml
+          # Control plane: API server, IdP, controller, router + egress gateway.
+          - name: kind-substrate-control-plane
+            namespace: ate-system
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/substrate
+            releaseName: substrate
+            valuesFile: infrastructure/environments/kind/substrate/substrate-values.yaml
+  template:
+    metadata:
+      name: kind-substrate-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: substrate
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      # ESO defaults conversionStrategy/decodingStrategy/metadataPolicy onto each
+      # ExternalSecret data.remoteRef server-side; ignoring the external-secrets
+      # field manager keeps Argo from flagging those as perpetual drift (which
+      # would stall RollingSync). Only affects apps that carry ExternalSecrets.
+      ignoreDifferences:
+        - group: external-secrets.io
+          kind: ExternalSecret
+          managedFieldsManagers:
+            - external-secrets
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

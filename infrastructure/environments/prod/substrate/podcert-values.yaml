@@ -1,0 +1,31 @@
+# ---------------------------------------------------------------------------
+# substrate-podcert chart values — prod.
+#
+# The cluster-wide pod certificate signer (one per cluster, release namespace
+# podcertificate-controller-system). It issues the service-DNS, pod-identity
+# and postgres-login certificates every substrate component (and the kagent
+# controller) mounts as podCertificate projected volumes, and publishes their
+# ClusterTrustBundles. Its CA pools are created beforehand by the
+# substrate-bootstrap Sync-hook Job (manifests/bootstrap). Requires Kubernetes
+# >= 1.37 (PodCertificateRequest + ClusterTrustBundle GA).
+# ---------------------------------------------------------------------------
+image:
+  # Registry host only (the chart rejects a path here); the mirror path goes in
+  # repository. Tag = chart appVersion (images/substrate/images.yaml).
+  registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
+  repository: devenv-prod
+  tag: v1.0.1
+
+# The ServiceAccount allowed to request postgres login certificates (unused
+# while substrate authenticates to substrate-db with passwords, but the signer
+# is configured for the substrate release in ate-system).
+postgresClientNamespace: ate-system
+postgresClientServiceAccount: ate-api-server
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi

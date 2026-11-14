@@ -13,6 +13,9 @@ metadata:
   labels:
     kubernetes.io/metadata.name: kagent-system
     app.kubernetes.io/part-of: kagent-platform
+    # Substrate's ate-system NetworkPolicy admits API clients only from
+    # namespaces with this label (the kagent controller calls the Substrate API).
+    ate.dev/api-access: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
 ---

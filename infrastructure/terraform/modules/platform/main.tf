@@ -7,8 +7,8 @@
 # workload-identity IAM roles (EKS Pod Identity) that GitOps workloads assume
 # (External Secrets, EBS CSI, AWS Load Balancer Controller, Cluster Autoscaler,
 # ExternalDNS, Argo Workflows artifacts, OpenSearch snapshots, Spark, Spark
-# History Server, Polaris) + the Argo Workflows artifact, OpenSearch snapshot
-# and Spark/Polaris lakehouse buckets + observability (AMP
+# History Server, Polaris, Agent Substrate) + the Argo Workflows artifact,
+# OpenSearch snapshot, Agent Substrate snapshot and Spark/Polaris lakehouse buckets + observability (AMP
 # workspace/scraper/alerting + Amazon Managed Grafana).
 # ===========================================================================
 
@@ -43,7 +43,25 @@ locals {
   spark_service_account         = "spark"
   spark_history_service_account = "spark-history-server"
   polaris_namespace             = "polaris"
-  polaris_service_account       = "polaris"
+
+  # Agent Substrate snapshot storage (suspended / checkpointed actor state).
+  # The bucket name must match ateApi.snapshotLocation in
+  # environments/<env>/substrate/substrate-values.yaml and the kagent Harness
+  # snapshotPolicy.location (environments/<env>/kagent/manifests/runtime/
+  # harness.yaml). SA names are the substrate charts' fixed ServiceAccounts:
+  # ate-api-server (object-store control plugin: copy/delete whole snapshots)
+  # and atelet (node plugin: upload/fetch snapshot files, pull actor images).
+  substrate_snapshots_bucket = "${var.name_prefix}-substrate-snapshots"
+  # Mirrored sandbox assets (gVisor release tarballs) the SandboxConfig points
+  # at (substrate-values.yaml gvisorAssets.baseURL); filled by
+  # scripts/staging/mirror-substrate-assets.sh. Separate from the snapshot
+  # bucket: atelet refuses asset URLs under a snapshot location.
+  substrate_assets_bucket = "${var.name_prefix}-substrate-assets"
+  substrate_namespace     = "ate-system"
+  # Actor images atelet pulls (via the node ecr-credential-provider): the kagent
+  # harness runtimes (images/kagent/images.yaml).
+  substrate_actor_image_repos = ["golang-adk", "kagent-claude-harness", "kagent-codex-harness"]
+  polaris_service_account     = "polaris"
   # Deterministic names break the role <-> trust-policy cycle between the
   # Polaris pod role and the catalog role it assumes.
   polaris_pod_role_name     = "${var.name_prefix}-polaris"
@@ -486,6 +504,242 @@ module "opensearch_snapshots_role" {
   namespace       = local.opensearch_namespace
   service_account = local.opensearch_service_account
   policy_json     = data.aws_iam_policy_document.opensearch_snapshots.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# --- Agent Substrate snapshot storage (S3) -------------------------------------
+# Substrate stores every external actor/tag snapshot under
+# <location>/atespaces/<atespace>/{actors,tags}/... (tenant prefixes such as
+# kagent/ under one bucket). Snapshot lifecycle (tag copies, deletes of
+# snapshots nothing references) is owned by ate-api-server, so no expiry rule;
+# no versioning (deleted snapshots must really go).
+resource "aws_s3_bucket" "substrate_snapshots" {
+  bucket        = local.substrate_snapshots_bucket
+  force_destroy = var.substrate_snapshots_force_destroy
+  tags          = var.tags
+}
+
+resource "aws_s3_bucket_ownership_controls" "substrate_snapshots" {
+  bucket = aws_s3_bucket.substrate_snapshots.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "substrate_snapshots" {
+  bucket = aws_s3_bucket.substrate_snapshots.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "substrate_snapshots" {
+  bucket                  = aws_s3_bucket.substrate_snapshots.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "substrate_snapshots" {
+  bucket = aws_s3_bucket.substrate_snapshots.id
+  rule {
+    id     = "abort-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 2
+    }
+  }
+}
+
+data "aws_iam_policy_document" "substrate_snapshots_bucket" {
+  statement {
+    sid     = "DenyInsecureTransport"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.substrate_snapshots.arn,
+      "${aws_s3_bucket.substrate_snapshots.arn}/*",
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "substrate_snapshots" {
+  bucket = aws_s3_bucket.substrate_snapshots.id
+  policy = data.aws_iam_policy_document.substrate_snapshots_bucket.json
+
+  depends_on = [aws_s3_bucket_public_access_block.substrate_snapshots]
+}
+
+# --- Agent Substrate sandbox assets (S3) ------------------------------------
+# Read-only to the cluster (atelet); written only by the operator's mirror
+# script. Versioned so an overwritten/deleted asset can be recovered — atelet
+# verifies every asset against the SandboxConfig's sha256 anyway.
+resource "aws_s3_bucket" "substrate_assets" {
+  bucket        = local.substrate_assets_bucket
+  force_destroy = var.substrate_snapshots_force_destroy
+  tags          = var.tags
+}
+
+resource "aws_s3_bucket_ownership_controls" "substrate_assets" {
+  bucket = aws_s3_bucket.substrate_assets.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_versioning" "substrate_assets" {
+  bucket = aws_s3_bucket.substrate_assets.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "substrate_assets" {
+  bucket = aws_s3_bucket.substrate_assets.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "substrate_assets" {
+  bucket                  = aws_s3_bucket.substrate_assets.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+data "aws_iam_policy_document" "substrate_assets_bucket" {
+  statement {
+    sid     = "DenyInsecureTransport"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.substrate_assets.arn,
+      "${aws_s3_bucket.substrate_assets.arn}/*",
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "substrate_assets" {
+  bucket = aws_s3_bucket.substrate_assets.id
+  policy = data.aws_iam_policy_document.substrate_assets_bucket.json
+
+  depends_on = [aws_s3_bucket_public_access_block.substrate_assets]
+}
+
+# ate-api-server's object-store control plugin: lists, copies (multipart
+# UploadPartCopy for large snapshots) and deletes whole snapshots.
+data "aws_iam_policy_document" "substrate_api_server" {
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"]
+    resources = [aws_s3_bucket.substrate_snapshots.arn]
+  }
+  statement {
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject",
+      "s3:AbortMultipartUpload",
+      "s3:ListMultipartUploadParts",
+    ]
+    resources = ["${aws_s3_bucket.substrate_snapshots.arn}/*"]
+  }
+}
+
+module "substrate_api_server_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-substrate-api-server"
+  namespace       = local.substrate_namespace
+  service_account = "ate-api-server"
+  policy_json     = data.aws_iam_policy_document.substrate_api_server.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
+
+# atelet's node object-store plugin uploads and fetches snapshot files (never
+# deletes them) and READS sandbox assets (no write/list on the assets bucket),
+# and the node's ecr-credential-provider — exec'd by atelet with atelet's
+# environment, i.e. this role — pulls ACTOR images (only the kagent harness
+# runtime repos) from this environment's ECR mirror.
+data "aws_iam_policy_document" "substrate_atelet" {
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+    resources = [aws_s3_bucket.substrate_snapshots.arn]
+  }
+  statement {
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:AbortMultipartUpload",
+      "s3:ListMultipartUploadParts",
+    ]
+    resources = ["${aws_s3_bucket.substrate_snapshots.arn}/*"]
+  }
+  statement {
+    sid       = "SandboxAssetsRead"
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.substrate_assets.arn}/*"]
+  }
+  statement {
+    sid       = "EcrAuth"
+    effect    = "Allow"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+  statement {
+    sid     = "EcrPullMirror"
+    effect  = "Allow"
+    actions = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+    resources = [
+      for repo in local.substrate_actor_image_repos :
+      "arn:${local.partition}:ecr:${var.region}:${local.account_id}:repository/${var.name_prefix}/${repo}"
+    ]
+  }
+}
+
+module "substrate_atelet_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-substrate-atelet"
+  namespace       = local.substrate_namespace
+  service_account = "atelet"
+  policy_json     = data.aws_iam_policy_document.substrate_atelet.json
   tags            = var.tags
 
   depends_on = [module.eks_addons]

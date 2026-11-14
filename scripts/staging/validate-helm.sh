@@ -32,7 +32,7 @@ environments=("$@"); [[ ${#environments[@]} -eq 0 ]] && environments=(kind dev p
 # databases such as the dedicated keycloak database).
 declare -A CHART_VALUES=(
   ["cloudnative-pg-operator"]="postgres/operator-values.yaml"
-  ["cloudnative-pg-cluster"]="keycloak/db-cluster-values.yaml polaris/db-cluster-values.yaml"
+  ["cloudnative-pg-cluster"]="keycloak/db-cluster-values.yaml polaris/db-cluster-values.yaml kagent/db-cluster-values.yaml substrate/db-cluster-values.yaml"
   ["external-secrets"]="external-secrets/operator-values.yaml"
   ["argo-cd"]="argo-cd/server-values.yaml"
   ["strimzi-kafka-operator"]="kafka/values.yaml"
@@ -46,6 +46,9 @@ declare -A CHART_VALUES=(
   ["opensearch-cluster"]="opensearch/cluster-values.yaml"
   ["spark-kubernetes-operator"]="spark/operator-values.yaml"
   ["polaris"]="polaris/polaris-values.yaml"
+  ["substrate-podcert"]="substrate/podcert-values.yaml"
+  ["substrate-atelet"]="substrate/atelet-values.yaml"
+  ["substrate"]="substrate/substrate-values.yaml"
 )
 
 rc=0

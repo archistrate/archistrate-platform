@@ -100,6 +100,9 @@ spec:
 ---
 # The controller trusts unverified JWTs (trusted-proxy), so only these may call it:
 # agentgateway (verified browser /api), the UI (server-side calls), and agents.
+# kagent 1.0 agents are Agent Substrate actors: every actor connection leaves
+# through substrate's egress gateway (atenet-egress, ate-system), which is
+# therefore the only agent-side source (no agent Deployments any more).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -127,15 +130,11 @@ spec:
               app.kubernetes.io/name: kagent
               app.kubernetes.io/component: ui
         - namespaceSelector:
-            matchExpressions:
-              - key: kubernetes.io/metadata.name
-                operator: In
-                values:
-                  - kagent
-                  - kagent-system
+            matchLabels:
+              kubernetes.io/metadata.name: ate-system
           podSelector:
             matchLabels:
-              app.kubernetes.io/managed-by: kagent
+              app: atenet-egress
       ports:
         - protocol: TCP
           port: 8083

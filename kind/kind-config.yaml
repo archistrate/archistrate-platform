@@ -10,10 +10,14 @@ nodes:
 - role: control-plane
   # https://github.com/kubernetes-sigs/kind/releases
   # https://hub.docker.com/r/kindest/node/tags
+  # >= v1.37: Agent Substrate (substrate tier) needs PodCertificateRequest +
+  # ClusterTrustBundle(+Projection), GA and served by default from 1.37 — the
+  # same floor as EKS (terraform kubernetes_version), so no beta feature gates.
   #image: kindest/node:v1.28.0@sha256:b7a4cad12c197af3ba43202d3efe03246b3f0793f162afb40a33c923952d5b31
   #image: kindest/node:v1.33.4@sha256:25a6018e48dfcaee478f4a59af81157a437f15e6e140bf103f85a2e7cd0cbbf2
   #image: kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
-  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  #image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
   kubeadmConfigPatches:
   - |
     kind: ClusterConfiguration
@@ -71,9 +75,9 @@ nodes:
 # the SAME worker its PV targets, otherwise the pod cannot bind + schedule.
 #
 # Placement (kept in sync with the PVs in each product's storage.yaml):
-#   worker  (worker-id=1): kafka-0, jetstream-0, opensearch-nodes-0, polaris-db-1
-#   worker2 (worker-id=2): kafka-1, jetstream-1, keycloak-db-1, kagent-db-1, opensearch-nodes-1
-#   worker3 (worker-id=3): kafka-2, jetstream-2, keycloak-db-2, kagent-db-2, opensearch-nodes-2
+#   worker  (worker-id=1): kafka-0, jetstream-0, opensearch-nodes-0, polaris-db-1, substrate-db-1
+#   worker2 (worker-id=2): kafka-1, jetstream-1, keycloak-db-1, kagent-db-1, opensearch-nodes-1, substrate-db-2
+#   worker3 (worker-id=3): kafka-2, jetstream-2, keycloak-db-2, kagent-db-2, opensearch-nodes-2, substrate RustFS
 # ALL workers: /opt/lakehouse-data (one shared host dir -> RWX lakehouse PV for
 # Spark drivers/executors + Polaris; any node).
 # Dual-replica DB tiers (keycloak-db, kagent-db) land on nodes 2 and 3 so the
@@ -89,7 +93,8 @@ nodes:
   #image: kindest/node:v1.28.0@sha256:b7a4cad12c197af3ba43202d3efe03246b3f0793f162afb40a33c923952d5b31
   #image: kindest/node:v1.33.4@sha256:25a6018e48dfcaee478f4a59af81157a437f15e6e140bf103f85a2e7cd0cbbf2
   #image: kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
-  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  #image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
   kubeadmConfigPatches:
   - |
     kind: JoinConfiguration
@@ -121,12 +126,16 @@ nodes:
   # Polaris catalog DB (CNPG polaris-db instance-1) local PV (polaris/manifests/prereq/storage.yaml).
   - containerPath: /opt/polaris-db-data/instance-1
     hostPath:
+  # Agent Substrate DB (CNPG substrate-db instance-1) local PV (substrate/manifests/prereq/storage.yaml).
+  - containerPath: /opt/substrate-db-data/instance-1
+    hostPath:
   # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json; see control-plane note).
   - containerPath: /var/lib/kubelet/config.json
     hostPath:
     readOnly: true
 - role: worker
-  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  #image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
   kubeadmConfigPatches:
   - |
     kind: JoinConfiguration
@@ -151,6 +160,9 @@ nodes:
   # OpenSearch data node 1 local PV (opensearch/manifests/prereq/storage.yaml).
   - containerPath: /opt/opensearch-data/node-1
     hostPath:
+  # Agent Substrate DB (CNPG substrate-db instance-2) local PV (substrate/manifests/prereq/storage.yaml).
+  - containerPath: /opt/substrate-db-data/instance-2
+    hostPath:
   # SHARED lakehouse (Spark + Polaris): the SAME host dir on ALL THREE workers,
   # so one `local` PV can be ReadWriteMany across nodes
   # (infrastructure/environments/kind/{spark,polaris}/manifests/prereq/storage.yaml).
@@ -161,7 +173,8 @@ nodes:
     hostPath:
     readOnly: true
 - role: worker
-  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  #image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
   kubeadmConfigPatches:
   - |
     kind: JoinConfiguration
@@ -185,6 +198,10 @@ nodes:
     hostPath:
   # OpenSearch data node 2 local PV (opensearch/manifests/prereq/storage.yaml).
   - containerPath: /opt/opensearch-data/node-2
+    hostPath:
+  # Agent Substrate snapshot store (kind RustFS, S3-compatible) local PV
+  # (substrate/manifests/prereq/storage.yaml): suspended/checkpointed agent state.
+  - containerPath: /opt/substrate-objectstore-data
     hostPath:
   # SHARED lakehouse (Spark + Polaris): the SAME host dir on ALL THREE workers,
   # so one `local` PV can be ReadWriteMany across nodes

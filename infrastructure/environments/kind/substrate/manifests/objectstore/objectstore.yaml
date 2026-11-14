@@ -1,0 +1,212 @@
+# ---------------------------------------------------------------------------
+# kind-only S3-compatible snapshot store for Agent Substrate — RustFS.
+#
+# Substrate persists suspended/checkpointed actor (agent) state as snapshots in
+# object storage (S3 or GCS). kind has no cloud bucket, so this is the local
+# stand-in — the SAME store upstream's kind install bundles (rustfs/rustfs,
+# Apache-2.0, S3 API), deployed here instead of via the chart's `rustfs.enabled`
+# so that:
+#   * substrate is configured EXACTLY like dev/prod's external S3 (only the
+#     endpoint, path-style addressing and static keys differ) — one code path;
+#   * the data sits on a host-backed PV (local_mount/substrate-objectstore-data)
+#     that can be inspected/backed up from the host;
+#   * the keys come from ESO (substrate-objectstore-credentials), not chart
+#     values in Git.
+# Bucket `ate-snapshots` is created by the idempotent Sync hook below.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: substrate-objectstore
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: substrate-local-path
+  # Pre-bound to the static local PV (prereq/storage.yaml) so it binds at once.
+  volumeName: substrate-objectstore-pv
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: substrate-objectstore
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: substrate-objectstore
+  ports:
+    - name: api
+      port: 9000
+      targetPort: api
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: substrate-objectstore
+  namespace: ate-system
+  labels:
+    app: substrate-objectstore
+    app.kubernetes.io/part-of: substrate-platform
+spec:
+  replicas: 1
+  # Single writer on a ReadWriteOnce local volume.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: substrate-objectstore
+  template:
+    metadata:
+      labels:
+        app: substrate-objectstore
+        app.kubernetes.io/part-of: substrate-platform
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rustfs
+          image: ghcr.io/senglehardt/images/rustfs:1.0.3
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: api
+              containerPort: 9000
+          env:
+            - name: RUSTFS_ADDRESS
+              value: ":9000"
+            - name: RUSTFS_CONSOLE_ENABLE
+              value: "false"
+            - name: RUSTFS_VOLUMES
+              value: /data
+            - name: RUSTFS_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: substrate-objectstore-credentials, key: AWS_ACCESS_KEY_ID } }
+            - name: RUSTFS_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: substrate-objectstore-credentials, key: AWS_SECRET_ACCESS_KEY } }
+          readinessProbe:
+            tcpSocket:
+              port: api
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: substrate-objectstore
+---
+# Creates the snapshot bucket. Idempotent (head-bucket first), so a Sync hook
+# that runs on every sync of this element.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: substrate-objectstore-bucket
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: substrate-objectstore-bucket
+        app.kubernetes.io/part-of: substrate-platform
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: create-bucket
+          image: ghcr.io/senglehardt/images/aws-cli:2.38.5
+          env:
+            - name: HOME
+              value: /tmp
+            - name: AWS_REGION
+              value: us-east-1
+            - name: AWS_ENDPOINT_URL
+              value: http://substrate-objectstore.ate-system.svc:9000
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: substrate-objectstore-credentials, key: AWS_ACCESS_KEY_ID } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: substrate-objectstore-credentials, key: AWS_SECRET_ACCESS_KEY } }
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              for i in $(seq 1 60); do
+                if aws s3api head-bucket --bucket ate-snapshots 2>/dev/null; then
+                  echo "bucket ate-snapshots exists"; exit 0
+                fi
+                if aws s3api create-bucket --bucket ate-snapshots 2>/dev/null; then
+                  echo "bucket ate-snapshots created"; exit 0
+                fi
+                echo "waiting for the object store ($i/60)"; sleep 2
+              done
+              exit 1
+          resources:
+            requests: { cpu: 10m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# Only substrate's object-store plugin sidecars (ate-api-server, atelet) and
+# the bucket Job may reach the store (ate-system is default-deny ingress).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: substrate-objectstore
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: substrate-objectstore
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - ate-api-server
+                  - atelet
+                  - substrate-objectstore-bucket
+      ports:
+        - protocol: TCP
+          port: 9000

@@ -1,0 +1,29 @@
+# ---------------------------------------------------------------------------
+# Platform Harness for kagent Agents (api.kagent.dev/v1alpha3).
+#
+# A Harness is the platform-managed runtime policy (runtime variant, WorkerPool,
+# snapshot location); Agents only reference it by name (spec.harnessRef), so
+# Agent authors cannot change where or how they run. `kagent: {}` selects the
+# Go ADK runtime image from the release catalog (config.harnessImages).
+#
+# Snapshots (suspended/checkpointed agent state) go under kagent's own prefix of
+# the substrate snapshot bucket. dev: the S3 bucket `devenv-dev-substrate-snapshots`
+# (Terraform modules/platform, substrate_snapshots_bucket; name TBD — keep in
+# sync with substrate-values.yaml and the Terraform output). Substrate addresses snapshot locations as
+# gs://<bucket>/<prefix>/ for BOTH the GCS and the S3 backend. Requires the
+# PerTemplateSnapshotLocation preview gate (substrate values).
+# ---------------------------------------------------------------------------
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: kagent
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  kagent: {}
+  substrate:
+    workerPoolRef:
+      name: kagent-default
+    snapshotPolicy:
+      location: gs://devenv-dev-substrate-snapshots/kagent/

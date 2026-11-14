@@ -6,8 +6,8 @@
 # ECR), so NO imagePullSecrets here.
 #
 # The chart assembles images as `{image.registry}/{repository}:{tag}`:
-#   controller -> .../devenv-dev/agentgateway-controller:v1.5.0
-#   proxy      -> .../devenv-dev/agentgateway:v1.5.0
+#   controller -> .../devenv-dev/agentgateway-controller:v1.7.0
+#   proxy      -> .../devenv-dev/agentgateway:v1.7.0
 # proxy.image.tag MUST be set explicitly: the controller injects the proxy image
 # into each provisioned Gateway via AGW_PROXY_IMAGE_*; an empty tag falls back to
 # the upstream default (bypassing the mirror).
@@ -21,13 +21,13 @@ image:
 controller:
   image:
     repository: agentgateway-controller
-    tag: v1.5.0
+    tag: v1.7.0
 
 # Data plane proxy the controller provisions per Gateway (East/West fabric).
 proxy:
   image:
     repository: agentgateway
-    tag: v1.5.0
+    tag: v1.7.0
 
 # Enable once the Prometheus Operator CRDs are installed on the dev cluster
 # (ServiceMonitor + Grafana dashboard). Left off until then so render/apply

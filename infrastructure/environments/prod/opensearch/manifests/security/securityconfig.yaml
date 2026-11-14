@@ -25,6 +25,9 @@
 #   3 openid_kubernetes  Kubernetes ServiceAccount JWTs (projected token,
 #                      audience `opensearch`) — the Dremio pattern, zero secrets.
 #                      username = system:serviceaccount:<ns>:<sa>.
+#   4 openid_substrate_actor  Substrate Actor JWTs (kagent agents' own identity,
+#                      audience `opensearch`, JWKS from idp.ate-system.svc via
+#                      agentgateway). username = actor/<atespace>/<actor>.
 # Split-horizon (same as agentgateway): Keycloak stamps
 # iss=https://iam.example.com/... (frontend URL) but keys are fetched from
 # the IN-CLUSTER Service over HTTP.
@@ -109,6 +112,29 @@ stringData:
                 openid_connect_idp:
                   enable_ssl: true
                   verify_hostnames: true
+            authentication_backend:
+              type: noop
+          openid_substrate_actor_auth_domain:
+            description: "Substrate Actor JWTs (per-agent identity, audience opensearch) via agentgateway /mcp/actors/*"
+            http_enabled: true
+            transport_enabled: false
+            order: 4
+            http_authenticator:
+              type: openid
+              challenge: false
+              config:
+                # username = actor/<atespace>/<actor> (no roles claim: authz by
+                # roles_mapping users pattern).
+                subject_key: sub
+                required_issuer: "https://idp.ate-system.svc"
+                required_audience: "opensearch"
+                # Through agentgateway (route substrate-idp-jwks, which verifies
+                # substrate's TLS with substrate-ca-bundle): no CA file here, so
+                # this domain never depends on the substrate tier at startup;
+                # keys are fetched lazily on the first actor request.
+                jwks_uri: "http://agentgateway.agentgateway.svc.cluster.local:8080/substrate-idp/openid/v1/jwks"
+                openid_connect_idp:
+                  enable_ssl: false
             authentication_backend:
               type: noop
         authz: {}
@@ -231,6 +257,10 @@ stringData:
       backend_roles:
         - "opensearch-rag-reader"
         - "opensearch-rag-writer"
+      users:
+        # kagent agents, each as its own Substrate actor (agentgateway already
+        # restricts /mcp/actors/* to this atespace; defence in depth).
+        - "actor/kagent/*"
     platform_rag_write:
       reserved: false
       backend_roles:

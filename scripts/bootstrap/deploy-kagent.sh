@@ -7,7 +7,8 @@
 # kagent ApplicationSet. deploy-argo-cd.sh already auto-seeds this secret, so run
 # this only to (re)seed it standalone: it WAITS for the Argo CD prereq wave to
 # create the namespace, then seeds the TRUE secret Argo CD can't put in git — the
-# OPENAI_API_KEY + OIDC secrets (kagent-local-vault, read by ExternalSecrets).
+# OPENAI_API_KEY + OIDC secrets + kagent DB login passwords (kagent-local-vault,
+# read by ExternalSecrets).
 #
 # Usage:
 #   scripts/bootstrap/deploy-kagent.sh [environment]  # kind default
@@ -89,6 +90,13 @@ seed_if_absent kagent-oidc-client-secret "$(openssl rand -hex 32)"
 # or 32 bytes. hex(16) = 32 ASCII chars = 32 bytes (a base64(32) value is 44
 # chars/bytes and is rejected).
 seed_if_absent kagent-oidc-cookie-secret "$(openssl rand -hex 16)"
+
+# kagent 1.0 database logins (owner + readwrite), generated ONCE: the
+# kagent-db-setup Sync-hook Job applies them to the logins and ESO renders the
+# controller's connection strings from the same entries. Hex keeps them URL-safe.
+echo "==> Ensuring kagent database login passwords (generated once)..."
+seed_if_absent kagent-db-owner-password "$(openssl rand -hex 32)"
+seed_if_absent kagent-db-readwrite-password "$(openssl rand -hex 32)"
 
 echo "Done. OPENAI vault seeded; Argo CD manages kagent (namespace/RBAC are GitOps prereqs; image pull auth is node-level)."
 echo "Install/observe: scripts/bootstrap/deploy-argo-cd.sh $ENVIRONMENT"

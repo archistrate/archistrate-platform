@@ -1,0 +1,20 @@
+# ---------------------------------------------------------------------------
+# Agent Substrate database storage — prod (EKS). Dynamic gp3 EBS volumes via the
+# EBS CSI add-on, Retain so PV data survives PVC deletion. Snapshots (agent
+# state) do NOT live here: they go to the S3 bucket devenv-prod-substrate-snapshots.
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: substrate-db-gp3-retain
+  annotations:
+    storageclass.kubernetes.io/description: >
+      Dedicated StorageClass for the Agent Substrate CloudNativePG database (prod).
+      gp3 EBS, Retain policy — PV data survives PVC deletion.
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+  encrypted: "true"

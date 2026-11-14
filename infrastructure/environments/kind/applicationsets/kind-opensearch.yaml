@@ -40,16 +40,15 @@
 #   Phase 2 (AI) elements additionally need — and only they degrade without:
 #   - kind-agentgateway.yaml   East/West Gateway (MCP routes) + OpenAI LLM
 #                              egress (ML connectors; config Job wave 2)
-#   - kind-kagent.yaml         kagent CRDs, egress identity proxy, the OpenAI
+#   - kind-kagent.yaml         kagent CRDs + Harness, the OpenAI
 #                              key vault (wave 4 element)
+#   - kind-substrate.yaml      agents' actor identity (Actor JWT issuer) +
+#                              substrate-ca-bundle (agentgateway substrate-idp backend)
 #   - kind-kafka.yaml          `internal` listener, rag-documents, KafkaUser
 #                              data-prepper, cluster CA reader (data-prepper)
 # Host prerequisite: vm.max_map_count >= 262144 (kind/scripts/deploy-kind-argocd.sh).
 # Local secrets: scripts/bootstrap/deploy-opensearch.sh (auto-run by
-# scripts/argocd/deploy-applicationsets.sh). After the first sync of the
-# Keycloak clients run scripts/bootstrap/sync-keycloak-realm.sh kind once
-# (grants kagent's service account opensearch-rag-reader — service-account
-# roles are not settable through KeycloakOIDCClient).
+# scripts/argocd/deploy-applicationsets.sh).
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
 # either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them

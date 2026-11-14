@@ -15,21 +15,23 @@
 # The `agentgateway-crds` chart carries no image. Each entry mirrors to
 # <registry.target>/images/<name>:<tag> and agentgateway/values.yaml references
 # that mirror. Keep both tags on the same version as the vendored charts (the
-# chart appVersion, v1.5.0).
+# chart appVersion, v1.7.0).
 # ---------------------------------------------------------------------------
 images:
   - name: agentgateway-controller
     role: controller
     source: "cr.agentgateway.dev/controller"
-    tag: "v1.5.0"
+    tag: "v1.7.0"
     # Mirrored to: <registry.target>/images/agentgateway-controller:<tag>
-    digest: ""
+    digest: "sha256:87c1363bf0cbc7fdb375866e592294114c8763097d2d0c9fc45fcb1fe00a4ab8"
   - name: agentgateway
     role: proxy
     source: "cr.agentgateway.dev/agentgateway"
-    tag: "v1.5.0"
+    tag: "v1.7.0"
     # Mirrored to: <registry.target>/images/agentgateway:<tag>
-    digest: ""
+    # Also substrate's router/egress dataplane: the substrate chart pins this
+    # exact digest (images.agentgateway), so the substrate tier reuses this mirror.
+    digest: "sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b"
   - name: oauth2-proxy
     role: sso-proxy
     # Keycloak SSO in front of the UI (manifests/ui.yaml); same mirror target as kagent's.

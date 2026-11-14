@@ -1,0 +1,30 @@
+# ---------------------------------------------------------------------------
+# substrate-bootstrap (dev overlay) — the shared base
+# (infrastructure/products/substrate/bootstrap) with:
+#   * the platform-built bootstrap image (images/substrate, `substrate-bootstrap`);
+#   * providers.json — ate-api-server JWT providers added to the auto-detected
+#     `kubernetes` (ServiceAccount) provider: Keycloak, for people using
+#     `kubectl ate` with a token from the product-owned `substrate` client
+#     (manifests/keycloak-client.yaml). The audience is the client id: the CLI
+#     sends Keycloak's ID token (aud=substrate). See platforms/substrate/README.md.
+# dev: Keycloak's public issuer has a CA-signed certificate (system roots).
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../products/substrate/bootstrap
+images:
+  - name: substrate-bootstrap
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/substrate-bootstrap
+    newTag: "v1.0.1-1"
+configMapGenerator:
+  - name: substrate-authn-providers
+    namespace: ate-system
+    files:
+      - providers.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        app.kubernetes.io/part-of: substrate-platform
+      annotations:
+        argocd.argoproj.io/sync-wave: "-1"

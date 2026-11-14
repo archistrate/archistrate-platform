@@ -4,19 +4,28 @@
 #
 # RollingSync ordering:
 #   -2 prereq (namespaces + Argo CD RBAC)
-#    0 CRDs, storage, secrets, modelconfig, prompts, pull secrets, oauth2 SSO
-#    1 dedicated CloudNativePG database (kagent-db, 2 HA replicas)
-#    2 controller/UI/oauth2-proxy + UI HTTPRoute (depend on the DB being Healthy)
-#      + controller API route via agentgateway (strict JWT; needs the agentgateway tier)
-#      + agentgateway-egress: kagent's M2M identity proxy (Keycloak client-
-#        credentials token of the `kagent` client) for agents' MCP calls through
-#        the agentgateway East/West Gateway (e.g. the opensearch MCP servers)
+#    0 CRDs (api.kagent.dev/v1alpha3), storage, secrets (OpenAI key, oauth2 SSO,
+#      DB logins), default ModelConfig, prompts, Keycloak client
+#    1 dedicated CloudNativePG database (kagent-db, reuses the shared postgres
+#      operator)
+#    2 db-setup: Sync-hook Job creating kagent 1.0's owner/readwrite logins,
+#      roles and `kagent` schema (vendored upstream setup.sql)
+#    3 controller/UI/oauth2-proxy/tools + UI HTTPRoute
+#      + runtime: platform Harness + kagent's substrate WorkerPool
+#      + controller API route via agentgateway (strict JWT; agentgateway tier)
+#      (agents call MCP tools behind agentgateway with their OWN Substrate Actor
+#      JWT — RemoteMCPServer spec.actorJwt — no shared kagent identity proxy)
 #
-# Wave 0 includes kagent-secrets (the ExternalSecret); it is Healthy only when
-# ESO has materialised kagent-openai, so the controller won't start until ESO
-# is up + the OPENAI key is seeded (kagent-local-vault; see deploy-argo-cd.sh).
-# The controller reads its DB connection URI from the CNPG-generated
-# kagent-db-app Secret, so it is gated behind the wave-1 database.
+# CROSS-TIER PREREQUISITE: the `substrate` tier (<env>-substrate.yaml). kagent
+# 1.0 runs every Agent as an Agent Substrate actor; the controller needs the
+# substrate API + actor JWT issuer at startup and the WorkerPool needs the
+# ate.dev CRDs. RollingSync cannot order across ApplicationSets, so the
+# controller/runtime elements retry (backoff) until substrate is Healthy. Keep
+# both files in applicationSets.include.
+#
+# Wave 0 includes kagent-secrets (ExternalSecrets); they are Healthy only when
+# ESO has materialised them, so the controller won't start until the vault is
+# seeded. The controller's connection strings name the logins db-setup creates.
 # ---------------------------------------------------------------------------
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -38,6 +47,7 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
   generators:
     - list:
         elements:
@@ -106,28 +116,6 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: builtin-prompts.yaml
-          - name: kind-kagent-grafana-mcp
-            namespace: kagent
-            wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
-            targetRevision: main
-            project: kind
-            server: https://kubernetes.default.svc
-            valuesRef: values
-            type: path
-            path: infrastructure/environments/kind/kagent/manifests
-            directoryInclude: grafana-mcp-pull-secret.yaml
-          - name: kind-kagent-querydoc
-            namespace: kagent
-            wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
-            targetRevision: main
-            project: kind
-            server: https://kubernetes.default.svc
-            valuesRef: values
-            type: path
-            path: infrastructure/environments/kind/kagent/manifests
-            directoryInclude: querydoc-pull-secret.yaml
           - name: kind-kagent-keycloak-client
             namespace: keycloak
             wave: "0"
@@ -151,9 +139,22 @@ spec:
             chart: infrastructure/charts/cloudnative-pg-cluster
             releaseName: kagent-db
             valuesFile: infrastructure/environments/kind/kagent/db-cluster-values.yaml
+          # kagent 1.0 DB identities (owner/readwrite logins + kagent schema):
+          # Sync-hook Job running the vendored upstream setup.sql
+          # (products/kagent/db-setup) once kagent-db is Healthy.
+          - name: kind-kagent-db-setup
+            namespace: kagent-system
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests/db-setup
           - name: kind-kagent-controller
             namespace: kagent
-            wave: "2"
+            wave: "3"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
@@ -163,9 +164,21 @@ spec:
             chart: infrastructure/charts/kagent
             releaseName: kagent
             valuesFile: infrastructure/environments/kind/kagent/values.yaml
+          # Agent runtime: the platform Harness + kagent's substrate WorkerPool
+          # (ate.dev CRD from the substrate tier; Argo CD retries until it exists).
+          - name: kind-kagent-runtime
+            namespace: kagent
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests/runtime
           - name: kind-kagent-networking
             namespace: kagent-system
-            wave: "2"
+            wave: "3"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
@@ -176,7 +189,7 @@ spec:
             directoryInclude: networking.yaml
           - name: kind-kagent-controller-gateway
             namespace: kagent-system
-            wave: "2"
+            wave: "3"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
@@ -185,16 +198,6 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: controller-gateway.yaml
-          - name: kind-kagent-agentgateway-egress
-            namespace: kagent
-            wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
-            targetRevision: main
-            project: kind
-            server: https://kubernetes.default.svc
-            valuesRef: values
-            type: path
-            path: infrastructure/environments/kind/kagent/manifests/agentgateway-egress
   template:
     metadata:
       name: kind-kagent-placeholder

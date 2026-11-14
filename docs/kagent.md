@@ -107,6 +107,14 @@ kagent get tool | grep my-mcp-server
 
 ### Create an agent
 
+> **kagent 0.x only.** This walkthrough uses the 0.x API (`kagent.dev/v1alpha2`
+> Agents, kmcp `MCPServer`). kagent 1.0 (the platform's version) removed kmcp
+> and deployment-backed agents: Agents are `api.kagent.dev/v1alpha3`
+> (`spec.template` + `spec.harnessRef`) running on Agent Substrate, and tools are
+> `RemoteMCPServer`s (`tools[].mcp.server`). For a current example see
+> `infrastructure/environments/kind/opensearch/manifests/kagent-rag.yaml` and
+> `platforms/kagent/README.md`.
+
 Now that we have a custom fetch tool that can fetch the text from a website, we can create an agent that can leverage that capability to summarize content.
 
 This time, let us define and apply the agent via the Kubernetes CLI.

@@ -1,0 +1,38 @@
+# ---------------------------------------------------------------------------
+# substrate-owned Keycloak OIDC client (product-owned; NOT in the realm import).
+#
+# Delivered by the substrate ApplicationSet (`<env>-substrate-keycloak-client`)
+# into the `keycloak` namespace, the only place the Keycloak operator reconciles
+# clients. Removing the substrate tier removes the client.
+#
+#   substrate   PUBLIC, DEVICE flow — operators authenticate `kubectl ate` to the
+#               Substrate API (ate-api-server) as THEMSELVES:
+#                 scripts/substrate/substrate-token.sh | kubectl ate --token-file=- get atespaces
+#               ate-api-server trusts this realm as the `keycloak` JWT provider
+#               (manifests/bootstrap/providers.json) and accepts the ID token,
+#               whose `aud` is this client id. The principal is the token's
+#               `sub` (the Keycloak user id).
+#
+# AUTHORIZATION stays in Substrate: its OpenFGA access policies grant roles to
+# individual principals (`user:<sub>`), and Substrate has no group/claim
+# mapping, so no realm role or group is defined for it. A platform admin grants
+# a person with `kubectl ate update access-policy --global` (break-glass:
+# ServiceAccount ate-system/substrate-admin). Agents/kagent do not use this
+# client (they authenticate with SPIFFE pod certificates).
+# The DEVICE grant attribute is enabled by scripts/bootstrap/sync-keycloak-realm.sh.
+# ---------------------------------------------------------------------------
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  name: substrate
+  namespace: keycloak
+  labels:
+    app.kubernetes.io/part-of: substrate-platform
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Agent Substrate CLI (kubectl ate)
+    enabled: true
+    loginFlows:
+      - DEVICE

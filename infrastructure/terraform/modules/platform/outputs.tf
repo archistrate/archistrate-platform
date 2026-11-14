@@ -23,6 +23,16 @@ output "opensearch_snapshots_bucket" {
   value       = aws_s3_bucket.opensearch_snapshots.bucket
 }
 
+output "substrate_snapshots_bucket" {
+  description = "S3 bucket for Agent Substrate snapshots (substrate-values.yaml ateApi.snapshotLocation, kagent Harness snapshotPolicy.location)."
+  value       = aws_s3_bucket.substrate_snapshots.bucket
+}
+
+output "substrate_assets_bucket" {
+  description = "S3 bucket holding mirrored Agent Substrate sandbox assets (gVisor); substrate-values.yaml gvisorAssets.baseURL."
+  value       = aws_s3_bucket.substrate_assets.bucket
+}
+
 output "oidc_provider_arn" {
   description = "IRSA OIDC provider ARN (fallback to Pod Identity)."
   value       = module.eks.oidc_provider_arn
@@ -57,6 +67,8 @@ output "workload_identity_role_arns" {
     spark              = module.spark_role.role_arn
     spark_history      = module.spark_history_role.role_arn
     polaris            = module.polaris_role.role_arn
+    substrate_api      = module.substrate_api_server_role.role_arn
+    substrate_atelet   = module.substrate_atelet_role.role_arn
   }
 }
 

@@ -1,0 +1,14 @@
+# ---------------------------------------------------------------------------
+# kagent-db-setup (kind overlay) — the shared base
+# (infrastructure/products/kagent/db-setup) with the GHCR-mirrored CNPG
+# operand image kagent-db already runs (db-cluster-values.yaml).
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kagent-system
+resources:
+  - ../../../../../products/kagent/db-setup
+images:
+  - name: postgresql
+    newName: ghcr.io/senglehardt/images/postgresql
+    newTag: "18.4"

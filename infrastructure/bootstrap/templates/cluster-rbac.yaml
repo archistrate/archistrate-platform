@@ -62,6 +62,15 @@ rules:
   - apiGroups: ["scheduling.k8s.io"]
     resources: ["priorityclasses"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Agent Substrate (substrate tier): the cluster-scoped SandboxConfig the
+  # substrate chart ships (gvisor-default) and CSIDriverConfigs.
+  - apiGroups: ["ate.dev"]
+    resources: ["sandboxconfigs", "csidriverconfigs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # CEL admission policies (substrate's SandboxConfig validation).
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

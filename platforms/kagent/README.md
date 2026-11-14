@@ -1,25 +1,29 @@
 # kagent platform
 
 kagent delivered as a **vendored Helm chart** (`infrastructure/charts/kagent`,
-0.9.10) + a **dedicated CloudNativePG database** + **Keycloak SSO via the
+**1.0.0**) + a **dedicated CloudNativePG database** + **Keycloak SSO via the
 bundled oauth2-proxy**, wired into **Argo CD** as its own tier
 ([`kind-kagent` ApplicationSet](../../infrastructure/environments/kind/applicationsets/kind-kagent.yaml)).
-kagent is the platform's **agent runtime**: a controller reconciles Agent and
-MCP-server CRs into running workloads, fronted by a web UI.
+kagent is the platform's **agent framework**: the controller compiles Agents
+(an `AgentTemplate` + a platform `Harness`) into immutable revisions and runs
+every Agent as an **[Agent Substrate](../substrate/README.md) actor** (gVisor
+sandbox, snapshot/suspend/resume), fronted by a web UI.
 
 > TL;DR of the decisions on this page:
 > - kagent is delivered on the **app-of-applicationsets** path (a static
 >   ApplicationSet), **not** the legacy app-of-apps.
+> - **kagent 1.0 consumes Agent Substrate, which is a SEPARATE product** (the
+>   `substrate` tier). kagent owns its substrate **WorkerPool** and the
+>   platform **Harness**; substrate owns the shared control plane. See
+>   [platforms/substrate](../substrate/README.md) §5 for the integration contract.
 > - **Namespace split by control-plane vs. workload:** `kagent-system` holds the
->   control plane (controller, UI, kagent-tools, kmcp, **database**,
->   **oauth2-proxy**); `kagent` holds the **workloads** (Agent + MCP-server CRs,
->   ModelConfig/prompt CRs). Putting the DB and oauth2-proxy in `kagent-system`
->   is a **deliberate refinement** of the convention (see below) — they are
->   control-plane infra, and colocating them with the controller/UI is what makes
->   their Secret/ConfigMap mounts resolve.
-> - The chart's dev-only **bundled PostgreSQL is disabled**; kagent points at a
->   **dedicated 2-replica CNPG cluster** and reads its connection URI from the
->   CNPG-generated `kagent-db-app` Secret.
+>   control plane (controller, UI, kagent-tools, **database**, **oauth2-proxy**);
+>   `kagent` holds the **workloads** (Agents, Harness, WorkerPool + worker pods,
+>   ModelConfig, RemoteMCPServers, prompts).
+> - kagent 1.0 ships **no database**; it connects as two logins (owner for
+>   migrations, read/write at runtime) to a **dedicated 2-replica CNPG cluster**.
+>   The logins/roles/schema are created by a Sync-hook Job running kagent's
+>   upstream `setup.sql`; ESO renders the connection strings.
 > - **SSO** runs through a Keycloak `kagent` OIDC client and the chart's bundled
 >   **oauth2-proxy**; the controller runs in `trusted-proxy` mode.
 
@@ -36,10 +40,14 @@ normal Helm chart, so it follows the mainstream archetype in
 a per-env values overlay
 ([environments/kind/kagent/values.yaml](../../infrastructure/environments/kind/kagent/values.yaml)).
 CRDs ship as a separate chart
-([charts/kagent-crds](../../infrastructure/charts/kagent-crds)) installed at
-sync-wave `0`, ahead of the controller.
+([charts/kagent-crds](../../infrastructure/charts/kagent-crds),
+`api.kagent.dev/v1alpha3`) installed at sync-wave `0`, ahead of the controller.
 
-The chart is **not** modified for the environment — all environment-specific
+The chart carries one local patch
+([chart-patches/kagent/0001](../../infrastructure/chart-patches/kagent/0001-toolserver-release-namespace.patch)):
+the two agent-facing RemoteMCPServers render into `kagent` (where Agents resolve
+their tool references) instead of the controller namespace. All other
+environment-specific
 behaviour (namespaces, external DB, SSO) is expressed through the values overlay
 and raw manifests under
 [environments/kind/kagent/](../../infrastructure/environments/kind/kagent).
@@ -54,21 +62,18 @@ Keycloak is, so it uses no scoped tenant project).
 
 ```
                          Argo CD (app-of-applicationsets)
-                                     │
-                          kind-kagent ApplicationSet
-                 ┌───────────────────┴─────────────────────┐
-     CONTROL PLANE (namespace: kagent-system)     WORKLOADS (namespace: kagent)
-     ┌─────────────────────────────────────┐      ┌────────────────────────────────────┐
-     │ kagent-controller (reconciles CRs)   │───▶ │ Agent CRs  (k8s, promql, helm, …)    │
-     │ kagent-ui (web console)              │watch│ MCP servers (grafana-mcp, querydoc)  │
-     │ kagent-tools (MCP server)            │     │ ModelConfig CR (OpenAI)              │
-     │ kmcp controller                      │     │ builtin-prompts ConfigMap            │
-     │ oauth2-proxy (Keycloak SSO)          │     │ kagent-openai Secret (ESO)           │
-     │ CNPG Cluster `kagent-db` (2 replicas)│     └────────────────────────────────────┘
-     │  • Services kagent-db-rw / -ro       │
-     │  • Secret kagent-db-app (uri)        │
-     │ HTTPRoute kagent.local ─▶ oauth2-proxy│
-     └─────────────────────────────────────┘
+                 ┌───────────────────┴──────────────────────────┐
+         kind-kagent ApplicationSet                    kind-substrate ApplicationSet
+     CONTROL PLANE (kagent-system)               WORKLOADS (kagent)                  SUBSTRATE (ate-system)
+     ┌──────────────────────────────┐    ┌─────────────────────────────────┐   ┌──────────────────────────┐
+     │ kagent-controller ───────────┼─┐  │ Agent CRs → compiled revisions   │   │ ate-api-server (+ DB)     │
+     │ kagent-ui / oauth2-proxy     │ │  │ Harness `kagent` (runtime policy)│   │ atenet router / egress    │
+     │ kagent-tools (MCP server)    │ │  │ WorkerPool `kagent-default` ─────┼──▶│ ate-controller, atelet    │
+     │ CNPG `kagent-db` (2 replicas)│ │  │   worker pods = actor sandboxes  │   │ pod-cert signer, IdP      │
+     │  logins via db-setup Job     │ │  │ ModelConfig, RemoteMCPServers    │   └──────────────────────────┘
+     │ HTTPRoute kagent.local       │ └─▶│ builtin-prompts, kagent-openai   │          ▲ mTLS (SPIFFE)
+     └──────────────────────────────┘    └─────────────────────────────────┘          │
+              └───────────────── substrate API (actor templates, actors, ingress) ─────┘
 ```
 
 ### 1. Control plane — `kagent-system`
@@ -76,30 +81,38 @@ Keycloak is, so it uses no scoped tenant project).
 The chart's `namespaceOverride: kagent-system` places all control-plane resources
 here:
 
-- **kagent-controller** — watches the `kagent` namespace
-  (`controller.watchNamespaces: [kagent]`) and reconciles Agent / MCP-server CRs.
-  Runs in `trusted-proxy` auth mode (trusts the JWT oauth2-proxy sets).
+- **kagent-controller** — watches `kagent` + `kagent-system`
+  (`global.watchNamespaces`), compiles Agents and drives substrate through its
+  API with a **pod certificate** (`controller.substrateClientCertificate`:
+  SPIFFE `spiffe://cluster.local/ns/kagent-system/sa/kagent-controller`, a
+  substrate bootstrap owner and the only allowed actor-ingress client). The
+  namespace carries `ate.dev/api-access=true`. Runs in `trusted-proxy` auth mode.
 - **kagent-ui** — the web console (`kagent-ui:8080`).
-- **kagent-tools** — the bundled MCP tool server (subchart, pinned here so its
-  tool-server URL resolves).
-- **kmcp** — the MCP controller (subchart).
+- **kagent-tools** — the bundled MCP tool server (subchart).
 - **oauth2-proxy** — Keycloak SSO frontend (subchart,
   `oauth2-proxy.namespaceOverride: kagent-system`).
-- **CNPG `kagent-db` Cluster** + its `kagent-db-app` Secret.
+- **CNPG `kagent-db` Cluster**, the `kagent-db-setup` Sync-hook Job and the
+  ESO-rendered `kagent-postgres-owner` / `kagent-postgres-readwrite` Secrets.
 - **HTTPRoutes** (`kagent.local`, HTTP→HTTPS redirect).
 
 ### 2. Workloads — `kagent`
 
-The user-facing agent surface. The controller reconciles these:
+The user-facing agent surface:
 
-- **Agent CRs** — `k8s-agent`, `promql-agent`, `kgateway-agent`,
-  `observability-agent`, `argo-rollouts-agent`, `helm-agent` (the `istio-agent`
-  and `cilium-*` agents are disabled in kind). Built-in agents reuse the
-  controller/app image.
-- **MCP servers** — `grafana-mcp`, `querydoc`.
-- **ModelConfig CR** — the OpenAI model config (`providers.openAI`, model
-  `gpt-5`), keyed by the `kagent-openai` Secret.
-- **builtin-prompts** ConfigMap and the `kagent-openai` ExternalSecret (ESO).
+- **Harness `kagent`** ([runtime/harness.yaml](../../infrastructure/environments/kind/kagent/manifests/runtime/harness.yaml))
+  — the platform-managed runtime policy: Go ADK runtime, the `kagent-default`
+  WorkerPool and the snapshot prefix (`gs://<bucket>/kagent/`). Agents only
+  reference it (`spec.harnessRef`).
+- **WorkerPool `kagent-default`** ([runtime/worker-pool.yaml](../../infrastructure/environments/kind/kagent/manifests/runtime/worker-pool.yaml))
+  — kagent's substrate capacity (gVisor workers). Product-owned because the
+  chart would render it into `kagent-system` and a Harness may only reference a
+  pool in its own namespace.
+- **Agents** — none are built in any more (1.0 removed the bundled agent
+  charts). Tiers ship their own, e.g. the opensearch tier's
+  `opensearch-rag-agent` ([kagent-rag.yaml](../../infrastructure/environments/kind/opensearch/manifests/kagent-rag.yaml)).
+- **ModelConfig `default-model-config`** (OpenAI `gpt-5`, `kagent-openai`
+  Secret), **RemoteMCPServers** (`kagent-tool-server`, `kagent-api`, tier-owned
+  ones), the **builtin-prompts** ConfigMap and the `kagent-openai` ExternalSecret.
 
 ### The namespace-split refinement (a deliberate divergence)
 
@@ -110,7 +123,7 @@ are control-plane infrastructure (they back the controller and front the UI), no
 user workloads — so they belong in `kagent-system`. This also removes three
 cross-namespace faults that arise if they sit in `kagent`:
 
-1. the controller (in `kagent-system`) mounting the `kagent-db-app` Secret;
+1. the controller (in `kagent-system`) reading its DB connection Secrets;
 2. oauth2-proxy mounting the parent-chart `kagent-oauth2-proxy-templates`
    ConfigMap (rendered into `kagent-system` via `namespaceOverride`);
 3. oauth2-proxy's unqualified `UPSTREAM_URL=http://kagent-ui:8080`, which only
@@ -120,33 +133,30 @@ cross-namespace faults that arise if they sit in `kagent`:
 
 ---
 
-## Database (external CloudNativePG, not bundled)
+## Database (dedicated CloudNativePG; kagent 1.0 identities)
 
-The chart bundles a dev-only single PostgreSQL Deployment; it is **disabled**
-(`database.postgres.bundled.enabled: false`, section retained for reference) in
-favour of a dedicated HA CNPG cluster consuming the **shared** CloudNativePG
-operator (from the `kind-postgres` tier).
+kagent 1.0 neither deploys nor initialises PostgreSQL. It connects with **two
+logins**, each assuming a NOLOGIN role after connecting, in schema `kagent`:
 
-- **Cluster** — `kagent-db`, **2 instances** (1 primary + 1 read replica),
-  defined in
-  [db-cluster-values.yaml](../../infrastructure/environments/kind/kagent/db-cluster-values.yaml)
-  (the same `cloudnative-pg-cluster` chart Keycloak uses). On single-node kind,
-  affinity co-locates the two instances; storage uses kind's default dynamic
-  StorageClass.
-- **Credential wiring** — with no `initdb.secret` override, CNPG auto-generates
-  the `kagent-db-app` Secret including a full `uri`. The controller mounts that
-  Secret read-only at `/etc/kagent/db/uri` (`controller.volumes`/`volumeMounts`)
-  and consumes it via `database.postgres.urlFile` (`POSTGRES_DATABASE_URL_FILE`).
-  No connection string is committed to Git.
-- **Ordering** — the DB syncs at wave `1`, before the controller at wave `2`, so
-  the Secret exists when the controller starts.
+| Login | Role | Used for | Secret (kagent-system) |
+| --- | --- | --- | --- |
+| `kagent_owner_user` | `kagent_owner` | migrations at controller start | `kagent-postgres-owner` (`ownerConnectionString`) |
+| `kagent_readwrite_user` | `kagent_readwrite` | every runtime query | `kagent-postgres-readwrite` (`readWriteConnectionString`) |
 
-> **Future hardening:** a dedicated static Retain StorageClass + PVs (mirroring
-> [keycloak's storage.yaml](../../infrastructure/environments/kind/keycloak/manifests/storage.yaml))
-> if the kagent DB must survive `kind delete`; enable `vectorEnabled` only with a
-> pgvector-capable image if long-term memory is needed.
-
----
+- **Cluster** — `kagent-db` (shared `cloudnative-pg-cluster` chart, 2 instances,
+  [db-cluster-values.yaml](../../infrastructure/environments/kind/kagent/db-cluster-values.yaml)),
+  reconciled by the shared CNPG operator (postgres tier), wave `1`.
+- **Identities** — the `kagent-db-setup` **Sync-hook Job** (wave `2`,
+  [products/kagent/db-setup](../../infrastructure/products/kagent/db-setup)) runs
+  kagent's **vendored upstream** `setup.sql` with the CNPG superuser — exactly
+  upstream's "Preparing your own database" procedure. Idempotent; it re-applies
+  the passwords each sync, so rotating them in the vault converges.
+- **Passwords** — kind: generated once into `kagent-local-vault`
+  (`kagent-db-owner-password`, `kagent-db-readwrite-password`); dev/prod: AWS SM
+  `devenv-<env>/kagent` (`KAGENT_DB_OWNER_PASSWORD`, `KAGENT_DB_READWRITE_PASSWORD`).
+  ESO templates the connection strings (`sslmode=require`; no role in the URL).
+- **Separate from substrate's database** on purpose (decoupled products) — the
+  dev CLI (`kagent install`) shares one database between the two.
 
 ## SSO (Keycloak OIDC via bundled oauth2-proxy)
 
@@ -168,12 +178,13 @@ issuer Argo CD uses), using the chart's bundled **oauth2-proxy** subchart.
   (route `AgentgatewayPolicy`), strips `X-Agent-Name`/`X-User-Id`, then forwards
   to `kagent-controller:8083`
   ([controller-gateway.yaml](../../infrastructure/environments/kind/kagent/manifests/controller-gateway.yaml)).
-  `/api/agentharnesses/` stays on the UI path (it is skip-auth, no token).
 - **NetworkPolicies** ([networking.yaml](../../infrastructure/environments/kind/kagent/manifests/networking.yaml)) —
   the UI accepts traffic only from oauth2-proxy; the controller only from
-  agentgateway, the UI (server-side calls) and kagent-managed agent pods. Agents
-  and the UI still reach the controller directly with unverified tokens; that is
-  the remaining trust boundary until upstream support below.
+  agentgateway, the UI (server-side calls) and substrate's egress gateway
+  (`ate-system/atenet-egress` — every actor connection, i.e. every agent, leaves
+  through it). Agents (with substrate-injected actor JWTs) and the UI reach the
+  controller directly; that is the remaining trust boundary until upstream
+  support below.
 - **Client** — kagent **owns its own** confidential `kagent` client as a
   [`KeycloakOIDCClient` CR](../../infrastructure/environments/kind/kagent/manifests/keycloak-client.yaml)
   delivered by the kagent tier (into the `keycloak` namespace, where the
@@ -200,11 +211,11 @@ issuer Argo CD uses), using the chart's bundled **oauth2-proxy** subchart.
 > dev/prod, point the ESO SecretStore at a real vault (Azure Key Vault / AWS SM)
 > — the ExternalSecrets and consumers stay unchanged.
 
-> **TODO — adopt upstream controller-side JWT validation.** kagent (0.9.10)
-> offers only `unsecure` and `trusted-proxy` auth modes, so the controller itself
+> **TODO — adopt upstream controller-side JWT validation.** kagent (1.0.0)
+> offers only `insecure` and `trusted-proxy` auth modes, so the controller itself
 > never verifies a token; agentgateway + NetworkPolicies compensate. When kagent
 > ships a mode that validates JWTs against the issuer/JWKS (signature, expiry,
-> audience), switch `controller.auth.mode` to it, then reconsider the
+> audience), switch `config.server.auth.mode` to it, then reconsider the
 > agentgateway hop (`controller-gateway.yaml`, the oauth2-proxy `/api/` upstream)
 > and relax the controller NetworkPolicy. Track kagent's
 > `docs/architecture/oidc-proxy-authentication.md` and release notes.
@@ -248,32 +259,39 @@ via ESO**.
 
 ---
 
-## M2M identity for MCP tools behind agentgateway (`kagent-agentgateway-egress`)
+## Per-agent identity for MCP tools behind agentgateway (Actor JWTs)
 
-MCP servers behind the agentgateway East/West Gateway (e.g. OpenSearch's
-`/mcp/opensearch`, `/mcp/opensearch-ml`) require a Keycloak JWT on every
-request, but `RemoteMCPServer` only supports static headers. The kagent tier
-therefore runs `kagent-agentgateway-egress` (Deployment + Service in `kagent`,
-base [infrastructure/products/kagent/agentgateway-egress](../../infrastructure/products/kagent/agentgateway-egress)):
-point a `RemoteMCPServer` at
-`http://kagent-agentgateway-egress.kagent.svc.cluster.local:8080/mcp/<route>` and
-the proxy forwards to agentgateway with a client-credentials token of the
-**`kagent`** Keycloak client (scope `microprofile-jwt`; caller `Authorization`
-dropped; `/mcp/` paths only; token cached and refreshed on 401; SSE streamed).
+MCP servers behind the agentgateway East/West Gateway require a JWT on every
+request. kagent 1.0 agents send **their own identity**. Each executing agent is a
+substrate actor, and substrate mints a short-lived **Actor JWT** for it
+(`iss=https://idp.ate-system.svc`, `sub=actor/kagent/<actor>`). Opt in per
+server:
 
-- The `kagent` client gains the `SERVICE_ACCOUNT` flow; its service account's
-  realm roles are listed in the annotation
-  `platform.devenv/service-account-realm-roles` (today `opensearch-rag-reader`)
-  and applied by `scripts/bootstrap/sync-keycloak-realm.sh <env>` (Keycloak 26.7's
-  client API can't). Run it once after the client exists.
-- Secret: `kagent-agentgateway-egress-client` via ESO from the same entry as the
-  client — kind: `kagent-local-vault/kagent-oidc-client-secret`; dev/prod: AWS SM
-  `devenv-<env>/kagent` `oidc-client-secret` (shared ClusterSecretStore).
-- Overlays: `environments/<env>/kagent/manifests/agentgateway-egress` (kind, dev,
-  prod; `TOKEN_FORWARDED_HOST` = the env's public Keycloak host).
-- NetworkPolicy: only `kagent` and `kagent-system` (agents + controller tool
-  discovery) may reach it — everything that can, acts as `service-account-kagent`.
-- Tests: `python3 -m unittest discover -s infrastructure/products/kagent/agentgateway-egress/tests`.
+```yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+spec:
+  url: http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/actors/<route>
+  actorJwt:
+    audiences: [<service audience>]   # e.g. opensearch
+    expirationSeconds: 900            # 300-3600
+```
+
+- Substrate's egress gateway injects and refreshes `Authorization: Bearer`. The
+  runtime holds only a placeholder, and no secret or shared service account
+  exists.
+- The relying route must trust substrate's issuer. The opensearch tier's
+  `/mcp/actors/*` route (`opensearch-mcp-actors`) accepts only substrate tokens
+  for the `kagent` atespace. See
+  [platforms/substrate §4.1](../substrate/README.md#41-per-agent-identity-actor-jwts-for-downstream-services).
+- `actorJwt` disables controller-side tool discovery: the runtime discovers
+  tools with its own identity, so these servers show no catalog in the UI.
+- All actorJwt RemoteMCPServers on the same origin (`agentgateway:8080`) must
+  use **identical** `actorJwt` settings, because substrate injects one token
+  per origin and header.
+- It replaces the 0.x-era `kagent-agentgateway-egress` proxy (a shared
+  `service-account-kagent` Keycloak identity), which has been removed. The
+  `kagent` Keycloak client is browser-SSO only (STANDARD).
 
 The kagent vault's `OPENAI_API_KEY` is also read by the agentgateway tier for
 its OpenAI LLM-egress route (RoleBinding `external-secrets-secret-reader-agentgateway`).
@@ -293,26 +311,39 @@ the `kagent` and `kagent-system` namespaces are whitelisted in
 
 ```
 -2  prereq (namespaces kagent-system + kagent, Argo CD controller RBAC)   [kagent-system]
- 0  CRDs (kagent-crds chart)                                              [kagent-system]
- 0  storage (kagent-local-path StorageClass + PV — legacy, see note)      [kagent]
- 0  secrets (ESO SecretStore + kagent-openai ExternalSecret)              [kagent]
- 0  modelconfig, builtin-prompts, grafana-mcp/querydoc pull secrets       [kagent]
+ 0  CRDs (kagent-crds chart, api.kagent.dev/v1alpha3)                    [kagent-system]
+ 0  storage (kagent-db local PVs)                                         [kagent]
+ 0  secrets (OpenAI key, oauth2 SSO, DB logins — ESO)                     [kagent + kagent-system]
+ 0  modelconfig, builtin-prompts, keycloak-client                         [kagent / keycloak]
  1  database (CNPG Cluster kagent-db, 2 replicas)                         [kagent-system]
- 2  controller/UI/kmcp/tools/oauth2-proxy (kagent chart)                  [kagent-system + kagent]
- 2  networking (HTTPRoute kagent.local + HTTP→HTTPS redirect)             [kagent-system]
+ 2  db-setup (Sync-hook Job: owner/readwrite logins, roles, schema)       [kagent-system]
+ 3  controller/UI/tools/oauth2-proxy (kagent chart)                       [kagent-system + kagent]
+ 3  runtime (Harness + substrate WorkerPool)                              [kagent]
+ 3  networking, controller-gateway                                        [kagent-system / kagent]
 ```
 
-RollingSync gates the controller (wave 2) behind the DB (wave 1) and the wave-0
-`kagent-secrets` ExternalSecret (Healthy only once ESO has materialised
-`kagent-openai`). Cross-tier readiness (the CNPG / ESO operators from other tiers)
-is handled by Argo CD sync retry/backoff.
+RollingSync gates the controller (wave 3) behind the DB identities (wave 2) and
+the wave-0 ExternalSecrets. **Cross-tier**: the controller needs the substrate
+API and actor-JWT issuer at startup, and the WorkerPool needs substrate's CRDs —
+RollingSync cannot order across ApplicationSets, so those elements retry with
+backoff until the `substrate` tier is Healthy (keep both files in
+`applicationSets.include`). The opensearch tier's Agent likewise waits for the
+Harness.
 
-> **Note — `storage.yaml` is now legacy.** The `kagent-local-path` StorageClass +
-> `kagent-pv-1` PV backed the *bundled* PostgreSQL, which is disabled; the CNPG
-> cluster uses kind's default dynamic StorageClass. The element is retained for a
-> quick fallback to the bundled DB.
+### Migrating an existing 0.9 install
 
----
+kagent 1.0 moved to a **new API group** (`kagent.dev/v1alpha2` →
+`api.kagent.dev/v1alpha3`) with no conversion and a new database schema, and
+removed deployment-backed agents, kmcp, the built-in agent charts, querydoc and
+grafana-mcp. Upstream ships no migration path, so the upgrade is a **re-install**:
+
+1. Export anything worth keeping (`kubectl get agents.kagent.dev,modelconfigs.kagent.dev,remotemcpservers.kagent.dev -A -o yaml`).
+2. Sync the new tier: the old `kagent.dev` CRDs are pruned with the 0.9
+   kagent-crds release (which deletes their CRs) and the new ones installed.
+3. Start from a **fresh `kagent-db`** (0.9's single-app-user schema is not
+   migrated; on kind the recreate wipes it; on EKS drop/recreate the CNPG
+   cluster or its database).
+4. Re-express agents as v1alpha3 `Agent`s (template + `harnessRef: kagent`).
 
 ## Images
 
@@ -322,20 +353,22 @@ Tracked/mirrored in
 the mirror). Image-pull auth is node-level (kubelet `config.json`), so no
 `imagePullSecrets` are used.
 
-| Image | Role | Tag |
+| Image | Role | Tag / pin |
 | --- | --- | --- |
-| `kagent-controller` | controller | 0.9.10 |
-| `kagent-app` | agent runtime (built-in Agent CRs) | 0.9.10 |
-| `kagent-skills-init` | skills init container | 0.9.10 |
-| `kagent-ui` | web console | 0.9.10 |
-| `kagent-tools` | MCP tool server | 0.2.1 |
-| `kmcp-controller` | kmcp controller | 0.3.0 |
-| `kagent-postgres` | bundled DB (disabled) | 18.3-alpine |
-| `grafana-mcp` | observability MCP | latest |
-| `querydoc` | document-query MCP (doc2vec) | 1.1.14 |
+| `kagent-controller` | controller | 1.0.0 |
+| `kagent-ui` | web console | 1.0.0 |
+| `kagent-tools` | MCP tool server | 0.3.0 |
+| `oauth2-proxy` | SSO proxy (subchart appVersion) | v7.15.6 |
+| `golang-adk` | **actor** image — Go ADK harness (`kagent`) | 1.0.0 @ digest |
+| `kagent-claude-harness` | **actor** image — Claude harness | 1.0.0 @ digest |
+| `kagent-codex-harness` | **actor** image — Codex harness | 1.0.0 @ digest |
 
-The `kagent-db` CNPG cluster reuses the mirrored `postgresql:18.4` image (shared
-with Keycloak).
+Actor images are digest-pinned (`config.harnessImages`) and pulled by
+substrate's **atelet**, not the kubelet: dev/prod use the ECR mirror (atelet's
+ECR credential provider); kind keeps upstream's public digest-pinned refs
+because kind nodes have no credential-provider plugin. The worker image
+(`ateworker-gvisor`) is tracked by the substrate tier. The `kagent-db` CNPG
+cluster and the db-setup Job reuse the mirrored `postgresql:18.4` image.
 
 ---
 
@@ -366,7 +399,7 @@ controller and Agent workloads.
 
 ```
 infrastructure/
-├── charts/kagent/                                        # vendored chart (0.9.10)
+├── charts/kagent/                                        # vendored chart (1.0.0)
 ├── charts/kagent-crds/                                   # CRDs chart (wave 0)
 ├── images/kagent/images.yaml                             # image mirror inventory
 ├── environments/kind/kagent/
@@ -379,14 +412,15 @@ infrastructure/
 │       ├── external-secrets.yaml                         # ESO SecretStore + kagent-openai
 │       ├── modelconfig.yaml                              # OpenAI ModelConfig CR
 │       ├── builtin-prompts.yaml                          # prompts ConfigMap
-│       ├── grafana-mcp-pull-secret.yaml                  # MCP pull secret
-│       ├── querydoc-pull-secret.yaml                     # MCP pull secret
+│       ├── db-setup/                                     # overlay: DB identities Sync-hook Job
+│       ├── runtime/                                      # Harness + substrate WorkerPool
 │       ├── keycloak-client.yaml                          # kagent-owned KeycloakOIDCClient (→ keycloak ns)
-│       ├── storage.yaml                                  # legacy StorageClass + PV (bundled DB)
+│       ├── storage.yaml                                  # kagent-db local PVs
 │       └── networking.yaml                               # HTTPRoute kagent.local + HTTP→HTTPS
+├── products/kagent/db-setup/                             # Job + vendored upstream setup.sql
 ├── environments/kind/applicationsets/kind-kagent.yaml    # the kagent tier
 └── environments/kind/keycloak/manifests/realm-import.yaml # argocd OIDC client (kagent owns its own, see kagent manifests)
-scripts/bootstrap/deploy-kagent.sh                        # standalone OPENAI vault seeder
+scripts/bootstrap/deploy-kagent.sh                        # standalone vault seeder (OpenAI key, OIDC, DB passwords)
 ```
 
 ## Deploy
@@ -405,7 +439,7 @@ Then push + sync (or wait for auto-sync). Verify:
 kubectl -n argocd get applications | grep kagent
 kubectl -n kagent-system get deploy kagent-controller kagent-ui kagent-oauth2-proxy
 kubectl -n kagent-system get cluster kagent-db
-kubectl -n kagent get agents,remotemcpservers,modelconfig
+kubectl -n kagent get agents.api.kagent.dev,harnesses,workerpools,remotemcpservers.api.kagent.dev,modelconfigs.api.kagent.dev
 ```
 
 ## Operations / gotchas
@@ -413,7 +447,8 @@ kubectl -n kagent get agents,remotemcpservers,modelconfig
 - **Upgrades:** bump the chart pin in [registry.yaml](../../infrastructure/registry.yaml),
   re-vendor with `scripts/staging/mirror-charts.sh kagent`, and bump the image
   tags in [images/kagent/images.yaml](../../infrastructure/images/kagent/images.yaml)
-  together (image ↔ values coupling) — see
+  together (image ↔ values coupling), re-vendor `products/kagent/db-setup/setup.sql`
+  from the new release — see
   [UPGRADING.md](../../infrastructure/UPGRADING.md). Keep the `kagent-crds` chart
   at wave `0` and review the CRD diff.
 - **Namespace moves:** if the DB or oauth2-proxy previously synced into `kagent`,
@@ -422,5 +457,6 @@ kubectl -n kagent get agents,remotemcpservers,modelconfig
 - **Secrets are placeholders** (`change-me-…`) for local dev. Rotate them and, in
   dev/prod, source the OIDC client/cookie secrets and the OpenAI key from a real
   vault / `ExternalSecret` rather than inline in Git.
-- **Optional demo tools** (extra agents, additional MCP images) are toggled in the
-  values overlay; enable them **and** mirror their images before turning them on.
+- **Upgrade order:** upgrade the substrate tier first (its version-skew policy
+  treats kagent as a client), then kagent; bump the harness digests in
+  `images/kagent/images.yaml` and the dev/prod `config.harnessImages` together.

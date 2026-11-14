@@ -25,7 +25,7 @@ global:
 # applicationsets/; listed explicitly here for reviewability. Remove an entry to
 # hold a product back without deleting its file.
 applicationSets:
-  include: "{prod-shared-infra.yaml,prod-cert-manager.yaml,prod-postgres.yaml,prod-keycloak.yaml,prod-kafka.yaml,prod-kagent.yaml,prod-agentgateway.yaml,prod-argo-workflows.yaml,prod-opensearch.yaml,prod-polaris.yaml,prod-spark.yaml}"
+  include: "{prod-shared-infra.yaml,prod-cert-manager.yaml,prod-postgres.yaml,prod-keycloak.yaml,prod-kafka.yaml,prod-substrate.yaml,prod-kagent.yaml,prod-agentgateway.yaml,prod-argo-workflows.yaml,prod-opensearch.yaml,prod-polaris.yaml,prod-spark.yaml}"
   exclude: ""
 
 # AppProject destination namespaces for prod (must include argocd).
@@ -41,6 +41,12 @@ project:
     - argo-workflows-system
     - agentgateway-system
     - agentgateway
+    # substrate (Agent Substrate): control plane + its CNPG DB (ate-system) and
+    # the cluster-wide pod certificate signer. Its Keycloak client lands in the
+    # already-listed `keycloak`; consumers' WorkerPools live in their own
+    # namespaces (kagent).
+    - ate-system
+    - podcertificate-controller-system
     # Keycloak control-plane namespace (operator). The data-plane namespace
     # `keycloak` is owned by the scoped keycloak-tenant project below, but Argo
     # CD still needs it whitelisted for the privileged prereq/storage elements.

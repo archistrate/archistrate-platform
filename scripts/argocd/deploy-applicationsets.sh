@@ -131,7 +131,7 @@ fi
 # can't block. Local env (OPENAI_API_KEY, KUBECONFIG) is inherited by the child.
 # A seeder hiccup (e.g. namespace not yet reconciled) warns but never aborts the
 # handover — re-run that product's seeder once its namespace exists.
-for product in kagent kafka opensearch polaris spark; do
+for product in substrate kagent kafka opensearch polaris spark; do
   asfile="${ENVIRONMENT}-${product}.yaml"
   seeder="$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh"
   if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile" && [[ -f "$seeder" ]]; then
