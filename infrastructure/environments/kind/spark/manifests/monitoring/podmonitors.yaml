@@ -17,11 +17,15 @@ spec:
     - port: spark-ui
       path: /metrics/prometheus/
       interval: 30s
+      # action is explicit: the CRD defaults it server-side, and `relabelings`
+      # is an atomic list, so omitting it leaves Argo CD perpetually OutOfSync.
       relabelings: &driverRelabel
         - sourceLabels: [__meta_kubernetes_pod_label_spark_app_name]
           targetLabel: spark_app
+          action: replace
         - sourceLabels: [__meta_kubernetes_pod_label_spark_app_selector]
           targetLabel: spark_app_id
+          action: replace
     - port: spark-ui
       path: /metrics/executors/prometheus/
       interval: 30s
