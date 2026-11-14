@@ -212,6 +212,15 @@ spec:
       destination:
         server: https://kubernetes.default.svc
         namespace: argocd
+      # The upstream SparkApplication/SparkCluster CRDs declare
+      # additionalPrinterColumns `priority: 0`; the API server drops the zero
+      # value, so Argo flags both CRDs as perpetual drift (OutOfSync) and the
+      # wave-0 operator app stalls RollingSync for every later wave.
+      ignoreDifferences:
+        - group: apiextensions.k8s.io
+          kind: CustomResourceDefinition
+          jqPathExpressions:
+            - .spec.versions[].additionalPrinterColumns[]?.priority
       syncPolicy:
         # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
         # false when omitted, which silently disables auto-sync/prune/self-heal.

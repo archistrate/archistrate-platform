@@ -88,6 +88,10 @@
 			"name": "distributed-systems-refresher",
 			"path": "../../../distributed-systems-refresher"
 		},
+		{
+			"name": "kagent-dev",
+			"path": "../../../kagent2/kagent"
+		},
 	],
 	"settings": {
 		"files.autoSave": "afterDelay",
