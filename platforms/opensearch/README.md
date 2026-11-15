@@ -80,7 +80,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | agentgateway **LLM egress route** `/llm/openai` (API-key authn, OpenAI key injected) | 🧪 | 📦 | 📦 | 2 | agentgateway tier; route-level policy overrides the Gateway's Strict JWT (§3) |
 | Ingest pipeline (embed), search pipelines (hybrid, RAG) | ✅ | 📦 | 📦 | 2 | `platform-rag-ingest`, `platform-rag-hybrid`, `platform-rag-qa` (`retrieval_augmented_generation`); chunking is upstream (§2) |
 | Config Job AI kinds (model group, connectors, models, MCP tools, memory container, `${ref:}`/`${secret:}`) | 🧪 | 📦 | 📦 | 2 | applied on the kind cluster (3.9.0); a re-run reports every object `unchanged`; fake-server tests (`config-job/tests`) also cover secret rotation and ML Commons' safe-text rule |
-| **Built-in MCP server** (`/_plugins/_ml/mcp`) + tool registration | 🧪 | 📦 | 📦 | 2 | tools `RagSemanticSearch` (VectorDBTool), `RagQuerySearch` (SearchIndexTool) |
+| **Built-in MCP server** (`/_plugins/_ml/mcp`) + tool registration | 🧪 | 📦 | 📦 | 2 | tools `RagSemanticSearch` (VectorDBTool), `RagQuerySearch` (SearchIndexTool). VectorDBTool parameters are strings: `source_field` is a JSON-encoded string; an array made ML Commons skip the tool (`ClassCastException`) |
 | Standalone **opensearch-mcp-server-py** 0.12.0 Deployment | ✅ | 📦 | 📦 | 2 | no own credentials: forwards the caller's Bearer (`OPENSEARCH_HEADER_AUTH`), URL pinned |
 | agentgateway MCP routes `/mcp/opensearch`, `/mcp/opensearch-ml` (+ role authz, token passthrough) | ✅ | 📦 | 📦 | 2 | product-owned, attach to the shared East/West Gateway |
 | kagent identity: `kagent` client service account → `opensearch-rag-reader` | 🧪 | 📦 | 📦 | 2 | `sync-keycloak-realm.sh <env>` grants the role; token (`iss=https://iam.local/...`) → OpenSearch `platform_rag_read`: search 200, write 403, in-cluster MCP `tools/list` OK |
@@ -243,12 +243,26 @@ prerequisite: `vm.max_map_count ≥ 262144` (kind: set on the host by
 | `kibanaserver` (internal) | `kibana_server` |
 | `CN=opensearch-config` (mTLS) | `all_access` (platform REST config) |
 | `CN=opensearch-admin` (mTLS, `adminDn`) | super-admin for `securityadmin` only |
-| `CN=data-prepper` (mTLS) | `platform_rag_write` (ingestion) |
+| `CN=data-prepper` (mTLS) | `platform_rag_write` (ingestion) + `platform_ingest_sink` (sink startup checks) |
 | `actor/kagent/*` (Substrate Actor JWT, `openid_substrate_actor_auth_domain`) | `platform_rag_read` (kagent agents via MCP, each as its own actor) |
 
 `platform_rag_read` also allows the in-cluster MCP server
 (`cluster:admin/opensearch/ml/mcp/server`), `ml/predict` (neural queries, RAG)
-and index discovery on `rag-*`.
+and index discovery on `rag-*`. `platform_rag_write` adds
+`ml/models/get`, because the `rag-*` default ingest pipeline (`text_embedding`)
+runs as the writer. `platform_ingest_sink` holds only what Data Prepper's sink
+checks at startup (`cluster:monitor/state`, `indices:admin/aliases/get` on
+`*`, `indices:admin/data_stream/get` on `rag-*`). Without it the sink retries
+`Forbidden` forever, never opens its API port, and the liveness probe (and
+the retry loop's memory growth: OOMKilled) restarts it.
+
+**Model access.** The `platform-remote-models` group is `access_mode:
+public`. ML Commons model access control is on, and a group registered
+without a mode by `CN=opensearch-config` (no backend roles) is **private**, so
+every non-admin (Data Prepper, readers' neural queries, kagent actors) got
+`User doesn't have privilege to perform this operation on this model`. Who may
+use the models is still decided by role permissions: only the platform roles
+grant `ml/predict`.
 
 Certificates (all from `ClusterIssuer platform-internal-ca`, 90d, renew at 30d):
 `opensearch-node-tls` (HTTP + transport, `nodesDn: CN=opensearch-node`),
@@ -443,7 +457,7 @@ AZ always has a node.
 | agent tool calls with Actor JWTs (`actorJwt`; no controller-side discovery by design) | pending |
 | Strimzi 1.1.0 OAuth-over-PLAIN (`JaasServerOauthOverPlainValidatorCallbackHandler`, `oauth.check.issuer=false`) | **verified**: `kafka-app` produced and `data-prepper` consumed `rag-documents` on `:9096` (probe chunk `probe-doc` left in the topic → expect `rag-platform/_doc/probe-doc-0` once Data Prepper runs) |
 | Data Prepper 2.16 sink client cert (PKCS#8 key) + Kafka truststore from Strimzi `ca.p12` | pending |
-| Data Prepper opensearch-sink startup permissions (`platform_rag_write`) | pending — added `cluster:monitor/*`, `indices:admin/get`; widen if the sink reports 403 |
+| Data Prepper opensearch-sink startup permissions | **verified** (kind): `platform_ingest_sink` + `platform_rag_write` (`ml/models/get`) + public model group. A chunk produced to `rag-documents` was indexed into `rag-platform` with a 1536-dim embedding and found by `RagSemanticSearch` as a `opensearch-rag-reader` client |
 | `repository-s3` with EKS Pod Identity credentials | **researched, wired, pending on EKS**: OpenSearch's `S3Service` (no keystore keys, no IRSA settings) uses the SDK `ContainerCredentialsProvider` whenever `AWS_CONTAINER_CREDENTIALS_FULL_URI` is set — exactly what the Pod Identity agent injects — so Terraform binds `opensearch/opensearch` via Pod Identity. Open: the plugin's security policy grants no explicit read on the token file (`/var/run/secrets/pods.eks.amazonaws.com/...`); confirm with `POST _snapshot/platform-s3/_verify` on the first EKS run. Fallback: IRSA (the OIDC provider already exists, `enable_irsa`) — role trusting `system:serviceaccount:opensearch:opensearch`, `s3.client.default.role_arn` + `identity_token_file` pointing at a projected token mounted under the OpenSearch config dir |
 | EKS AL2023 default `vm.max_map_count` | **resolved**: the EKS AL2023 AMI's `/etc/sysctl.conf` sets `vm.max_map_count=524288` (awslabs/amazon-eks-ami); Terraform pins `ami_type = AL2023_x86_64_STANDARD`, so `setVMMaxMapCount: false` |
 | Bootstrap PVC uses the cluster DEFAULT StorageClass | **resolved** (dev/prod): `cluster.bootstrap.storageClass: opensearch-gp3-ephemeral` (Delete; EKS has no default class) |

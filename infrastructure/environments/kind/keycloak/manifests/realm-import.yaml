@@ -71,6 +71,8 @@ spec:
       realm:
         - name: argo-workflows-admin
           description: Admin in the Argo Workflows UI (SSO RBAC).
+        - name: argo-workflows-viewer
+          description: Read-only in the Argo Workflows UI (SSO RBAC); others get no access.
         # Checked by the agentgateway UI oauth2-proxy (allowed-groups).
         - name: agentgateway-ui-viewer
           description: May sign in to the read-only agentgateway UI.
@@ -113,6 +115,9 @@ spec:
       - name: argo-workflows-admins
         realmRoles:
           - argo-workflows-admin
+      - name: argo-workflows-viewers
+        realmRoles:
+          - argo-workflows-viewer
       - name: agentgateway-ui-users
         realmRoles:
           - agentgateway-ui-viewer
@@ -125,6 +130,11 @@ spec:
       - name: opensearch-users
         realmRoles:
           - opensearch-user
+      # Knowledge-base (rag-*) search for PEOPLE, e.g. through an OBO agent
+      # (kagent opensearch-obo-agent) or the /mcp/opensearch* routes.
+      - name: opensearch-rag-readers
+        realmRoles:
+          - opensearch-rag-reader
       - name: lakehouse-admins
         realmRoles:
           - polaris-lakehouse-admin
@@ -141,6 +151,7 @@ spec:
       - clientScope: microprofile-jwt
         roles:
           - argo-workflows-admin
+          - argo-workflows-viewer
           - agentgateway-ui-viewer
           - kagent-user
           - opensearch-admin

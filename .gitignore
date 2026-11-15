@@ -206,3 +206,5 @@ tls.key
 # Only the template is tracked.
 scripts/local/*
 !scripts/local/*.example.sh
+# Bearer tokens written by hand (e.g. substrate-admin): never commit.
+*.token

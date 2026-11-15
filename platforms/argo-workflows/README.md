@@ -296,22 +296,23 @@ enabled as the **break-glass** path if Keycloak is down.
 | OIDC client `argo-workflows` | `manifests/keycloak-client.yaml` (ns `keycloak`) | **Product-owned** `KeycloakOIDCClient` (not in the realm import). `STANDARD` flow; redirect `https://<workflows-host>/argo-workflows/oauth2/callback` |
 | `argo-server-sso` Secret | `manifests/sso.yaml` (ns `argo-workflows-system`) | Keys `client-id` / `client-secret`; argo-server reads it from its own namespace |
 | `server.sso.*` | `argo-workflows-values.yaml` | issuer = Keycloak public URL (`/realms/platform`), scopes `openid profile email microprofile-jwt`, `customGroupClaimName: groups`, `rbac.enabled: true` |
-| Admin role | `keycloak/manifests/realm-import.yaml` | realm role `argo-workflows-admin`, granted by group `argo-workflows-admins` |
-| SSO RBAC | `manifests/sso.yaml` | SA `argo-workflows-sso-admin` (rule `'argo-workflows-admin' in (get($env, 'groups') ?? [])`, precedence 1 → `argo-workflows-admin` ClusterRole) and `argo-workflows-sso-readonly` (rule `true`, precedence 0 → `argo-workflows-view`), each with a `<sa>.service-account-token` Secret. Both are bound in `argo-workflows-system` only, plus: Roles `argo-workflows-sso-events-{admin,view}` for `eventsources`/`sensors`/`eventbus` (the aggregate roles don't cover Argo Events kinds), and ClusterRoles `argo-workflows-sso-cluster-templates-{admin,view}` for the cluster-scoped `clusterworkflowtemplates` (deliberately not `argo-workflows-admin` cluster-wide) |
+| Roles | `keycloak/manifests/realm-import.yaml` | realm role `argo-workflows-admin` (group `argo-workflows-admins`) and `argo-workflows-viewer` (group `argo-workflows-viewers`) |
+| SSO RBAC | `manifests/sso.yaml` | SA `argo-workflows-sso-admin` (rule `'argo-workflows-admin' in (get($env, 'groups') ?? [])`, precedence 1 → `argo-workflows-admin` ClusterRole) and `argo-workflows-sso-readonly` (rule `'argo-workflows-viewer' in (get($env, 'groups') ?? [])`, precedence 0 → `argo-workflows-view`); a user matching neither gets no SA, so argo-server denies every request, each with a `<sa>.service-account-token` Secret. Both are bound in `argo-workflows-system` only, plus: Roles `argo-workflows-sso-events-{admin,view}` for `eventsources`/`sensors`/`eventbus` (the aggregate roles don't cover Argo Events kinds), and ClusterRoles `argo-workflows-sso-cluster-templates-{admin,view}` for the cluster-scoped `clusterworkflowtemplates` (deliberately not `argo-workflows-admin` cluster-wide) |
 
 **Groups claim.** `KeycloakOIDCClient` cannot declare protocol mappers, so the
 product-owned client cannot add Argo CD's group-membership mapper. Instead the
 argo-server requests Keycloak's built-in optional **`microprofile-jwt`** scope,
 whose `groups` claim carries the user's effective **realm roles** (including
-roles inherited from groups). Put admins in the `argo-workflows-admins` group;
-every other authenticated user is read-only. (Argo CD is stricter: users
-outside `argocd-admins` / `argocd-viewers` get no access.)
+roles inherited from groups). Put admins in the `argo-workflows-admins` group
+and read-only users in `argo-workflows-viewers`. Every other authenticated
+user gets **no access**, the same model as Argo CD (`argocd-admins` /
+`argocd-viewers`, empty default role).
 
 > **Role scope mapping (required).** Operator-created clients have
 > `fullScopeAllowed: false`, and the `KeycloakOIDCClient` CRD cannot change
 > that or add scope mappings. A role therefore only reaches the token if a scope
-> maps it, so the realm import maps `argo-workflows-admin` onto the
-> `microprofile-jwt` client scope (`scopeMappings`). Without it the `groups`
+> maps it, so the realm import maps `argo-workflows-admin` and
+> `argo-workflows-viewer` onto the `microprofile-jwt` client scope (`scopeMappings`). Without it the `groups`
 > claim is **omitted entirely** and every login fails with
 > `{"code":7,"message":"not allowed"}`.
 >
@@ -319,8 +320,9 @@ outside `argocd-admins` / `argocd-viewers` get no access.)
 > claim, and argo-server aborts RBAC on the first rule that errors rather than
 > trying the next one. The admin rule is therefore
 > `'argo-workflows-admin' in (get($env, 'groups') ?? [])`, not
-> `'argo-workflows-admin' in groups`, so non-admins fall through to the
-> read-only SA.
+> `'argo-workflows-admin' in groups`. The read-only rule uses the same form
+> for `argo-workflows-viewer`. A user with neither role matches no SA and is
+> denied.
 >
 > **Namespaced server.** The SSO SAs are bound with `RoleBinding`s in
 > `argo-workflows-system` only (the sole `controller.workflowNamespaces` entry).

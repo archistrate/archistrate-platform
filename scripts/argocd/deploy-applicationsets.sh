@@ -48,7 +48,9 @@ case "$ENVIRONMENT" in
   *)    PREFERRED_KUBECONFIG="$HOME/.kube/config" ;;
 esac
 FALLBACK_KUBECONFIG="$HOME/.kube/config"
-if [[ -f "$PREFERRED_KUBECONFIG" ]] && kubectl --kubeconfig "$PREFERRED_KUBECONFIG" config current-context >/dev/null 2>&1; then
+if [[ -n "${KUBECONFIG:-}" ]]; then
+  : # an exported KUBECONFIG wins (e.g. ~/.kube/config-remote)
+elif [[ -f "$PREFERRED_KUBECONFIG" ]] && kubectl --kubeconfig "$PREFERRED_KUBECONFIG" config current-context >/dev/null 2>&1; then
   export KUBECONFIG="$PREFERRED_KUBECONFIG"
 elif [[ -f "$FALLBACK_KUBECONFIG" ]] && kubectl --kubeconfig "$FALLBACK_KUBECONFIG" config current-context >/dev/null 2>&1; then
   echo "Warning: $PREFERRED_KUBECONFIG has no current context. Falling back to $FALLBACK_KUBECONFIG."

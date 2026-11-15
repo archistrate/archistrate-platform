@@ -350,8 +350,11 @@ agentgateway's route policy, a `backend.mcp.authorization` tool policy on
   a turn that outlives the 5-minute token gets 401s.
 - The user's token is used inside the sandbox, so a prompt-injected agent can
   act as the user until the token expires.
-- Accepted by the cluster's CRDs (server-side dry run); not yet tried end to
-  end.
+- **Verified on kind** with the example `kagent/opensearch-obo-agent`
+  ([kagent-rag.yaml](../../infrastructure/environments/kind/opensearch/manifests/kagent-rag.yaml)):
+  admins and `opensearch-rag-readers` members got cited answers, and a
+  `kagent-users`-only user got 403 on the MCP routes. Test any agent as a
+  given user with `scripts/kagent/invoke-agent-as.sh <ns>/<agent> <user> "<question>"`.
 
 **Pattern B — different agents for different users.** Put each audience's
 agents in their own namespace (= atespace) and authorize each namespace's

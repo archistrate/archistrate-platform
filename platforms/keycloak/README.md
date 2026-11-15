@@ -296,12 +296,14 @@ argo-workflows ApplicationSet into this namespace
 `KeycloakOIDCClient` has no protocol-mapper field, so the client cannot carry
 Argo CD's group-membership mapper. The argo-server therefore requests the
 built-in optional **`microprofile-jwt`** scope, whose `groups` claim lists the
-user's effective **realm roles**. The realm import adds the one realm-level
-piece Argo Workflows needs — realm role `argo-workflows-admin`, granted via
-group `argo-workflows-admins` (kind also adds the seeded `platform-admin` user
-to it). The realm's built-in default client scopes are still **not** overridden.
+user's effective **realm roles**. The realm import adds the realm-level pieces
+Argo Workflows needs: realm role `argo-workflows-admin` (group
+`argo-workflows-admins`; kind also adds the seeded `platform-admin` user to
+it) and `argo-workflows-viewer` (group `argo-workflows-viewers`). Users with
+neither role get no access. The realm's built-in default client scopes are
+still **not** overridden.
 Because `KeycloakRealmImport` only creates realms, an already-imported realm
-needs the role + group added once by hand — see
+gets them from `scripts/bootstrap/sync-keycloak-realm.sh <env>` — see
 [platforms/argo-workflows/README.md "SSO"](../argo-workflows/README.md#sso-keycloak-oidc).
 
 ## agentgateway UI SSO (product-owned client)
@@ -329,11 +331,12 @@ Keycloak JWT sent to the REST API, which includes client-credentials agents.
 | --- | --- |
 | `opensearch-admin` (`opensearch-admins`) | `all_access` + `security_manager` |
 | `opensearch-user` (`opensearch-users`) | read-only (`readall`) + Dashboards |
-| `opensearch-rag-reader` | search the `rag-*` knowledge base (agents/MCP) |
+| `opensearch-rag-reader` (`opensearch-rag-readers`) | search the `rag-*` knowledge base (agents/MCP; people via OBO agents) |
 | `opensearch-rag-writer` | read/write `rag-*` (ingestion) |
 | `opensearch-agent-memory` | read/write agent memories (agentic-memory container `platform-agents`) |
 
-The realm import adds the five roles, the two groups, their scope mappings, and
+The realm import adds the five roles, the three groups (`opensearch-admins`,
+`opensearch-users`, `opensearch-rag-readers`), their scope mappings, and
 (kind only) puts `platform-admin` in `opensearch-admins`. Existing realms:
 `scripts/bootstrap/sync-keycloak-realm.sh <env>`. See
 [platforms/opensearch/README.md](../opensearch/README.md).

@@ -271,6 +271,9 @@ def apply_model_group(name: str, body) -> None:
         status, live = call("GET", f"{ML}/model_groups/{gid}")
         if status != 200:
             raise RuntimeError(f"read model group {name} failed: HTTP {status}: {live}")
+        # The API takes `access_mode` but reports it back as `access`.
+        if "access" in live:
+            live = {**live, "access_mode": live["access"]}
         if differs(live, desired):
             must(call("PUT", f"{ML}/model_groups/{gid}", desired), f"update ml_model_group {name}")
         else:

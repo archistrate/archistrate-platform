@@ -33,6 +33,12 @@
 #       (a trailing * means prefix). Applied with kubectl; it carries no Argo CD
 #       tracking, so Argo CD neither shows nor prunes it. Refuses to touch a
 #       KafkaUser it did not create. Topics themselves stay central (Git).
+#   substrate_grant <username> <owner|viewer> [<atespace>]
+#       Agent Substrate role for a user declared above. Substrate authorizes
+#       by `user:<Keycloak sub>` (no groups) and its access policies are live
+#       state, so re-run after every rebuild or user re-creation. Calls
+#       scripts/substrate/grant-access.sh (needs kubectl-ate:
+#       scripts/local_installs/install-kubectl-ate.sh).
 #
 # Realm roles and groups are NOT created here. They come from the env's
 # realm-import.yaml (fresh realm) or scripts/bootstrap/sync-keycloak-realm.sh
@@ -61,6 +67,7 @@
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ENVIRONMENT="${1:-kind}"
 REALM="${REALM:-platform}"
 NS="${KC_NAMESPACE:-keycloak}"
@@ -250,6 +257,14 @@ polaris_principal() {
   done
 }
 
+# substrate_grant <username> <role> [<atespace>]
+substrate_grant() {
+  local username="$1" role="$2" atespace="${3:-}" uid
+  uid="$(user_id "$username")"
+  [[ -n "$uid" ]] || die "substrate_grant: user $username not in realm $REALM (declare it with user first)"
+  "$REPO_ROOT/scripts/substrate/grant-access.sh" "$uid" "$role" ${atespace:+-a "$atespace"} | sed 's/^/    /'
+}
+
 # kafka_user <clientId> <acl>...
 kafka_user() {
   local client="$1"; shift
@@ -290,7 +305,8 @@ kafka_user() {
 
 # A read-only colleague.
 # user viewer viewer@example.com View Only "${VIEWER_PASSWORD:?export VIEWER_PASSWORD}" \
-#   agentgateway-ui-users opensearch-users spark-users
+#   argocd-viewers argo-workflows-viewers agentgateway-ui-users kagent-users \
+#   opensearch-users opensearch-rag-readers spark-users
 
 # A machine identity (client credentials), e.g. a laptop RAG ingestion tool.
 # m2m_client rag-ingest "${RAG_INGEST_SECRET:?export RAG_INGEST_SECRET}" \
@@ -299,6 +315,9 @@ kafka_user() {
 # Polaris principals (only if the identity uses the lakehouse catalog).
 # polaris_principal jdoe lakehouse-admin
 # polaris_principal service-account-rag-ingest lakehouse-reader
+
+# Agent Substrate (kubectl ate) for yourself: owner or viewer, global.
+# substrate_grant jdoe owner
 
 # Kafka ACLs for an m2m client (external listener kafka-oauth.local:443).
 # kafka_user rag-ingest topic:rag-documents:Write,Describe group:rag-ingest*:Read,Describe

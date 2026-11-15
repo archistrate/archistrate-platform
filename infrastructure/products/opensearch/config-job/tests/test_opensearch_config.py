@@ -62,6 +62,14 @@ class FakeOpenSearch:
         return 200, {"hits": {"hits": [{"_id": i, "_source": o} for i, o in hits]}}
 
     @staticmethod
+    def _stored_group(body):
+        # Like ML Commons: `access_mode` is stored and returned as `access`.
+        group = dict(body)
+        if "access_mode" in group:
+            group["access"] = group.pop("access_mode")
+        return group
+
+    @staticmethod
     def _stored_connector(body):
         stored = json.loads(json.dumps(body))
         stored.pop("credential", None)
@@ -119,13 +127,13 @@ class FakeOpenSearch:
             return self._search(self.groups, b)
         if p == f"{ml}/model_groups/_register":
             gid = uuid.uuid4().hex
-            self.groups[gid] = dict(b)
+            self.groups[gid] = self._stored_group(b)
             return 200, {"model_group_id": gid, "status": "CREATED"}
         if p.startswith(f"{ml}/model_groups/"):
             gid = p.rsplit("/", 1)[1]
             if m == "GET":
                 return 200, {**self.groups[gid], "latest_version": 1}
-            self.groups[gid] = dict(b)
+            self.groups[gid] = self._stored_group(b)
             return 200, {}
 
         if p == f"{ml}/connectors/_search":
@@ -260,6 +268,7 @@ class ConfigJobTest(unittest.TestCase):
     def test_first_run_creates_everything(self):
         self.run_job()
         self.assertEqual(len(self.fake.groups), 1)
+        self.assertEqual(next(iter(self.fake.groups.values()))["access"], "public")
         self.assertEqual(len(self.fake.connectors), 3)
         self.assertEqual({m["name"] for m in self.fake.models.values()},
                          {"platform-embedding", "platform-chat", "platform-memory-llm"})

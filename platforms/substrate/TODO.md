@@ -51,9 +51,11 @@ they block: **go-live** items must be done before dev/prod run real agents.
 - [ ] **Per-user access (kagent side).** kagent 1.0.0 authorizes users with
       `NoopAuthorizer`, so every `kagent-user` can start every Agent.
       Options ([IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)):
-  - Pattern A (OBO): pilot an agent with a `tokenPassthrough`
-    RemoteMCPServer on `/mcp/opensearch` + a `backend.mcp.authorization`
-    tool policy on `jwt.groups`, tested with `platform-admin` vs `limited-user`;
+  - [x] Pattern A (OBO): done on kind, `kagent/opensearch-obo-agent`
+    (tokenPassthrough to `/mcp/opensearch*`), tested with three users via
+    `scripts/kagent/invoke-agent-as.sh`. Open: dev/prod rollout, and a
+    `backend.mcp.authorization` tool policy if readers and writers need
+    different tools;
   - Pattern B: a custom kagent `Authorizer` (custom controller build) or one
     kagent installation per audience.
 - [ ] **One actor token per origin.** All actorJwt RemoteMCPServers behind

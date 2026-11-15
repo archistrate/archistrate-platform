@@ -67,10 +67,11 @@ product only checks a different group or role in the token.
 | Product (kind URL) | Add the user to group | Without the group | Extra step |
 | --- | --- | --- | --- |
 | Argo CD (`https://cd.argo.local`, "LOG IN VIA KEYCLOAK") | `argocd-admins` (admin) or `argocd-viewers` (read-only) | signs in but sees **nothing** (`policy.default: ""`) | — |
-| Argo Workflows (`https://workflows.argo.local`) | `argo-workflows-admins` | signs in **read-only** | — |
+| Argo Workflows (`https://workflows.argo.local`) | `argo-workflows-admins` (admin) or `argo-workflows-viewers` (read-only) | **no access**: no SSO ServiceAccount matches, every request is denied | — |
 | kagent (`https://kagent.local`) | `kagent-users` | denied by oauth2-proxy | — |
 | agentgateway UI (`https://agentgateway.local`) | `agentgateway-ui-users` | denied by oauth2-proxy | — |
 | OpenSearch Dashboards (`https://opensearch.local`) | `opensearch-admins` (all access) or `opensearch-users` (read-only) | no OpenSearch role, so no data | — |
+| Knowledge base (`rag-*`) through an OBO agent or `/mcp/opensearch*` | `opensearch-rag-readers` (search), or `opensearch-admins` | agentgateway 403; the agent gets no tools | plus `kagent-users` to use kagent |
 | Spark History Server (`https://spark.local`) | `spark-users` or `lakehouse-admins` | denied by oauth2-proxy | — |
 | Spark Connect (`spark-connect.local`, gRPC) | `spark-users` or `lakehouse-admins` | `PERMISSION_DENIED` | token via `scripts/spark/spark-connect-token.sh` (device flow) |
 | Polaris (`https://polaris.local/api/...`) | `lakehouse-admins` (admin) or `spark-users` (reader) | 403 | **plus** a Polaris principal named after the username (`polaris.json` or `polaris_principal`) |
@@ -175,6 +176,9 @@ m2m_client rag-ingest "${RAG_INGEST_SECRET:?export RAG_INGEST_SECRET}" opensearc
 polaris_principal jdoe lakehouse-admin
 polaris_principal service-account-rag-ingest lakehouse-reader
 
+# Substrate: substrate_grant <username> <owner|viewer> [<atespace>]
+substrate_grant jdoe owner
+
 # Kafka: kafka_user <clientId> <topic|group>:<name>[*]:<Op>[,<Op>...]...
 kafka_user rag-ingest topic:rag-documents:Write,Describe group:rag-ingest*:Read,Describe
 ```
@@ -185,6 +189,7 @@ kafka_user rag-ingest topic:rag-documents:Write,Describe group:rag-ingest*:Read,
 | M2M clients | confidential, **client credentials only** (no browser or password flow), `fullScopeAllowed=false` like operator clients, explicit secret (stable across rebootstraps, rotated by changing it), realm roles on `service-account-<clientId>`. Tagged `platform.devenv/managed-by=local-identities`; it **refuses** to modify a client it didn't create (product clients) |
 | Polaris principals | created through the management API with the root credentials (`polaris-root-credentials`, or `POLARIS_ROOT_CLIENT_ID`/`_SECRET`). If `polaris.local` doesn't resolve on your machine (remote kind host), run `kubectl -n polaris port-forward svc/polaris 18181:8181` and set `POLARIS_URL=http://127.0.0.1:18181` |
 | Kafka users | ACL-only `KafkaUser` named after the client id (Kafka principal = token `azp`), labelled `app.kubernetes.io/managed-by=local-identities`, applied with `kubectl` and waited on until Ready. It has no Argo CD tracking, so `kind-kafka-cluster` neither shows nor prunes it. It **refuses** to modify a Git-managed KafkaUser. Topics stay central (a `KafkaTopic` in Git). External clients connect to `kafka-oauth.local:443` (TLS passthrough; the `internal` listener only admits listed pods) |
+| Substrate grants | `substrate_grant` resolves the user's `sub` and calls `scripts/substrate/grant-access.sh` (global or one atespace; idempotent) |
 | Validation | fails fast if a group or role doesn't exist: run `sync-keycloak-realm.sh` first |
 | Secrets | prefer a password manager or env vars (`"$(pass show …)"`, `"${VAR:?}"`) over inlining. Passwords are passed as `kcadm` arguments, so they are briefly visible in the Keycloak pod's process list |
 
@@ -208,7 +213,8 @@ old one. A client plus `kafka_user` produced and consumed through
    applications | grep polaris`), before you rely on `polaris_principal`.
 4. `scripts/local/identities.sh`: your users, M2M clients, Polaris principals
    and KafkaUsers.
-5. Substrate: re-grant your new `sub` (§7.3).
+5. Substrate: your `substrate_grant` declarations re-grant your new `sub`
+   (§7.3; needs `kubectl-ate`).
 
 ### Troubleshooting Polaris
 
@@ -337,10 +343,10 @@ sequenceDiagram
   its Agent and Session, and kagent stores each Session with its owner's user
   id. That is audit, not authorization.
 - **On behalf of the user (OBO)** is supported by kagent 1.0.0
-  (`RemoteMCPServer.spec.tokenPassthrough`) but no platform agent uses it
-  yet. With it, the tool receives the user's Keycloak token, so agentgateway
-  and the data store authorize the **user** instead of the agent. The
-  Keycloak `/mcp/opensearch*` routes already pass the token through. See §7.6.
+  (`RemoteMCPServer.spec.tokenPassthrough`) and verified on kind with the
+  example agent `kagent/opensearch-obo-agent`. The tool receives the user's
+  Keycloak token, so agentgateway and the data store authorize the **user**
+  instead of the agent. See §7.6.
 
 ### 7.2 kagent agents (Substrate actors): nothing to bootstrap
 
@@ -380,16 +386,27 @@ every (re)bootstrap, and everything else is in Git:
 Substrate authenticates people with a Keycloak ID token (public client
 `substrate`, device flow), but **authorizes in its own access policies by
 individual `sub`**. There is no group mapping, so a Keycloak group grants
-nothing. After creating (or recreating) your user:
+nothing. Access policies are live state, and a recreated user has a new
+`sub`, so re-grant after every rebuild.
 
-```bash
-SUBSTRATE_TOKEN_SUB=1 scripts/substrate/substrate-token.sh            # or the `sub` the local script printed
-kubectl -n ate-system create token substrate-admin --audience api.ate-system.svc > admin.token
-kubectl ate --token-file admin.token get access-policy --global -o yaml > global.yaml
-# add `- role: owner|viewer / members: [user:<sub>]`, then:
-kubectl ate --token-file admin.token update access-policy --global -f global.yaml
-rm admin.token global.yaml
-```
+1. Install the CLI once: `scripts/local_installs/install-kubectl-ate.sh`
+   (the version pinned in `images/substrate/images.yaml`).
+2. Grant with the identities script (looks up the user's `sub`):
+   `substrate_grant <username> owner|viewer [<atespace>]`, or directly:
+
+   ```bash
+   scripts/substrate/grant-access.sh <sub> owner            # global; -a <atespace>; --revoke
+   ```
+
+   It mints a 10-minute `substrate-admin` token into a private temp directory
+   (removed on exit, nothing lands in the working tree), creates the policy if
+   none exists, and otherwise adds the member (`metadata.uid`/`version` are
+   kept as update preconditions).
+3. Use it: `scripts/substrate/substrate-token.sh | kubectl ate --token-file=- get atespaces`.
+
+Verified on kind: with `owner` the user lists atespaces. After `--revoke`,
+Substrate answers `PermissionDenied … lacks "can_list_atespaces" on
+"global:root"`, and re-running the identities script restores access.
 
 `substrate-admin` is Substrate's break-glass owner. Use it only for grants like
 this one. Details: [platforms/substrate/README.md §4](../platforms/substrate/README.md#4-authentication-and-authorization).
@@ -560,7 +577,7 @@ in its source):
 | --- | --- | --- |
 | Who may use kagent at all? | group `kagent-users` (oauth2-proxy + agentgateway CEL) | in place |
 | Which tools and data may an **agent** use, whoever calls it? | Actor JWT + agentgateway route and tool policies per atespace, data-store roles (§7.4, §7.5) | in place (per namespace) |
-| Which tools and data may a **user** reach through an agent? | **OBO**: `RemoteMCPServer.spec.tokenPassthrough`, so the tool receives the user's token, plus agentgateway policies on `jwt.groups` and data-store roles | supported by kagent, not wired yet (Pattern A) |
+| Which tools and data may a **user** reach through an agent? | **OBO**: `RemoteMCPServer.spec.tokenPassthrough`, so the tool receives the user's token, plus agentgateway policies on `jwt.groups` and data-store roles | verified on kind: example `kagent/opensearch-obo-agent` (Pattern A) |
 | Which **agents** may a user see and start? | kagent's pluggable `Authorizer` (design EP-1270): `list`/`get Agent` and `create Session` are checked with the Agent's namespace and name | the stock controller uses `NoopAuthorizer`, so this needs a custom build (Pattern B) or one kagent install per audience |
 
 **Not possible at the gateway.** Per-agent rules can't go on the kagent API
@@ -630,8 +647,40 @@ Caveats (from kagent's credential-injection design and source):
   carry the token of the caller that opened it. Every `call_tool` is still
   authorized with the current request's token.
 
-Not yet tried end to end on the platform. Verify with a test agent and two
-users (`platform-admin`, `limited-user`) before relying on it.
+**Verified on kind** with the example agent `kagent/opensearch-obo-agent`
+(servers `opensearch-obo` and `opensearch-ml-obo`,
+[kagent-rag.yaml](environments/kind/opensearch/manifests/kagent-rag.yaml)).
+The same question went to the same agent as three users:
+
+| User (groups) | agentgateway (`/mcp/opensearch`, `/mcp/opensearch-ml`) | Agent's answer |
+| --- | --- | --- |
+| `platform-admin` (`opensearch-admins`, `kagent-users`) | 200, `jwt.sub` = the user | cited answer from `RagSemanticSearch` |
+| reader (`kagent-users`, `opensearch-rag-readers`) | 200 | cited answer |
+| no access (`kagent-users` only) | **403** on both routes | "can't access the knowledge base from your account" |
+
+#### Set up OBO access for people
+
+1. **Grant the data role through a group.** For the knowledge base that's
+   `opensearch-rag-readers` (realm role `opensearch-rag-reader`), plus
+   `kagent-users` to use kagent at all. Declare it in the local identities
+   script:
+   `user alice alice@example.com Alice A "$PW" kagent-users opensearch-rag-readers`.
+   Writers get `opensearch-rag-writer`, admins `opensearch-admins`.
+2. **Reuse or copy the example agent** (`opensearch-obo-agent`). For another
+   MCP server, repeat the five steps above: a passthrough `RemoteMCPServer`
+   on that server's Keycloak route, the route policy, an optional tool
+   policy on `jwt.groups`, realm roles + groups, data-store mapping.
+3. **Test as each kind of user** before relying on it:
+
+   ```bash
+   AGENT_USER_PASSWORD=... scripts/kagent/invoke-agent-as.sh kagent/opensearch-obo-agent alice "What do we know about X?"
+   ```
+
+   The script signs the user in through the `kagent` client (the same token
+   the browser path forwards), port-forwards `kagent-controller`, sends one
+   A2A `SendMessage`, and prints the reply. Check agentgateway's log for the
+   user's `jwt.sub` and status on the MCP route:
+   `kubectl -n agentgateway logs deploy/agentgateway | grep 'http.path=/mcp/opensearch'`.
 
 #### Pattern B: different agents for different users
 

@@ -11,7 +11,9 @@
 # ServiceAccount whose `rbac-rule` matches the user's claims (highest
 # precedence wins) and acts with that SA's permissions. Mirrors Argo CD:
 #   - `argo-workflows-admin` realm role (group argo-workflows-admins) -> admin
-#   - every other authenticated user -> read-only
+#   - `argo-workflows-viewer` realm role (group argo-workflows-viewers) -> read-only
+#   - every other authenticated user -> NO access (no ServiceAccount matches,
+#     so argo-server denies every request), like Argo CD's empty default role
 # Each SA needs a `<sa>.service-account-token` Secret (Kubernetes >= 1.24 no
 # longer auto-creates them). The roleRefs are the chart's aggregate
 # ClusterRoles, bound namespace-scoped here.
@@ -85,7 +87,7 @@ metadata:
   name: argo-workflows-sso-readonly
   namespace: argo-workflows-system
   annotations:
-    workflows.argoproj.io/rbac-rule: "true"
+    workflows.argoproj.io/rbac-rule: "'argo-workflows-viewer' in (get($env, 'groups') ?? [])"
     workflows.argoproj.io/rbac-rule-precedence: "0"
 ---
 apiVersion: v1

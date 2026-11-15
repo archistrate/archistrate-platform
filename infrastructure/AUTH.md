@@ -149,7 +149,7 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Argo CD** break-glass | Human → argocd-server | Local `admin` password | `argocd-initial-admin-secret` (generated) | Built-in admin | — |
 | **Argo CD** → Git | repo-server → GitHub | HTTPS token | Repo credential Secret created by `deploy-argo-cd.sh` from `ARGOCD_REPO_TOKEN` | GitHub token scope | — |
 | **Argo CD** → cluster | application-controller → K8s API | ServiceAccount token | K8s | Per-product namespaced `Role` (prereq `argocd-rbac.yaml`) + narrow bootstrap `ClusterRole` + **AppProjects** | — |
-| **Argo Workflows** (UI/API) | Human → argo-server | OIDC auth code (native SSO) **or** `client` mode (K8s bearer token, break-glass) | `argo-server-sso` (inline on kind; ESO `devenv-<env>/argo-workflows` `oidc-client-secret`) | `rbac-rule` annotations on ServiceAccounts: realm role `argo-workflows-admin` → admin SA; everyone else → read-only SA | `argo-workflows` (STANDARD, `microprofile-jwt`) |
+| **Argo Workflows** (UI/API) | Human → argo-server | OIDC auth code (native SSO) **or** `client` mode (K8s bearer token, break-glass) | `argo-server-sso` (inline on kind; ESO `devenv-<env>/argo-workflows` `oidc-client-secret`) | `rbac-rule` annotations on ServiceAccounts: realm role `argo-workflows-admin` → admin SA; `argo-workflows-viewer` → read-only SA; everyone else → **no access** (no SA matches) | `argo-workflows` (STANDARD, `microprofile-jwt`) |
 | **Argo Workflows** → S3 (dev/prod) | controller/server → S3 | **EKS Pod Identity** (`useSDKCreds: true`) | Terraform `pod-identity-role` associations | IAM policy on the bucket | — |
 | **Argo Events** webhook | External caller → `events.<host>/trigger` | Static **bearer token** (`authSecret`) | `argo-events-webhook-auth` (inline on kind; AWS SM `webhook-token`) | Possession of token | — |
 | **kagent** (UI) | Human → oauth2-proxy → kagent UI | OIDC auth code at **oauth2-proxy** | `kagent-oauth2-proxy` via ESO (`kagent-local-vault` → AWS SM `devenv-<env>/kagent`) | Proxy `allowed-group: kagent-user` (group `kagent-users`); **NetworkPolicy**: UI reachable only from oauth2-proxy | `kagent` (STANDARD, `microprofile-jwt`) |
@@ -175,7 +175,7 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **OpenSearch** break-glass / system | Human / operator / Dashboards server → REST | Basic auth, internal users DB (only `admin`, `kibanaserver`) | `opensearch-admin-credentials`, `opensearch-dashboards-credentials` via ESO; **operator** writes the bcrypt hashes | `admin` → `all_access`; `kibanaserver` → `kibana_server` | — |
 | **OpenSearch** securityconfig / platform config | `securityadmin` Job, `opensearch-config` Job → REST | mTLS: `CN=opensearch-admin` (`adminDn`, super-admin), `CN=opensearch-config` (→ `all_access`) | cert-manager Certificates from `platform-internal-ca` | `plugins.security.authcz.admin_dn`; `roles_mapping.yml` | — |
 | **OpenSearch** node ↔ node | transport `:9300` | mTLS (`nodesDn: CN=opensearch-node`) | cert-manager `opensearch-node-tls` (hot-reloaded) | `plugins.security.nodes_dn` | — |
-| **Data Prepper** → OpenSearch | opensearch sink → `opensearch:9200` (`rag-platform`) | **mTLS client cert** `CN=data-prepper` (clientcert authc; sink `authentication.client_certificate`, Data Prepper ≥ 2.16) | cert-manager `data-prepper-client-tls` | `roles_mapping.yml` user `data-prepper` → `platform_rag_write` | — |
+| **Data Prepper** → OpenSearch | opensearch sink → `opensearch:9200` (`rag-platform`) | **mTLS client cert** `CN=data-prepper` (clientcert authc; sink `authentication.client_certificate`, Data Prepper ≥ 2.16) | cert-manager `data-prepper-client-tls` | `roles_mapping.yml` user `data-prepper` → `platform_rag_write` + `platform_ingest_sink` | — |
 | **Spark History Server** (UI) | Human → kgateway → oauth2-proxy → History Server `:18080` | OIDC auth code at **oauth2-proxy** (PKCE) | `spark-history-oauth2-proxy` via ESO (`spark-local-vault` → AWS SM `devenv-<env>/spark` `spark-history-oidc-client-secret`/`-cookie-secret`) | Proxy `allowed-groups: spark-history-viewer` (groups `spark-users`, `lakehouse-admins`); **NetworkPolicy**: :18080 only from the proxy, :4180 only from `kgateway-system` | `spark-history` (STANDARD, `microprofile-jwt`) |
 | **Spark Connect** (gRPC) | User / notebook / agent → kgateway (`spark-connect.<host>:443`) → Spark Connect `:15002` | **Keycloak JWT** (`Authorization: Bearer`, gRPC metadata) validated **at kgateway** (`GatewayExtension` JWT provider, Strict, in-cluster JWKS, public `iss`); users obtain it with the **device flow** | User's token (`scripts/spark/spark-connect-token.sh`) | `TrafficPolicy` CEL RBAC: `'spark-connect-user' in …jwt_authn.payload.groups`; **NetworkPolicy** :15002 only from `kgateway-system`. The server's own catalog/Kafka identity is `spark` (no end-user propagation) | `spark-connect` (public, DEVICE — enabled by `sync-keycloak-realm.sh`) |
 | **Spark jobs** → Polaris | Driver (Iceberg REST client / Polaris Spark client) → `polaris:8181/api/catalog` | **OAuth2 client credentials** against Keycloak (`oauth2-server-uri`, scope `microprofile-jwt`); Polaris validates the JWT (mixed auth, JWKS) | `spark-platform-credentials/polaris-credential` (`spark:<secret>`, ESO) injected as `-Dspark.sql.catalog.lakehouse.credential` via `SPARK_SUBMIT_OPTS` — never in the SparkApplication; redacted in the Spark UI | Polaris principal = `preferred_username` (`service-account-spark`, pre-created by the config Job); `groups` `polaris-lakehouse-writer` → `PRINCIPAL_ROLE:lakehouse-writer` → catalog role `content-writer` (`CATALOG_MANAGE_CONTENT`) | `spark` (SERVICE_ACCOUNT; realm role via annotation + `sync-keycloak-realm.sh`) |
@@ -312,7 +312,7 @@ sequenceDiagram
   U->>S: /oauth2/callback
   S->>K: code + client secret
   K-->>S: ID token, groups = realm roles
-  S->>S: rbac-rule - argo-workflows-admin in groups ? sso-admin SA : sso-readonly SA
+  S->>S: rbac-rule - admin role: sso-admin SA, viewer role: sso-readonly SA, else denied
   U->>S: list/submit workflows
   S->>API: act as the chosen ServiceAccount
 ```
@@ -320,7 +320,7 @@ sequenceDiagram
 | | Setting | File |
 | --- | --- | --- |
 | AuthN | `authModes: [client, sso]`, `sso.scopes` incl. `microprofile-jwt`, `customGroupClaimName: groups` | [kind/argo-workflows/argo-workflows-values.yaml](environments/kind/argo-workflows/argo-workflows-values.yaml) |
-| AuthZ | `argo-workflows-sso-admin` (`'argo-workflows-admin' in groups`, precedence 1) / `argo-workflows-sso-readonly` (`true`, precedence 0) + RoleBindings | [kind/argo-workflows/manifests/sso.yaml](environments/kind/argo-workflows/manifests/sso.yaml) |
+| AuthZ | `argo-workflows-sso-admin` (`'argo-workflows-admin' in groups`, precedence 1) / `argo-workflows-sso-readonly` (`'argo-workflows-viewer' in groups`, precedence 0); no match → denied. + RoleBindings | [kind/argo-workflows/manifests/sso.yaml](environments/kind/argo-workflows/manifests/sso.yaml) |
 | Client | `argo-workflows` (STANDARD) | [kind/argo-workflows/manifests/keycloak-client.yaml](environments/kind/argo-workflows/manifests/keycloak-client.yaml) |
 | Realm | role `argo-workflows-admin`, group `argo-workflows-admins`, `scopeMappings` | realm-import.yaml |
 | Break-glass | `client` mode: paste a K8s bearer token | values |
@@ -590,7 +590,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 0 | `basic_internal_auth_domain` | `admin`, `kibanaserver` only | break-glass, operator API, Dashboards server |
 | 1 | `clientcert_auth_domain` | cert CN (e.g. `opensearch-config`) | platform config Job, ingestion (Data Prepper, phase 2) |
-| 2 | `openid_keycloak_auth_domain` | `preferred_username`; roles from `groups` | Dashboards users, client-credentials agents/MCP, OBO user tokens via kagent `tokenPassthrough` (Pattern A, not wired yet) |
+| 2 | `openid_keycloak_auth_domain` | `preferred_username`; roles from `groups` | Dashboards users, client-credentials agents/MCP, OBO user tokens via kagent `tokenPassthrough` (Pattern A; kind example `opensearch-obo-agent`) |
 | 3 | `openid_kubernetes_auth_domain` | `system:serviceaccount:<ns>:<sa>`; `required_audience: opensearch` | pods with a projected token (Dremio pattern) |
 | 4 | `openid_substrate_actor_auth_domain` | `actor/<atespace>/<actor>` (`sub`); `required_audience: opensearch`; issuer `https://idp.ate-system.svc` | kagent agents, each as its own actor (§4.5); `platform_rag_read` maps users `actor/kagent/*` |
 
@@ -671,8 +671,9 @@ go further ([IDENTITIES.md §7.6](IDENTITIES.md#76-per-user-access-to-agents-and
   route's role check, a `backend.mcp.authorization` tool policy on
   `jwt.groups`, and OpenSearch's role mapping all apply to the user. kagent
   supports it (mutually exclusive with `actorJwt` per server, and it can't
-  share an origin with servers that don't opt in), but no platform agent uses
-  it yet.
+  share an origin with servers that don't opt in). Verified on kind with the
+  example `kagent/opensearch-obo-agent`: a reader (`opensearch-rag-readers`)
+  and an admin got cited answers; a `kagent-users`-only user got 403.
 - **Pattern B, per-user Agent access.** Separate agents per audience, each in
   its own namespace (= atespace, authorized at agentgateway). Restricting
   **who may start** them needs a custom kagent `Authorizer` (it sees the
@@ -709,7 +710,8 @@ performs the client-credentials grant, validates the token (JWKS) and uses
 `azp` as the principal (KafkaUser `data-prepper` ACLs). Brokers are verified
 with the Strimzi cluster CA (copied from `kafka` via ESO; the kafka tier grants
 read on `kafka-cluster-ca-cert` only). The OpenSearch sink authenticates with
-the cert-manager client certificate `CN=data-prepper` (→ `platform_rag_write`).
+the cert-manager client certificate `CN=data-prepper` (→ `platform_rag_write` +
+`platform_ingest_sink`, the sink's startup checks).
 Files: [kind/opensearch/manifests/data-prepper](environments/kind/opensearch/manifests/data-prepper),
 [kafka-cluster.yaml](environments/kind/kafka/manifests/cluster/kafka-cluster.yaml),
 [kafka-ca-readers.yaml](environments/kind/kafka/manifests/cluster/kafka-ca-readers.yaml)

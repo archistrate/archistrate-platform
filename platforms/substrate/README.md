@@ -209,12 +209,14 @@ asset is not fetched from the internet as a fallback (only `gs://` URLs are).
   Grant people by `sub`:
 
   ```bash
+  scripts/local_installs/install-kubectl-ate.sh                # once: the pinned kubectl-ate
   SUBSTRATE_TOKEN_SUB=1 scripts/substrate/substrate-token.sh   # the user prints their sub
-  kubectl -n ate-system create token substrate-admin --audience api.ate-system.svc > admin.token
-  kubectl ate --token-file admin.token get access-policy --global -o yaml > global.yaml
-  # add `- role: owner|viewer / members: [user:<sub>]`, then:
-  kubectl ate --token-file admin.token update access-policy --global -f global.yaml
+  scripts/substrate/grant-access.sh <sub> owner                # or viewer; -a <atespace>; --revoke
   ```
+
+  `grant-access.sh` acts as `substrate-admin` with a 10-minute token kept in
+  a private temp directory, and creates or updates the policy. The local
+  identities script's `substrate_grant` calls it for you.
 
 - **No shared `ate-client` owner.** Upstream's kind convenience (every
   `kubectl ate` user without `--token-file` is a global owner) is not

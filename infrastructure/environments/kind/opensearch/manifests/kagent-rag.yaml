@@ -15,6 +15,12 @@
 #     -> MCP server -> OpenSearch (openid_substrate_actor_auth_domain): tools
 #        run as actor/kagent/<actor> => platform_rag_read on rag-*.
 #
+#   Agent opensearch-obo-agent (kind only; the CALLING USER's identity, OBO)
+#     -> RemoteMCPServer opensearch-ml-obo / opensearch-obo (tokenPassthrough)
+#     -> agentgateway /mcp/opensearch-ml | /mcp/opensearch (Keycloak JWT +
+#        opensearch-rag-reader/-writer/opensearch-admin) -> OpenSearch as the
+#        user. Verified with three users: see the end of this file.
+#
 # actorJwt disables controller-side tool discovery (no actor at that point):
 # the runtime discovers tools with its own identity, so these servers show no
 # tool catalog in the UI. Every actorJwt RemoteMCPServer on the SAME origin
@@ -126,4 +132,97 @@ spec:
             tools:
               - ListIndexTool
               - IndexMappingTool
+              - CountTool
+---
+# ===========================================================================
+# Pattern A — the same knowledge base AS THE CALLING USER (OBO).
+# ===========================================================================
+# kagent forwards the caller's Keycloak token to the runtime with every
+# request; `tokenPassthrough` makes the Go runtime send it to these servers
+# instead of an Actor JWT. They use the KEYCLOAK routes (/mcp/opensearch*), so
+# agentgateway's opensearch-mcp-access policy and OpenSearch's roles_mapping
+# authorize the USER: opensearch-rag-reader / -writer / opensearch-admin get the
+# tools, a kagent user without those roles gets 403 (the agent then has no
+# tools). Every server on an origin must opt in (agentgateway:8080 here), so an
+# OBO agent cannot also use the /mcp/actors/* servers.
+# Discovery is disabled: the controller has no caller token. Go runtime
+# (kagent Harness) only. Verified on kind (scripts/kagent/invoke-agent-as.sh):
+# platform-admin (opensearch-admin) and a kagent-users + opensearch-rag-readers
+# user got cited answers; a kagent-users-only user got 403 at agentgateway on
+# both routes, so the agent had no tools and said so.
+# See infrastructure/IDENTITIES.md §7.6 (Pattern A).
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: opensearch-obo
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+    kagent.dev/discovery: disabled
+spec:
+  description: >-
+    Standalone OpenSearch MCP server as the CALLING USER (token passthrough):
+    index discovery, mappings, query DSL search, counts.
+  url: http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/opensearch
+  protocol: STREAMABLE_HTTP
+  timeout: 60s
+  tokenPassthrough: true
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: opensearch-ml-obo
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+    kagent.dev/discovery: disabled
+spec:
+  description: >-
+    OpenSearch ML Commons MCP server as the CALLING USER (token passthrough):
+    RagSemanticSearch, RagQuerySearch.
+  url: http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/opensearch-ml
+  protocol: STREAMABLE_HTTP
+  timeout: 60s
+  tokenPassthrough: true
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: opensearch-obo-agent
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: opensearch-platform
+spec:
+  harnessRef:
+    name: kagent
+  template:
+    inline:
+      description: >-
+        Knowledge-base assistant that searches OpenSearch AS THE CALLING USER
+        (OBO): each user only gets the tools and documents their own Keycloak
+        roles allow.
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        You answer questions from the platform knowledge base in OpenSearch
+        (rag-* indices), using ONLY retrieved documents, and cite them as
+        [title](uri). Use RagSemanticSearch first, RagQuerySearch for exact
+        terms, and CountTool / ListIndexTool to see what exists. Your tools run
+        with the permissions of the user you are talking to: if a tool is
+        missing or returns a permission error, say that the user lacks access
+        to the knowledge base. Never invent results.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: opensearch-ml-obo
+            tools:
+              - RagSemanticSearch
+              - RagQuerySearch
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: opensearch-obo
+            tools:
+              - ListIndexTool
               - CountTool

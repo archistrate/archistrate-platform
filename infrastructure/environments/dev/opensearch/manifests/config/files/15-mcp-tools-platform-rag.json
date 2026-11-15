@@ -11,7 +11,7 @@
           "model_id": "${ref:ml_model/platform-embedding}",
           "index": "rag-*",
           "embedding_field": "embedding",
-          "source_field": ["title", "content", "uri", "source", "document_id", "chunk_index"],
+          "source_field": "[\"title\",\"content\",\"uri\",\"source\",\"document_id\",\"chunk_index\"]",
           "doc_size": "8",
           "k": "8"
         },

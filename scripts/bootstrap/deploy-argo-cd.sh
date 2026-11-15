@@ -25,6 +25,8 @@
 #       -> point ALL generated Applications at a pushed branch (rewrites every
 #          static ApplicationSet element's targetRevision at apply, no edit).
 #
+# Kubeconfig: an exported KUBECONFIG wins (e.g. ~/.kube/config-remote); else
+# ~/.kube/config_kind (kind) or ~/.kube/config.
 # Prereqs: a running cluster + helm/kubectl/yq. For private-mirror image pulls
 # export GHCR_USER + GHCR_TOKEN. For a PRIVATE GitOps repo, also export
 # ARGOCD_REPO_TOKEN (+ ARGOCD_REPO_USER), or reuse the GHCR/GITHUB values above.
@@ -47,12 +49,16 @@ command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required."; exit
 command -v yq >/dev/null 2>&1 || { echo "Error: yq is required."; exit 1; }
 
 # --- kubeconfig selection ---------------------------------------------------
+# An exported KUBECONFIG wins (e.g. ~/.kube/config-remote for a kind cluster on
+# another machine); otherwise the per-environment default, then ~/.kube/config.
 case "$ENVIRONMENT" in
   kind) PREFERRED_KUBECONFIG="$HOME/.kube/config_kind" ;;
   *)    PREFERRED_KUBECONFIG="$HOME/.kube/config" ;;
 esac
 FALLBACK_KUBECONFIG="$HOME/.kube/config"
-if [[ -f "$PREFERRED_KUBECONFIG" ]] && kubectl --kubeconfig "$PREFERRED_KUBECONFIG" config current-context >/dev/null 2>&1; then
+if [[ -n "${KUBECONFIG:-}" ]]; then
+  echo "Using KUBECONFIG=$KUBECONFIG (from the environment)"
+elif [[ -f "$PREFERRED_KUBECONFIG" ]] && kubectl --kubeconfig "$PREFERRED_KUBECONFIG" config current-context >/dev/null 2>&1; then
   export KUBECONFIG="$PREFERRED_KUBECONFIG"
 elif [[ -f "$FALLBACK_KUBECONFIG" ]] && kubectl --kubeconfig "$FALLBACK_KUBECONFIG" config current-context >/dev/null 2>&1; then
   echo "Warning: $PREFERRED_KUBECONFIG has no current context. Falling back to $FALLBACK_KUBECONFIG."

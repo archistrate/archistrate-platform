@@ -190,6 +190,9 @@ stringData:
         - "cluster:monitor/main"
         - "cluster:monitor/health"
         - "cluster:admin/opensearch/ml/predict"
+        # The rag-* default ingest pipeline (text_embedding) runs as the
+        # writer and reads the embedding model.
+        - "cluster:admin/opensearch/ml/models/get"
       index_permissions:
         - index_patterns: ["rag-*"]
           allowed_actions:
@@ -199,6 +202,22 @@ stringData:
             - "indices:admin/mappings/get"
             - "indices:admin/mapping/put"
             - "indices:monitor/settings/get"
+    # Data Prepper's OpenSearch sink checks these at startup (cluster state,
+    # whether the index name is an alias anywhere, data stream) before any
+    # write; without them it retries forever (Forbidden) and never starts its
+    # API port. Mapped to the data-prepper client certificate only.
+    platform_ingest_sink:
+      reserved: false
+      description: "Data Prepper sink startup checks (cluster state, alias and data-stream lookups)"
+      cluster_permissions:
+        - "cluster:monitor/state"
+      index_permissions:
+        - index_patterns: ["*"]
+          allowed_actions:
+            - "indices:admin/aliases/get"
+        - index_patterns: ["rag-*"]
+          allowed_actions:
+            - "indices:admin/data_stream/get"
     # Agentic memory (container platform-agents, created by the config Job with
     # backend_roles [opensearch-agent-memory]). Memories live in ML system
     # indices accessed by the plugin, so only cluster actions are needed.
@@ -267,6 +286,10 @@ stringData:
         - "opensearch-rag-writer"
       users:
         # Data Prepper (clientcert CN) — Kafka rag-documents -> rag-*.
+        - "data-prepper"
+    platform_ingest_sink:
+      reserved: false
+      users:
         - "data-prepper"
     platform_agent_memory:
       reserved: false

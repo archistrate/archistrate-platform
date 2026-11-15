@@ -3,7 +3,8 @@
     "kind": "ml_model_group",
     "name": "platform-remote-models",
     "body": {
-      "description": "Platform remote models (OpenAI via the agentgateway LLM egress route). Managed by the opensearch-config Job."
+      "description": "Platform remote models (OpenAI via the agentgateway LLM egress route). Managed by the opensearch-config Job.",
+      "access_mode": "public"
     }
   },
   {
