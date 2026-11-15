@@ -821,7 +821,9 @@ product's own manifests**, delivered by the product's ApplicationSet into the
   scope mappings and kind users from `realm-import.yaml`, idempotently, and runs
   automatically with `--if-ready` from `deploy-applicationsets.sh`. Example:
   Argo Workflows (`argo-workflows-admin` role, `argo-workflows-admins` group,
-  `customGroupClaimName: groups`).
+  `customGroupClaimName: groups`). On kind, add the product's admin group to
+  the seeded `platform-admin` user's `groups`, and add the group to the access
+  map in [IDENTITIES.md §3](IDENTITIES.md#3-human-sso-which-group-grants-what).
 - **Service-account (M2M) clients.** `loginFlows: [SERVICE_ACCOUNT]` enables the
   client's service account, but Keycloak 26.7's client admin API v2 (used by the
   operator) treats `spec.client.serviceAccountRoles` as **read-only**, so its

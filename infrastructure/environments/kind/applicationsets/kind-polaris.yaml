@@ -13,10 +13,11 @@
 #   wave  0  secrets      ExternalSecrets: root principal, token-broker keys
 #   wave  0  db           cloudnative-pg-cluster chart -> Cluster polaris-db
 #                         (+ polaris_schema via post-init SQL)
-#   wave  1  bootstrap    polaris-admin-tool `bootstrap` Sync-hook Job
-#                         (realm POLARIS + root principal; idempotent)
+#   wave  1  bootstrap    polaris-admin-tool `bootstrap` Job (tracked: its
+#                         result is the app health; realm POLARIS + root
+#                         principal; idempotent)
 #   wave  2  server       polaris chart (mixed auth: root + Keycloak OIDC)
-#   wave  3  config       polaris-config Sync-hook Job (catalog lakehouse,
+#   wave  3  config       polaris-config Job (tracked, health = result; catalog lakehouse,
 #                         principal/catalog roles, grants, principals)
 #   wave  4  networking   https://polaris.local route + NetworkPolicies
 #   wave  4  monitoring   Grafana dashboard (metrics: chart ServiceMonitor)

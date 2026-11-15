@@ -29,11 +29,30 @@ how Spark uses it.
 | -2 | prereq | namespace `polaris`, Argo CD RBAC, `polaris-db` StorageClass (+ local PV on kind), shared lakehouse PV/PVC (kind) |
 | 0 | secrets | ExternalSecrets `polaris-root-credentials`, `polaris-token-broker` (RSA pair shared by all replicas) |
 | 0 | db | `cloudnative-pg-cluster` chart → Cluster `polaris-db`; `postInitApplicationSQL` creates `polaris_schema` (Polaris never creates its schema) |
-| 1 | bootstrap | `polaris-admin-tool bootstrap` Sync-hook Job (realm `POLARIS` + root principal; idempotent — "already bootstrapped; skipping", exit 0) |
+| 1 | bootstrap | `polaris-admin-tool bootstrap` Job (realm `POLARIS` + root principal; idempotent — "already bootstrapped; skipping", exit 0) |
 | 2 | server | `polaris` chart (mixed auth, OIDC, relational-jdbc, metrics) |
-| 3 | config | `polaris-config` Sync-hook Job (`polaris_config.py`, stdlib, read-then-write, additive; offline tests + verified against a live 1.8.0 server: first run 8–9 changes, re-run 0) |
+| 3 | config | `polaris-config` Job (`polaris_config.py`, stdlib, read-then-write, additive; offline tests + verified against a live 1.8.0 server: first run 8–9 changes, re-run 0) |
 | 4 | networking | `https://polaris.<host>/api/{catalog,management}` + default-deny NetworkPolicies |
 | 4 | monitoring (kind) | Grafana dashboard *Lakehouse / Polaris catalog* (metrics: chart ServiceMonitor) |
+
+Both Jobs are **tracked resources**, not Argo CD hooks
+(`argocd.argoproj.io/sync-options: Force=true,Replace=true`). The bootstrap
+element contains nothing but its Job, and Argo CD ignores hooks when comparing
+state, so as a hook it was always "Synced": auto-sync never ran it, Polaris
+answered every call with HTTP 500 (`relation "entities" does not exist`), and
+every `kind-polaris-*` app still showed Healthy. Now each element's health is
+its Job's result: Progressing while it runs, Healthy when complete, Degraded
+when it fails. RollingSync holds the server until bootstrap has completed. A
+change to a Job's spec (image, script or payload hash) re-creates it, which
+re-runs it. To re-run one by hand, delete the Job and self-heal re-creates it.
+
+The bootstrap Job reads the root credentials from a **file**
+(`--credentials-file`, key `bootstrap-credentials.yaml` that the
+`polaris-root-credentials` ExternalSecret template renders, mounted read-only,
+mode 0440). It never passes them on the command line: the image's
+`run-java.sh` logs its full command line and only masks `-D…password=`
+options, so `--credential=POLARIS,root,<secret>` used to print the root
+secret in the Job logs.
 
 ### Authorization model
 
@@ -45,7 +64,7 @@ PRINCIPAL_ROLE  ──assigned──▶ catalog role ──grants──▶ catal
 
 | Principal role | Catalog role (`lakehouse`) | Privileges | Who |
 | --- | --- | --- | --- |
-| `lakehouse-admin` | `catalog-admin` | `CATALOG_MANAGE_ACCESS`, `CATALOG_MANAGE_CONTENT` | group `lakehouse-admins` (kind: `argocd-admin`) |
+| `lakehouse-admin` | `catalog-admin` | `CATALOG_MANAGE_ACCESS`, `CATALOG_MANAGE_CONTENT` | group `lakehouse-admins` (kind: `platform-admin`) |
 | `lakehouse-writer` | `content-writer` | `CATALOG_MANAGE_CONTENT` | `service-account-spark` (Spark jobs + Spark Connect) |
 | `lakehouse-reader` | `content-reader` | list/read namespaces, tables, views + `TABLE_READ_DATA` | group `spark-users` |
 

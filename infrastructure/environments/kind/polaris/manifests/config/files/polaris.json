@@ -15,7 +15,7 @@
   "principalRoles": ["lakehouse-admin", "lakehouse-writer", "lakehouse-reader"],
   "principals": [
     {"name": "service-account-spark", "principalRoles": ["lakehouse-writer"]},
-    {"name": "argocd-admin", "principalRoles": ["lakehouse-admin"]}
+    {"name": "platform-admin", "principalRoles": ["lakehouse-admin"]}
   ],
   "catalogRoles": [
     {

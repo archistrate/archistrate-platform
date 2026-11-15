@@ -6,7 +6,7 @@
 # `argo-workflows-admins`, `agentgateway-ui-users`, `kagent-users` and their
 # realm roles (exposed via the microprofile-jwt `groups` claim). Product OIDC
 # clients are NOT here — each product ships its own KeycloakOIDCClient.
-# kind also seeds test users (argocd-admin, agentgateway-user). The operator
+# kind also seeds test users (platform-admin, limited-user). The operator
 # applies this via a one-shot import Job against the RUNNING instance — this
 # works because we use a real Postgres DB (it does NOT work with db.vendor
 # dev-file, where the import runs against a throwaway H2 file).
@@ -107,6 +107,9 @@ spec:
           description: May use the Spark Connect server (interactive Spark).
     groups:
       - name: argocd-admins
+      # Argo CD read-only (policy.csv). Argo CD reads group NAMES through the
+      # argocd client's group mapper, so these two groups carry no realm role.
+      - name: argocd-viewers
       - name: argo-workflows-admins
         realmRoles:
           - argo-workflows-admin
@@ -150,34 +153,40 @@ spec:
           - polaris-lakehouse-reader
           - spark-history-viewer
           - spark-connect-user
-    # Seeded kind test users: Argo CD / Argo Workflows admin, and an agentgateway
-    # UI-only user.
+    # Seeded kind TEST users (not break-glass: break-glass is the master-realm
+    # `admin`, see keycloak-instance.yaml). Personal users belong in a local,
+    # untracked script (infrastructure/IDENTITIES.md).
+    #   platform-admin     one SSO identity that is admin in every product. Add
+    #                      a new product's admin group here.
+    #   limited-user       least privilege (agentgateway UI only): use it to
+    #                      check that other products deny access.
     users:
-      - username: argocd-admin
+      - username: platform-admin
         enabled: true
-        email: argocd-admin@example.com
+        email: platform-admin@example.com
         emailVerified: true
-        firstName: Argo
+        firstName: Platform
         lastName: Admin
         groups:
           - /argocd-admins
           - /argo-workflows-admins
+          - /agentgateway-ui-users
           - /kagent-users
           - /opensearch-admins
           - /lakehouse-admins
         credentials:
           - type: password
-            value: change-me-argocd-admin
+            value: change-me-platform-admin
             temporary: false
-      - username: agentgateway-user
+      - username: limited-user
         enabled: true
-        email: agentgateway-user@example.com
+        email: limited-user@example.com
         emailVerified: true
-        firstName: Agentgateway
+        firstName: Limited
         lastName: User
         groups:
           - /agentgateway-ui-users
         credentials:
           - type: password
-            value: change-me-agentgateway-user
+            value: change-me-limited-user
             temporary: false

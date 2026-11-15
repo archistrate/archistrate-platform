@@ -2,13 +2,25 @@
 # polaris-bootstrap — bootstraps the Polaris realm + ROOT principal in the
 # relational-jdbc metastore with the Polaris admin tool (same version as the
 # server). IDEMPOTENT (verified with 1.8.0: a bootstrapped realm prints
-# "already bootstrapped; skipping" and exits 0), so it is an Argo CD Sync hook
-# that runs on every sync of its element (wave 1: after polaris-db + secrets,
-# before the server).
+# "already bootstrapped; skipping" and exits 0).
+#
+# A TRACKED resource, not a Sync hook. The element contains nothing but this
+# Job, and Argo CD ignores hooks when comparing state, so with a hook the app
+# was always "Synced": auto-sync never ran, the realm was never bootstrapped,
+# and the app still showed Healthy. As a tracked Job, Argo CD creates it on the
+# first sync, reports Progressing / Healthy (complete) / Degraded (failed), and
+# RollingSync holds the server (wave 2) until it has completed. Force+Replace
+# re-creates the Job (a re-run) whenever its spec changes; Job templates are
+# immutable. To re-run by hand: delete the Job, and self-heal re-creates it.
 #
 # Inputs:
 #   Secret polaris-db-app            CNPG-generated (username/password/jdbc-uri)
-#   Secret polaris-root-credentials  root client id/secret (ESO)
+#   Secret polaris-root-credentials  key bootstrap-credentials.yaml (ESO
+#                                    template), mounted as a FILE and passed
+#                                    with --credentials-file. Never pass
+#                                    --credential=realm,id,SECRET: the image's
+#                                    run-java.sh logs its whole command line,
+#                                    so the root secret ended up in the logs.
 # The schema (polaris_schema) is created by the CNPG post-init SQL; the admin
 # tool does not create it.
 # ---------------------------------------------------------------------------
@@ -20,8 +32,7 @@ metadata:
     app.kubernetes.io/name: polaris-bootstrap
     app.kubernetes.io/part-of: polaris-platform
   annotations:
-    argocd.argoproj.io/hook: Sync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
 spec:
   backoffLimit: 6
   template:
@@ -38,6 +49,8 @@ spec:
         # kubelet cannot verify runAsNonRoot for a non-numeric user, so pin it.
         runAsUser: 10000
         runAsGroup: 10001
+        # Group-owns the mounted credentials file (mode 0440).
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -45,8 +58,8 @@ spec:
           image: apache/polaris-admin-tool:1.8.0
           args:
             - bootstrap
-            - --realm=POLARIS
-            - --credential=POLARIS,$(ROOT_CLIENT_ID),$(ROOT_CLIENT_SECRET)
+            # Realms come from the file's entries (POLARIS).
+            - --credentials-file=/credentials/bootstrap-credentials.yaml
           env:
             - name: POLARIS_PERSISTENCE_TYPE
               value: relational-jdbc
@@ -60,13 +73,18 @@ spec:
             # mapping cannot express the case-sensitive `currentSchema` key).
             - name: JAVA_OPTS_APPEND
               value: -Dquarkus.datasource.jdbc.additional-jdbc-properties.currentSchema=polaris_schema
-            - name: ROOT_CLIENT_ID
-              valueFrom: { secretKeyRef: { name: polaris-root-credentials, key: client-id } }
-            - name: ROOT_CLIENT_SECRET
-              valueFrom: { secretKeyRef: { name: polaris-root-credentials, key: client-secret } }
           resources:
             requests: { cpu: 50m, memory: 192Mi }
             limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: credentials, mountPath: /credentials, readOnly: true }
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: credentials
+          secret:
+            secretName: polaris-root-credentials
+            defaultMode: 0440
+            items:
+              - { key: bootstrap-credentials.yaml, path: bootstrap-credentials.yaml }

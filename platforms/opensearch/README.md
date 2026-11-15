@@ -91,7 +91,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | **S3 snapshots** + snapshot policy (Pod Identity) | — | 📦 | 📦 | 3 | no S3 on kind. dev/prod: Terraform bucket `devenv-<env>-opensearch-snapshots` + Pod Identity role for `opensearch/opensearch`; repository `platform-s3` (operator); SM policy `platform-daily-snapshots` (dev daily/14d, prod 6-hourly/30d). Credential chain to confirm on the first EKS run (§7) |
 | Prometheus metrics (`/_prometheus/metrics`) + ServiceMonitor | 🟡 | ⏸ | ⏸ | 1 / 3 | endpoint baked in. kind: no Prometheus Operator CRDs. dev/prod: the AMP managed scraper cannot authenticate to the secured REST port (§2) |
 | Dedicated tainted node group, zone awareness, HA topology | — | 📦 | 📦 | 3 | Terraform node group `opensearch` (label `workload=opensearch`, taint `dedicated=opensearch:NoSchedule`, AL2023); `node.attr.zone` awareness via `general.nodeAttributes` |
-| **OBO** end-user token propagation + DLS/FLS | ⏳ | ⏳ | ⏳ | 4 | `acl_groups` field already in the schema |
+| **OBO** end-user token propagation + DLS/FLS | ⏳ | ⏳ | ⏳ | 4 | `acl_groups` field already in the schema. Mechanism available in kagent 1.0.0: `RemoteMCPServer.tokenPassthrough` to `/mcp/opensearch` ([Pattern A](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)) |
 
 ## 2. Deferred / not implemented (and how to add each later)
 
@@ -108,7 +108,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | **Dashboards in-cluster TLS** | TLS terminates at kgateway; the hop is restricted by NetworkPolicy. | `dashboards.tls.enable: true` with a cert-manager secret + a kgateway `BackendTLSPolicy`. |
 | **Operator → OpenSearch via mTLS** | Operator uses the break-glass `admin` basic credentials (upstream default). | Set `security.config.operatorClientCert` to a cert-manager client cert mapped to `all_access`. |
 | **In-pipeline chunking** | Kafka messages are already chunks (producer-side chunking): the schema is one document per chunk, and `text_chunking` + `text_embedding` would produce nested vectors. | Data Prepper `split_event`/a custom processor, or a nested `knn_vector` schema with the `text_chunking` processor. |
-| **Per-agent authorization** | Each kagent agent authenticates as its own substrate actor, but OpenSearch/agentgateway authorize per **atespace** (`actor/kagent/*`). | Namespace-per-trust-level, or ext-authz via kagent `ResolveAgentIdentity` ([platforms/substrate/TODO.md](../substrate/TODO.md)); OBO user tokens (phase 4). |
+| **Per-agent authorization** | Each kagent agent authenticates as its own substrate actor, but OpenSearch/agentgateway authorize per **atespace** (`actor/kagent/*`). | Namespace-per-trust-level, or ext-authz via kagent `ResolveAgentIdentity` ([platforms/substrate/TODO.md](../substrate/TODO.md)); OBO user tokens via `tokenPassthrough` (phase 4, [Pattern A](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)). Note that any `kagent-user` can invoke any agent (kagent's `NoopAuthorizer`), so an actor's access is effectively every kagent user's; restricting who starts which agent is [Pattern B](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice). |
 | **kagent LLM traffic via agentgateway** | kagent's ModelConfig still calls OpenAI directly with its key. | Point the ModelConfig `baseUrl` at `/llm/openai` and give kagent an API key (or route its JWT through a `jwtAuthentication`-protected LLM route). |
 | **Updating an existing memory container** | Its models/indices are fixed at creation; the config Job only creates it and warns on drift. | Delete + recreate deliberately (memories are lost) or use the update API once needed. |
 | **Metrics on dev/prod (AMP)** | `/_prometheus/metrics` sits on the secured REST port (TLS + authn). The Terraform AMP managed scraper only reads `prometheus.io/*` pod annotations and can present neither credentials nor a client cert, and annotating the pods would just produce failing targets. | Deliver an in-cluster Prometheus (`kube-prometheus-stack`, [terraform/TODO.md](../../infrastructure/terraform/TODO.md) "Option 2"), then a ServiceMonitor (`scheme: https`, CA `platform-ca-bundle`) with a cert-manager client cert `CN=opensearch-metrics` mapped to a `platform_metrics` role (`cluster:monitor/*`, `indices:monitor/*`) in `securityconfig.yaml`, and admit the Prometheus namespace on :9200 in `networking.yaml`. |
@@ -474,7 +474,11 @@ AZ always has a node.
   awareness. **Not delivered**: ServiceMonitor/AMP scrape of the OpenSearch
   nodes — needs an in-cluster Prometheus first (§2). Open items: §7.
 - **Phase 4** — OBO: user-JWT passthrough agentgateway → MCP → OpenSearch,
-  DLS on `acl_groups`, demo with two users.
+  DLS on `acl_groups`, demo with two users. The kagent side is
+  `RemoteMCPServer.spec.tokenPassthrough: true` on `/mcp/opensearch` (Go
+  runtime only; label `kagent.dev/discovery: disabled`). The gateway and
+  OpenSearch sides already pass the token through.
+  See [IDENTITIES.md §7.6 Pattern A](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice).
 
 ## 9. Layout
 
@@ -535,7 +539,7 @@ scripts/bootstrap/deploy-argo-cd.sh kind
 # 4. Existing Keycloak realm? deploy-argo-cd.sh already ran the realm sync (--if-ready);
 #    to (re)apply the opensearch roles/groups/scope mappings explicitly:
 scripts/bootstrap/sync-keycloak-realm.sh kind        # dev|prod for EKS; honours $KUBECONFIG
-# 5. Browse https://opensearch.local (argocd-admin is in opensearch-admins on kind).
+# 5. Browse https://opensearch.local (platform-admin is in opensearch-admins on kind).
 # Phase 2 (AI):
 #  - export OPENAI_API_KEY before step 3 (deploy-kagent.sh seeds kagent-local-vault;
 #    agentgateway injects it on /llm/openai for the OpenSearch connectors).

@@ -5,9 +5,13 @@
 # against a real Polaris 1.8.0). Payload: ConfigMap polaris-config-payload
 # (key polaris.json), supplied by each environment overlay.
 #
-# Argo CD Sync hook (BeforeHookCreation): runs on every sync of its element —
-# the content-hashed ConfigMap names change the Job spec whenever the script or
-# payload changes. Wave 3: after the server (wave 2) is Healthy.
+# A TRACKED resource, not a Sync hook, so its result is the element's health:
+# Progressing while it runs, Healthy when complete, Degraded when it fails
+# (a hook's failure only fails the sync operation, and the app stayed Healthy).
+# Force+Replace re-creates the Job (a re-run) whenever its spec changes; the
+# content-hashed ConfigMap names change it whenever the script or payload
+# changes. Re-run by hand: delete the Job (self-heal re-creates it).
+# Wave 3: after the server (wave 2) is Healthy.
 # Authenticates as the bootstrapped ROOT principal (mixed auth, internal token
 # endpoint); the script waits up to POLARIS_WAIT_SECONDS for the server.
 # ---------------------------------------------------------------------------
@@ -19,8 +23,7 @@ metadata:
     app.kubernetes.io/name: polaris-config
     app.kubernetes.io/part-of: polaris-platform
   annotations:
-    argocd.argoproj.io/hook: Sync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
 spec:
   backoffLimit: 4
   template:

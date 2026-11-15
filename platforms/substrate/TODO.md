@@ -48,6 +48,14 @@ they block: **go-live** items must be done before dev/prod run real agents.
   - an ext-authz step that calls kagent `AgentIdentityService/ResolveAgentIdentity`
     (add `kagent-agent-info` to the token audiences) and authorizes by Agent
     name/labels.
+- [ ] **Per-user access (kagent side).** kagent 1.0.0 authorizes users with
+      `NoopAuthorizer`, so every `kagent-user` can start every Agent.
+      Options ([IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)):
+  - Pattern A (OBO): pilot an agent with a `tokenPassthrough`
+    RemoteMCPServer on `/mcp/opensearch` + a `backend.mcp.authorization`
+    tool policy on `jwt.groups`, tested with `platform-admin` vs `limited-user`;
+  - Pattern B: a custom kagent `Authorizer` (custom controller build) or one
+    kagent installation per audience.
 - [ ] **One actor token per origin.** All actorJwt RemoteMCPServers behind
       `agentgateway:8080` must share identical `actorJwt` settings. If a
       future MCP service needs a different audience, either give it a second

@@ -253,8 +253,9 @@ being locked out:
 **How it's wired.** The Keycloak
 [realm import](../../infrastructure/environments/kind/keycloak/manifests/realm-import.yaml)
 creates a `platform` realm with a confidential `argocd` client and an
-`argocd-admins` group. Argo CD's OIDC config, RBAC (`g, argocd-admins,
-role:admin`; default `role:readonly`) and the client secret live in
+`argocd-admins` and `argocd-viewers` groups. Argo CD's OIDC config, RBAC
+(`g, argocd-admins, role:admin`, `g, argocd-viewers, role:readonly`, no
+default role) and the client secret live in
 [environments/kind/bootstrap/values.yaml](../../infrastructure/environments/kind/bootstrap/values.yaml).
 
 > **The one exception.** Because we use Keycloak to protect Argo CD, keeping that
@@ -297,8 +298,8 @@ Argo CD's group-membership mapper. The argo-server therefore requests the
 built-in optional **`microprofile-jwt`** scope, whose `groups` claim lists the
 user's effective **realm roles**. The realm import adds the one realm-level
 piece Argo Workflows needs — realm role `argo-workflows-admin`, granted via
-group `argo-workflows-admins` (kind also adds the seeded `argocd-admin` user to
-it). The realm's built-in default client scopes are still **not** overridden.
+group `argo-workflows-admins` (kind also adds the seeded `platform-admin` user
+to it). The realm's built-in default client scopes are still **not** overridden.
 Because `KeycloakRealmImport` only creates realms, an already-imported realm
 needs the role + group added once by hand — see
 [platforms/argo-workflows/README.md "SSO"](../argo-workflows/README.md#sso-keycloak-oidc).
@@ -311,7 +312,8 @@ Same shape as Argo Workflows: agentgateway owns the `agentgateway-ui`
 and its oauth2-proxy only admits users whose `microprofile-jwt` `groups` claim
 contains realm role `agentgateway-ui-viewer`. The realm import adds that role,
 group `agentgateway-ui-users`, the scope mapping, and (kind only) the seeded
-`agentgateway-user` / `change-me-agentgateway-user`.
+`limited-user` / `change-me-limited-user` (least privilege: this group
+only). The seeded `platform-admin` is in the group too.
 
 ## OpenSearch Dashboards SSO (product-owned client)
 
@@ -332,7 +334,7 @@ Keycloak JWT sent to the REST API, which includes client-credentials agents.
 | `opensearch-agent-memory` | read/write agent memories (agentic-memory container `platform-agents`) |
 
 The realm import adds the five roles, the two groups, their scope mappings, and
-(kind only) puts `argocd-admin` in `opensearch-admins`. Existing realms:
+(kind only) puts `platform-admin` in `opensearch-admins`. Existing realms:
 `scripts/bootstrap/sync-keycloak-realm.sh <env>`. See
 [platforms/opensearch/README.md](../opensearch/README.md).
 
@@ -351,6 +353,11 @@ The `kagent` client is browser-SSO only (STANDARD). kagent **agents** no longer
 use a Keycloak service account for MCP tools: each agent authenticates with
 its own Substrate Actor JWT (issuer `https://idp.ate-system.svc`, see
 [platforms/substrate](../substrate/README.md#41-per-agent-identity-actor-jwts-for-downstream-services)).
+An agent can instead act as the **calling user** (OBO: the user's `kagent`
+client token, forwarded by `tokenPassthrough`). Per-user access then follows
+the user's groups, with no new client. Restricting which users may start which
+agents is not a Keycloak setting: kagent itself has no per-user authorization.
+See [IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice).
 **Cleanup on a realm that predates this change.** `sync-keycloak-realm.sh` is
 additive, so it never revokes. A realm imported before the change keeps the
 now-unused `service-account-kagent` user and its `opensearch-rag-reader` grant.
@@ -393,7 +400,7 @@ their secrets come through ESO from `spark-local-vault` (AWS SM
 Polaris itself registers no client: it validates any `platform` realm JWT
 (in-cluster JWKS), maps `preferred_username` to a Polaris principal that must
 already exist (polaris config Job payload) and `groups` `polaris-<role>` to
-principal roles. kind seeds `argocd-admin` into `lakehouse-admins` (and a
+principal roles. kind seeds `platform-admin` into `lakehouse-admins` (and a
 matching Polaris principal). See [platforms/spark](../spark/README.md) and
 [platforms/polaris](../polaris/README.md).
 
@@ -460,7 +467,8 @@ that applies ~30 changes takes ~2.5 min, an already-in-sync re-run ~30 s.
 (plus the kind user's group) to EVERY env's `realm-import.yaml`, then run the
 script. Long-term this becomes a GitOps job: see AUTH.md §7 (keycloak-config-cli).
 
-Manual fallback (what the script does, for one role/group):
+Manual fallback (what the script does, for one role/group). Not idempotent:
+a second run fails with `409 Conflict` on `create`:
 
 ```bash
 NS=keycloak; POD=keycloak-0
@@ -476,15 +484,11 @@ $KC add-roles     -r platform --gname $GROUP --rolename $ROLE
 # operator-created clients have fullScopeAllowed=false: map the role into microprofile-jwt
 SID=$($KC get client-scopes -r platform --fields id,name | python3 -c 'import sys,json;print(next(s["id"] for s in json.load(sys.stdin) if s["name"]=="microprofile-jwt"))')
 $KC create client-scopes/$SID/scope-mappings/realm -r platform -b "[$($KC get roles/$ROLE -r platform --fields id,name)]"
-
-# kind only: seed a test user and join it to the group
-NEWUSER=agentgateway-user
-$KC create users -r platform -s username=$NEWUSER -s enabled=true -s email=$NEWUSER@example.com -s emailVerified=true
-$KC set-password -r platform --username $NEWUSER --new-password change-me-$NEWUSER
-UID_=$($KC get users -r platform -q username=$NEWUSER --fields id --format csv --noquotes)
-GID=$($KC get groups -r platform -q search=$GROUP --fields id --format csv --noquotes)
-$KC update users/$UID_/groups/$GID -r platform -s realm=platform -s userId=$UID_ -s groupId=$GID -n
 ```
+
+To create **users** (yourself, testers) or **M2M clients** outside Git, use the
+idempotent, untracked `scripts/local/identities.sh` described in
+[infrastructure/IDENTITIES.md](../../infrastructure/IDENTITIES.md).
 
 ---
 
@@ -498,6 +502,10 @@ Add hosts entries (the keycloak secret-seeder / bootstrap does this):
 ```
 
 - Keycloak console: `https://iam.local` (admin from `keycloak-bootstrap-admin`).
+- Apps: kind seeds `platform-admin` / `change-me-platform-admin` (admin in every
+  product) and `limited-user` / `change-me-limited-user` (least
+  privilege). Your own users and M2M clients:
+  [infrastructure/IDENTITIES.md](../../infrastructure/IDENTITIES.md).
 - Argo CD: `https://cd.argo.local` — "LOG IN VIA KEYCLOAK" **or** the local admin.
 
 ---

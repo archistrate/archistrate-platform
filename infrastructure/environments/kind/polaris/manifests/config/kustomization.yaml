@@ -9,7 +9,7 @@
 #                          PRINCIPAL_ROLE:<role> in the token
 #   principals             named after the Keycloak `preferred_username`:
 #                          service-account-spark (Spark jobs + Spark Connect),
-#                          argocd-admin (kind seeded admin user)
+#                          platform-admin (kind seeded admin user)
 #   catalog roles          catalog-admin / content-writer / content-reader
 #                          + grants, assigned to the principal roles
 # CENTRAL model (like Kafka topics/users): a new engine/team gets its Polaris

@@ -100,6 +100,9 @@ spec:
           description: May use the Spark Connect server (interactive Spark).
     groups:
       - name: argocd-admins
+      # Argo CD read-only (policy.csv). Argo CD reads group NAMES through the
+      # argocd client's group mapper, so these two groups carry no realm role.
+      - name: argocd-viewers
       - name: argo-workflows-admins
         realmRoles:
           - argo-workflows-admin

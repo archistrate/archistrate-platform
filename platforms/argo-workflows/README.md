@@ -304,8 +304,8 @@ product-owned client cannot add Argo CD's group-membership mapper. Instead the
 argo-server requests Keycloak's built-in optional **`microprofile-jwt`** scope,
 whose `groups` claim carries the user's effective **realm roles** (including
 roles inherited from groups). Put admins in the `argo-workflows-admins` group;
-every other authenticated user is read-only (same model as Argo CD's
-`policy.default: role:readonly`).
+every other authenticated user is read-only. (Argo CD is stricter: users
+outside `argocd-admins` / `argocd-viewers` get no access.)
 
 > **Role scope mapping (required).** Operator-created clients have
 > `fullScopeAllowed: false`, and the `KeycloakOIDCClient` CRD cannot change
@@ -337,7 +337,7 @@ every other authenticated user is read-only (same model as Argo CD's
 | UI | `https://workflows.argo.local/argo-workflows` | `https://workflows.dev.example.com/argo-workflows` / `https://workflows.example.com/argo-workflows` |
 | TLS | `insecureSkipVerify: true` (self-signed kgateway cert) | CA-signed, `insecureSkipVerify: false` |
 | Client secret | local dev `Secret`s (`change-me-argo-workflows-oidc-client-secret`) in both namespaces — must match | ESO from AWS Secrets Manager `devenv-<env>/argo-workflows` key `oidc-client-secret` into **both** `argo-workflows-oidc-client` (keycloak) and `argo-server-sso` |
-| Test user | `argocd-admin` / `change-me-argocd-admin` (member of `argo-workflows-admins`) | federate/assign real users to `argo-workflows-admins` |
+| Test user | `platform-admin` / `change-me-platform-admin` (member of `argo-workflows-admins`) | federate/assign real users to `argo-workflows-admins` |
 
 > **Existing realms.** `KeycloakRealmImport` only **creates** a realm — it does
 > not update one that already exists. On a cluster whose `platform` realm was

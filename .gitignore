@@ -201,3 +201,8 @@ cython_debug/
 .pypirc
 tls.crt
 tls.key
+
+# Personal identities (users, M2M secrets) — infrastructure/IDENTITIES.md.
+# Only the template is tracked.
+scripts/local/*
+!scripts/local/*.example.sh

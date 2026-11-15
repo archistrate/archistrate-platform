@@ -129,11 +129,14 @@ argo-cd:
           groups:
             essential: true
     rbac:
-      # Members of the Keycloak `argocd-admins` group get admin; everyone else
-      # authenticated is read-only. The local `admin` account is unaffected.
-      policy.default: "role:readonly"
+      # Access only through a Keycloak group: `argocd-admins` -> admin,
+      # `argocd-viewers` -> read-only. Any other SSO user can sign in but is
+      # granted nothing (empty default role: no apps, projects or clusters).
+      # The local `admin` account is unaffected.
+      policy.default: ""
       policy.csv: |
         g, argocd-admins, role:admin
+        g, argocd-viewers, role:readonly
       scopes: "[groups]"
     secret:
       # PLACEHOLDER: seed the OIDC client secret so the config above resolves

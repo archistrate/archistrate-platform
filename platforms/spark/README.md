@@ -307,5 +307,5 @@ scripts/bootstrap/deploy-argo-cd.sh kind
 scripts/bootstrap/sync-keycloak-realm.sh kind
 # 5. Smoke:
 argo submit -n argo-workflows-system --from workflowtemplate/spark-platform-smoke --watch
-# Browse https://spark.local (argocd-admin is in lakehouse-admins on kind).
+# Browse https://spark.local (platform-admin is in lakehouse-admins on kind).
 ```

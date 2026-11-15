@@ -214,8 +214,10 @@ issuer Argo CD uses), using the chart's bundled **oauth2-proxy** subchart.
 > — the ExternalSecrets and consumers stay unchanged.
 
 > **TODO — adopt upstream controller-side JWT validation.** kagent (1.0.0)
-> offers only `insecure` and `trusted-proxy` auth modes, so the controller itself
-> never verifies a token; agentgateway + NetworkPolicies compensate. When kagent
+> offers only `insecure` and `trusted-proxy` auth modes for **users**, so the
+> controller never verifies a user's token; agentgateway + NetworkPolicies
+> compensate. (Agents' actor JWTs are verified, by the runtime authenticator
+> against `actorJwtIssuer`.) When kagent
 > ships a mode that validates JWTs against the issuer/JWKS (signature, expiry,
 > audience), switch `config.server.auth.mode` to it, then reconsider the
 > agentgateway hop (`controller-gateway.yaml`, the oauth2-proxy `/api/` upstream)
@@ -294,6 +296,78 @@ spec:
 - It replaces the 0.x-era `kagent-agentgateway-egress` proxy (a shared
   `service-account-kagent` Keycloak identity), which has been removed. The
   `kagent` Keycloak client is browser-SSO only (STANDARD).
+- The alternative is `tokenPassthrough: true` (Pattern A in the next section):
+  the tool then receives the **calling user's** token instead. The two are
+  mutually exclusive per server.
+
+## Users, agents and tools: who may do what
+
+How identities flow, verified against the kagent 1.0.0 source:
+
+- **The user's token stops being an *authentication* identity at the
+  controller**, which records the user's `sub` as the Session owner. It still
+  **travels to the runtime**. On every user request the controller sets
+  `Authorization: Bearer <user token>` and `X-User-Id` on the A2A call to the
+  agent (trusted-proxy `UpstreamAuth` → `ForwardCredential`), through
+  Substrate's router, which authenticates only the controller.
+- **Tools see the agent, not the user**, for `actorJwt` servers (all of the
+  platform's today). They see the user only for `tokenPassthrough` servers.
+- **No per-user authorization in kagent.** `cmd/controller` passes no
+  `Authorizer`, so kagent uses `NoopAuthorizer`: every `kagent-user` can list
+  and start every Agent. The only per-user rule is Session ownership (and
+  explicit shares). agentgateway can't fill the gap, because
+  `SessionService/CreateSession` names the Agent in the gRPC/Connect body,
+  not the path.
+- **Consequence:** an actor-identity agent's downstream access is available to
+  every `kagent-user`. Keep such agents to what all of them may do.
+
+**Pattern A — one agent, each user's own permissions (OBO).** Point a
+`RemoteMCPServer` at the Keycloak route with the caller's token:
+
+```yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: opensearch-obo
+  namespace: kagent
+  labels:
+    kagent.dev/discovery: disabled   # the controller has no caller token
+spec:
+  description: OpenSearch MCP as the calling user (OBO)
+  url: http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/opensearch
+  protocol: STREAMABLE_HTTP
+  tokenPassthrough: true
+```
+
+agentgateway's route policy, a `backend.mcp.authorization` tool policy on
+`jwt.groups`, and OpenSearch's role mapping then authorize the **user**.
+
+- Go runtime only: the `kagent` Harness (`golang-adk`). The Claude and Codex
+  harnesses reject it.
+- An agent can't mix it with servers on the same origin that don't opt in, so
+  an OBO agent can't also use the `actorJwt` routes on `agentgateway:8080`.
+- Requests without a user token fail, tools are discovered on first use, and
+  a turn that outlives the 5-minute token gets 401s.
+- The user's token is used inside the sandbox, so a prompt-injected agent can
+  act as the user until the token expires.
+- Accepted by the cluster's CRDs (server-side dry run); not yet tried end to
+  end.
+
+**Pattern B — different agents for different users.** Put each audience's
+agents in their own namespace (= atespace) and authorize each namespace's
+actors at agentgateway. Restricting **who may start** them needs either:
+
+- a **custom kagent `Authorizer`** (design EP-1270): it receives the user's
+  JWT claims (`groups`) and is consulted for `list`/`get Agent` and, on
+  Session creation, `create Session` with the Agent's namespace. It requires a
+  custom controller build, because `cmd/controller` passes only an
+  `Authenticator` and its authenticator lives in an `internal` package. Then
+  mirror the image and override the controller image in the kagent values; or
+- **one kagent installation per audience** (its own oauth2-proxy
+  `allowed-group`, Keycloak client and database).
+
+Full walkthrough, caveats and an authorizer sketch:
+[infrastructure/IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice).
 
 The kagent vault's `OPENAI_API_KEY` is also read by the agentgateway tier for
 its OpenAI LLM-egress route (RoleBinding `external-secrets-secret-reader-agentgateway`).

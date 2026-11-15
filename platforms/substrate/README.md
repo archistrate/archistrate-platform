@@ -201,7 +201,12 @@ asset is not fetched from the internet as a fallback (only `gs://` URLs are).
   the system roots.
 - **Authorization stays in substrate.** Access policies name individual
   principals. Substrate has **no group or claim mapping**, so Keycloak realm
-  roles can't grant substrate roles. Grant people by `sub`:
+  roles and groups can't grant substrate roles. Substrate ignores groups and
+  grants access per `sub`. The `sub` is the Keycloak user id, which changes
+  whenever the user is recreated, and access policies are live state, not
+  Git. So **re-grant people by hand after each rebuild** (and after recreating
+  a user). See [infrastructure/IDENTITIES.md](../../infrastructure/IDENTITIES.md).
+  Grant people by `sub`:
 
   ```bash
   SUBSTRATE_TOKEN_SUB=1 scripts/substrate/substrate-token.sh   # the user prints their sub
@@ -266,6 +271,13 @@ Agent actor ──(placeholder)──▶ atenet-egress ──Bearer <actor JWT, 
   The per-actor `sub` is in every audit log, and kagent's
   `AgentIdentityService/ResolveAgentIdentity` resolves a token to the exact
   Agent and Session. Per-*agent* authorization is a follow-up (TODO.md).
+- **Substrate never authorizes end users.** It authenticates the kagent
+  controller (SPIFFE) and the actors. The user's bearer token and `X-User-Id`
+  do pass through the router to the runtime as A2A metadata, but Substrate
+  does not inspect them. Per-user tool and data access is OBO
+  (`tokenPassthrough`, Pattern A). Which users may start which agents is
+  kagent's `Authorizer` (Pattern B). See
+  [IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice).
 - **One token per origin.** Substrate injects one credential per
   (origin, header), and kagent rejects conflicting ones. So every actorJwt
   RemoteMCPServer on `agentgateway:8080` must use identical `actorJwt`
