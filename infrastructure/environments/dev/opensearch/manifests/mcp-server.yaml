@@ -13,7 +13,8 @@
 # for Keycloak principals; openid_substrate_actor for kagent agents reaching it
 # via /mcp/actors/opensearch with their own Substrate Actor JWT ->
 # actor/kagent/* -> platform_rag_read).
-# The same mechanism carries end-user tokens for OBO in phase 4.
+# The same mechanism carries forwarded end-user tokens (user token passthrough,
+# e.g. kagent tokenPassthrough agents); true OBO would exchange them first.
 #
 # Hardening: the URL is pinned (OPENSEARCH_DYNAMIC_CONNECTION=false — callers
 # can't redirect the server, and with it any forwarded token, elsewhere) and

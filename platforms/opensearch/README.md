@@ -91,7 +91,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | **S3 snapshots** + snapshot policy (Pod Identity) | — | 📦 | 📦 | 3 | no S3 on kind. dev/prod: Terraform bucket `devenv-<env>-opensearch-snapshots` + Pod Identity role for `opensearch/opensearch`; repository `platform-s3` (operator); SM policy `platform-daily-snapshots` (dev daily/14d, prod 6-hourly/30d). Credential chain to confirm on the first EKS run (§7) |
 | Prometheus metrics (`/_prometheus/metrics`) + ServiceMonitor | 🟡 | ⏸ | ⏸ | 1 / 3 | endpoint baked in. kind: no Prometheus Operator CRDs. dev/prod: the AMP managed scraper cannot authenticate to the secured REST port (§2) |
 | Dedicated tainted node group, zone awareness, HA topology | — | 📦 | 📦 | 3 | Terraform node group `opensearch` (label `workload=opensearch`, taint `dedicated=opensearch:NoSchedule`, AL2023); `node.attr.zone` awareness via `general.nodeAttributes` |
-| **OBO** end-user token propagation + DLS/FLS | ⏳ | ⏳ | ⏳ | 4 | `acl_groups` field already in the schema. Mechanism available in kagent 1.0.0: `RemoteMCPServer.tokenPassthrough` to `/mcp/opensearch` ([Pattern A](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)) |
+| **End-user identity** (user token passthrough today; OAuth OBO via token exchange later) + DLS/FLS | ⏳ | ⏳ | ⏳ | 4 | `acl_groups` field already in the schema. Mechanism available in kagent 1.0.0: `RemoteMCPServer.tokenPassthrough` to `/mcp/opensearch` ([Pattern A](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)) |
 
 ## 2. Deferred / not implemented (and how to add each later)
 
@@ -108,7 +108,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | **Dashboards in-cluster TLS** | TLS terminates at kgateway; the hop is restricted by NetworkPolicy. | `dashboards.tls.enable: true` with a cert-manager secret + a kgateway `BackendTLSPolicy`. |
 | **Operator → OpenSearch via mTLS** | Operator uses the break-glass `admin` basic credentials (upstream default). | Set `security.config.operatorClientCert` to a cert-manager client cert mapped to `all_access`. |
 | **In-pipeline chunking** | Kafka messages are already chunks (producer-side chunking): the schema is one document per chunk, and `text_chunking` + `text_embedding` would produce nested vectors. | Data Prepper `split_event`/a custom processor, or a nested `knn_vector` schema with the `text_chunking` processor. |
-| **Per-agent authorization** | Each kagent agent authenticates as its own substrate actor, but OpenSearch/agentgateway authorize per **atespace** (`actor/kagent/*`). | Namespace-per-trust-level, or ext-authz via kagent `ResolveAgentIdentity` ([platforms/substrate/TODO.md](../substrate/TODO.md)); OBO user tokens via `tokenPassthrough` (phase 4, [Pattern A](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)). Note that any `kagent-user` can invoke any agent (kagent's `NoopAuthorizer`), so an actor's access is effectively every kagent user's; restricting who starts which agent is [Pattern B](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice). |
+| **Per-agent authorization** | Each kagent agent authenticates as its own substrate actor, but OpenSearch/agentgateway authorize per **atespace** (`actor/kagent/*`). | Namespace-per-trust-level, or ext-authz via kagent `ResolveAgentIdentity` ([platforms/substrate/TODO.md](../substrate/TODO.md)); end-user tokens via `tokenPassthrough` (user token passthrough, phase 4, [Pattern A](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)). Note that any `kagent-user` can invoke any agent (kagent's `NoopAuthorizer`), so an actor's access is effectively every kagent user's; restricting who starts which agent is [Pattern B](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice). |
 | **kagent LLM traffic via agentgateway** | kagent's ModelConfig still calls OpenAI directly with its key. | Point the ModelConfig `baseUrl` at `/llm/openai` and give kagent an API key (or route its JWT through a `jwtAuthentication`-protected LLM route). |
 | **Updating an existing memory container** | Its models/indices are fixed at creation; the config Job only creates it and warns on drift. | Delete + recreate deliberately (memories are lost) or use the update API once needed. |
 | **Metrics on dev/prod (AMP)** | `/_prometheus/metrics` sits on the secured REST port (TLS + authn). The Terraform AMP managed scraper only reads `prometheus.io/*` pod annotations and can present neither credentials nor a client cert, and annotating the pods would just produce failing targets. | Deliver an in-cluster Prometheus (`kube-prometheus-stack`, [terraform/TODO.md](../../infrastructure/terraform/TODO.md) "Option 2"), then a ServiceMonitor (`scheme: https`, CA `platform-ca-bundle`) with a cert-manager client cert `CN=opensearch-metrics` mapped to a `platform_metrics` role (`cluster:monitor/*`, `indices:monitor/*`) in `securityconfig.yaml`, and admit the Prometheus namespace on :9200 in `networking.yaml`. |
@@ -126,15 +126,15 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | PKI | **cert-manager product** (CNCF), platform CA `ClusterIssuer` + trust-manager `Bundle` | Operator webhook requires cert-manager; one trust root for every consumer; automatic rotation; reusable by future products. |
 | Security objects | **securityconfig Secret** (Git) | `OpensearchUser/Role/UserRoleBinding/ActionGroup/Tenant` CRDs are deprecated (removed in v4). Access is granted by **identity** (Keycloak realm role, SA subject, cert CN), not by per-consumer CRs. |
 | Templates/ISM/snapshots/AI | **REST via the `opensearch-config` Job** | Their CRDs are deprecated too; ML/AI objects never had CRDs. Upstream recommends REST/Terraform; a Sync-hook Job is the GitOps-native REST path. |
-| Workload auth | Keycloak JWT + K8s SA JWT + mTLS (+ OBO in phase 4) | No shared passwords for workloads. K8s SA JWT is the Dremio pattern (zero secrets). mTLS covers clients that can't send a Bearer token (Data Prepper, config Job). |
+| Workload auth | Keycloak JWT + K8s SA JWT + mTLS (+ end-user tokens in phase 4: passthrough, then token exchange) | No shared passwords for workloads. K8s SA JWT is the Dremio pattern (zero secrets). mTLS covers clients that can't send a Bearer token (Data Prepper, config Job). |
 | Plugins | **Baked into a platform image** | No runtime downloads/egress; the operator's `monitoring.enable` re-installs the exporter at every start and fails on a baked plugin, so it stays off. |
 | Models | Remote **OpenAI via agentgateway** | Reuses the kagent OpenAI key; centrally governed egress; no ML node pool. |
-| MCP | **Both** built-in ML Commons MCP and `opensearch-mcp-server-py` | Built-in = zero extra image, tools run in-cluster; py server = richer tool set, multi-cluster, header (Bearer) passthrough for OBO. |
+| MCP | **Both** built-in ML Commons MCP and `opensearch-mcp-server-py` | Built-in = zero extra image, tools run in-cluster; py server = richer tool set, multi-cluster, header (Bearer) passthrough for end-user tokens. |
 | kind sizing | 3 nodes × 512m heap / 1.5Gi limit | Real quorum + replica placement while fitting a 15 GiB host (~6 GiB total incl. Dashboards). |
 | dev/prod placement | Dedicated tainted memory-optimised node group | Isolates JVM/page-cache-heavy pods; predictable capacity. |
 | PostgreSQL | **No integration required** | OpenSearch needs no DB; kagent long-term memory stays on **pgvector**. |
 | LLM egress auth (phase 2) | **Gateway API key** on `/llm/openai`; OpenAI key injected by agentgateway | ML connectors can only send static headers. agentgateway merges policies per field (Gateway < Listener < Route < Route rule): the route sets `jwtAuthentication` `Optional` (replacing the Gateway's Strict for this route only) and adds `apiKeyAuthentication` Strict. OpenSearch never holds the OpenAI key; connectors may only call the gateway URL. |
-| MCP auth (phase 2) | Caller's **Keycloak JWT end-to-end** (agentgateway Strict + route role check → `passthrough` → MCP server → OpenSearch) | No standing MCP-server credentials; OpenSearch RBAC/audit see the real caller; the same chain carries OBO tokens in phase 4. mTLS for the py server was rejected: the `clientcert` domain (order 1) would win over the forwarded JWT. |
+| MCP auth (phase 2) | Caller's **Keycloak JWT end-to-end** (agentgateway Strict + route role check → `passthrough` → MCP server → OpenSearch) | No standing MCP-server credentials; OpenSearch RBAC/audit see the real caller; the same chain carries end-user tokens (user token passthrough; token exchange for true OBO) in phase 4. mTLS for the py server was rejected: the `clientcert` domain (order 1) would win over the forwarded JWT. |
 | kagent identity | **Substrate Actor JWT per agent** (`RemoteMCPServer.spec.actorJwt`, aud `opensearch`) on a dedicated route `/mcp/actors/*` | kagent 1.0 + substrate mint, inject and refresh a per-actor token at the egress gateway, so no shared service account or secret is needed. (Replaces the phase-2 `kagent` client service account + identity proxy.) Trade-off: no controller-side tool discovery, because the runtime discovers tools itself. |
 | Service-account roles (phase 2) | Annotation on the product-owned client, applied by `sync-keycloak-realm.sh` | Keycloak 26.7's client API v2 (the operator's) exposes `serviceAccountRoles` read-only; the realm import can't reference operator-created clients. |
 | Data Prepper auth (phase 2) | Kafka **OAuth-over-PLAIN** (Keycloak client `data-prepper`); OpenSearch **mTLS** `CN=data-prepper` | Its Kafka source supports only SASL/PLAIN or MSK IAM (no OAUTHBEARER/mTLS); Strimzi's OAuth-over-PLAIN keeps Keycloak as the Kafka identity. The sink supports client certs since 2.16.0. Raw manifests (one Deployment + ConfigMap), no chart. |
@@ -335,6 +335,24 @@ operator (cluster-wide watch) reconciles it. Add your namespace to the AppProjec
 
 ## 6. Runbooks
 
+**Load and delete knowledge-base documents (`rag-platform`)**
+```bash
+export KUBECONFIG=~/.kube/config-remote GATEWAY_IP=<kind host IP>   # GATEWAY_IP defaults to 127.0.0.1
+# Chunk Markdown/text files and publish them to Kafka rag-documents (as kafka-app);
+# Data Prepper indexes them and the ingest pipeline embeds them. -v waits until searchable.
+scripts/opensearch/rag-load.sh -v -s platform-docs \
+  -u https://github.com/senglehardt/devenv/blob/main/infrastructure infrastructure/IDENTITIES.md
+scripts/opensearch/rag-load.sh -n docs/          # dry run: print the JSON chunks only
+# Delete by source, document or everything (index, mapping and pipeline are kept)
+scripts/opensearch/rag-delete.sh -n --source platform-docs   # count only
+scripts/opensearch/rag-delete.sh --document-id identities     # asks to confirm; -y skips
+```
+Every setting is a flag or an env var (chunk size/overlap, tags, topic, client,
+gateway, image, index, …): see each script's header. Loading a file again
+overwrites its chunks (`chunk_id = <document_id>-<chunk_index>`); delete the
+document first if it shrank. Deleting does not re-ingest from Kafka (the
+consumer offsets are committed).
+
 **Break-glass login**
 ```bash
 kubectl -n opensearch get secret opensearch-local-vault -o jsonpath='{.data.admin-password}' | base64 -d; echo   # kind
@@ -487,7 +505,10 @@ AZ always has a node.
   topology with dedicated cluster managers, zone spread + shard allocation
   awareness. **Not delivered**: ServiceMonitor/AMP scrape of the OpenSearch
   nodes — needs an in-cluster Prometheus first (§2). Open items: §7.
-- **Phase 4** — OBO: user-JWT passthrough agentgateway → MCP → OpenSearch,
+- **Phase 4** — end-user identity: user-JWT passthrough agentgateway → MCP → OpenSearch
+  (works on kind with `kagent/opensearch-obo-agent`), then true OBO with
+  Keycloak token exchange and required audiences
+  ([IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#user-token-passthrough-is-not-oauth-obo)),
   DLS on `acl_groups`, demo with two users. The kagent side is
   `RemoteMCPServer.spec.tokenPassthrough: true` on `/mcp/opensearch` (Go
   runtime only; label `kagent.dev/discovery: disabled`). The gateway and

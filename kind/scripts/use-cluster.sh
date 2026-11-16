@@ -1,0 +1,241 @@
+#!/bin/bash
+# ---------------------------------------------------------------------------
+# Switch this workstation between the LOCAL kind cluster (deploy-kind*.sh on
+# this machine) and the REMOTE kind cluster (same scripts run on the server).
+#
+#   use-cluster.sh local          kubectl -> ~/.kube/config_kind,   *.local -> 127.0.0.1
+#   use-cluster.sh remote         kubectl -> ~/.kube/config-remote, *.local -> $KIND_REMOTE_IP
+#   use-cluster.sh fetch-remote   copy the server's kubeconfig into ~/.kube/config-remote
+#                                 (run after every re-bootstrap of the remote cluster)
+#   use-cluster.sh status         show what is currently active
+#
+# What a switch touches:
+#   * ~/.kube/config becomes a symlink to the selected kubeconfig, so anything
+#     using the default path (KUBECONFIG=~/.kube/config in .profile and the VS
+#     Code workspace, k9s, ...) follows without re-sourcing a shell. Refuses to
+#     replace a real (non-symlink) ~/.kube/config that defines clusters.
+#   * A managed "# BEGIN/END devenv-kind" block in /etc/hosts and, on WSL, in the
+#     Windows hosts file (for Windows browsers; one UAC prompt per change). Any
+#     uncommented entries for the same hostnames outside the block (e.g. the
+#     127.0.0.1 lines scripts/bootstrap/deploy-*.sh append) are removed so the
+#     block is the single source of truth. Unchanged files are not rewritten.
+#
+# The local deploy scripts always use ~/.kube/config_kind explicitly, so running
+# them never touches the remote cluster, whichever mode is active.
+#
+# Env overrides:
+#   KIND_REMOTE_IP          server LAN IP (must be in kind-config.yaml certSANs) [192.168.1.47]
+#   KIND_REMOTE_SSH         scp source for fetch-remote               [stevenenglehardt@$KIND_REMOTE_IP]
+#   KIND_REMOTE_KUBECONFIG  kubeconfig path on the server, relative to its home [.kube/config_kind]
+# ---------------------------------------------------------------------------
+set -euo pipefail
+
+REMOTE_IP="${KIND_REMOTE_IP:-192.168.1.47}"
+REMOTE_SSH="${KIND_REMOTE_SSH:-stevenenglehardt@${REMOTE_IP}}"
+REMOTE_KUBECONFIG_PATH="${KIND_REMOTE_KUBECONFIG:-.kube/config_kind}"
+
+KUBE_DIR="$HOME/.kube"
+DEFAULT_KUBECONFIG="$KUBE_DIR/config"
+LOCAL_KUBECONFIG="$KUBE_DIR/config_kind"
+REMOTE_KUBECONFIG="$KUBE_DIR/config-remote"
+
+# Every hostname the kind environment serves through kgateway (kept in sync with
+# the /etc/hosts loops in scripts/bootstrap/deploy-{argo-cd,kagent,kafka,...}.sh).
+HOSTNAMES=(
+    kagent.local
+    cd.argo.local
+    workflows.argo.local
+    events.argo.local
+    iam.local
+    agentgateway.local
+    opensearch.local
+    polaris.local
+    spark.local
+    spark-connect.local
+    kafka.local
+    kafka-broker-0.local
+    kafka-broker-1.local
+    kafka-broker-2.local
+    kafka-oauth.local
+    kafka-oauth-broker-0.local
+    kafka-oauth-broker-1.local
+    kafka-oauth-broker-2.local
+)
+
+BEGIN_MARK="# BEGIN devenv-kind (managed by kind/scripts/use-cluster.sh)"
+END_MARK="# END devenv-kind"
+
+WIN_HOSTS="/mnt/c/Windows/System32/drivers/etc/hosts"
+WIN_HOSTS_W='C:\Windows\System32\drivers\etc\hosts'
+POWERSHELL="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+
+die() { echo "Error: $*" >&2; exit 1; }
+
+usage() {
+    sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+is_wsl() { [[ -f "$WIN_HOSTS" && -x "$POWERSHELL" ]] && grep -qi microsoft /proc/version 2>/dev/null; }
+
+# Reads a hosts file (LF) on stdin, writes it back with the managed block set to $1.
+render_hosts() {
+    local ip="$1" mode="$2"
+    awk -v ip="$ip" -v mode="$mode" -v names="${HOSTNAMES[*]}" \
+        -v begin="$BEGIN_MARK" -v end="$END_MARK" '
+        BEGIN { n = split(names, h, " "); for (i = 1; i <= n; i++) managed[h[i]] = 1 }
+        $0 == begin { skip = 1; next }
+        skip { if ($0 == end) skip = 0; next }
+        /^[[:space:]]*#/ || NF < 2 { lines[++c] = $0; next }
+        {
+            # Drop managed names from active entries; keep any other names on the line.
+            out = $1; kept = 0; dropped = 0
+            for (i = 2; i <= NF; i++) {
+                if ($i ~ /^#/) { for (j = i; j <= NF; j++) out = out " " $j; break }
+                if ($i in managed) { dropped = 1; continue }
+                out = out "\t" $i; kept++
+            }
+            if (!dropped) lines[++c] = $0
+            else if (kept) lines[++c] = out
+        }
+        END {
+            while (c > 0 && lines[c] ~ /^[[:space:]]*$/) c--
+            for (i = 1; i <= c; i++) print lines[i]
+            print ""
+            print begin
+            print "# mode: " mode
+            for (i = 1; i <= n; i++) print ip "\t" h[i]
+            print end
+        }'
+}
+
+update_linux_hosts() {
+    local ip="$1" mode="$2" new
+    new="$(mktemp)"
+    render_hosts "$ip" "$mode" < /etc/hosts > "$new"
+    if cmp -s "$new" /etc/hosts; then
+        echo "  /etc/hosts already up to date."
+    else
+        echo "  Updating /etc/hosts (sudo)..."
+        sudo tee /etc/hosts < "$new" > /dev/null
+    fi
+    rm -f "$new"
+}
+
+update_windows_hosts() {
+    local ip="$1" mode="$2" new staged staged_w tmp_w inner enc
+    new="$(mktemp)"
+    tr -d '\r' < "$WIN_HOSTS" | render_hosts "$ip" "$mode" | sed 's/$/\r/' > "$new"
+    if cmp -s "$new" "$WIN_HOSTS"; then
+        echo "  Windows hosts already up to date."
+        rm -f "$new"
+        return
+    fi
+
+    # Stage the new file where an elevated Windows process can read it, then
+    # overwrite the hosts file in place (keeps its ACL) and flush the DNS cache.
+    tmp_w="$("$POWERSHELL" -NoProfile -Command '[IO.Path]::GetTempPath()' | tr -d '\r\n')"
+    staged="$(wslpath -u "$tmp_w")/devenv-kind-hosts.$$"
+    cp "$new" "$staged"
+    staged_w="$(wslpath -w "$staged")"
+    inner="\$ErrorActionPreference = 'Stop'
+\$f = Get-Item -LiteralPath '$WIN_HOSTS_W' -Force
+\$ro = \$f.IsReadOnly
+Copy-Item -LiteralPath '$WIN_HOSTS_W' -Destination '$WIN_HOSTS_W.devenv.bak' -Force
+if (\$ro) { \$f.IsReadOnly = \$false }
+[IO.File]::WriteAllBytes('$WIN_HOSTS_W', [IO.File]::ReadAllBytes('$staged_w'))
+if (\$ro) { \$f.IsReadOnly = \$true }
+ipconfig /flushdns | Out-Null"
+    enc="$(printf '%s' "$inner" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
+
+    echo "  Updating Windows hosts (approve the UAC prompt)..."
+    "$POWERSHELL" -NoProfile -Command \
+        "Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','$enc'" \
+        || { rm -f "$staged" "$new"; die "elevation was cancelled or failed; Windows hosts unchanged."; }
+    rm -f "$staged"
+
+    if cmp -s "$new" "$WIN_HOSTS"; then
+        echo "  Windows hosts updated (backup: $WIN_HOSTS_W.devenv.bak; DNS cache flushed)."
+    else
+        rm -f "$new"
+        die "Windows hosts was not updated (check $WIN_HOSTS_W manually)."
+    fi
+    rm -f "$new"
+}
+
+link_kubeconfig() {
+    local target="$1"
+    [[ -f "$target" ]] || die "$target not found${2:+ — $2}"
+    if [[ -e "$DEFAULT_KUBECONFIG" && ! -L "$DEFAULT_KUBECONFIG" ]]; then
+        if grep -qE '^[[:space:]]*server:' "$DEFAULT_KUBECONFIG"; then
+            die "$DEFAULT_KUBECONFIG is a real kubeconfig with clusters; move it aside first."
+        fi
+        mv "$DEFAULT_KUBECONFIG" "$DEFAULT_KUBECONFIG.pre-use-cluster"
+    fi
+    ln -sfn "$target" "$DEFAULT_KUBECONFIG"
+    echo "  $DEFAULT_KUBECONFIG -> $target"
+}
+
+check_api() {
+    command -v kubectl > /dev/null 2>&1 || return 0
+    if kubectl --kubeconfig "$1" --request-timeout=5s get --raw /version > /dev/null 2>&1; then
+        echo "  API server reachable."
+    else
+        echo "  WARNING: API server not reachable with $1 (cluster down, or kubeconfig stale?)."
+    fi
+}
+
+switch_to() {
+    local mode="$1" ip kubeconfig hint=""
+    case "$mode" in
+        local)  ip=127.0.0.1;    kubeconfig="$LOCAL_KUBECONFIG";  hint="create the local cluster with kind/scripts/deploy-kind-argocd.sh" ;;
+        remote) ip="$REMOTE_IP"; kubeconfig="$REMOTE_KUBECONFIG"; hint="run '$0 fetch-remote' first" ;;
+    esac
+    echo "Switching to $mode kind cluster ($ip)..."
+    link_kubeconfig "$kubeconfig" "$hint"
+    update_linux_hosts "$ip" "$mode"
+    if is_wsl; then update_windows_hosts "$ip" "$mode"; fi
+    check_api "$kubeconfig"
+    echo "Done. New shells and the VS Code terminal use KUBECONFIG=~/.kube/config."
+    # A child process cannot change the calling shell's environment.
+    if [[ -n "${KUBECONFIG:-}" && "$KUBECONFIG" != "$DEFAULT_KUBECONFIG" ]]; then
+        echo "NOTE: this shell still has KUBECONFIG=$KUBECONFIG, which overrides the switch. Run:"
+        echo "  export KUBECONFIG=\$HOME/.kube/config"
+    fi
+}
+
+fetch_remote() {
+    local tmp
+    mkdir -p "$KUBE_DIR"
+    tmp="$(mktemp "$KUBE_DIR/.config-remote.XXXXXX")"
+    echo "Copying $REMOTE_SSH:$REMOTE_KUBECONFIG_PATH -> $REMOTE_KUBECONFIG ..."
+    scp -q "$REMOTE_SSH:$REMOTE_KUBECONFIG_PATH" "$tmp" || { rm -f "$tmp"; die "scp failed."; }
+    # kind writes the API server as 0.0.0.0/127.0.0.1; point it at the server's
+    # LAN IP. No tls-server-name needed: kind-config.yaml adds that IP to certSANs.
+    sed -i -E "s#server: https://[^:]+:6443#server: https://${REMOTE_IP}:6443#" "$tmp"
+    chmod 600 "$tmp"
+    mv "$tmp" "$REMOTE_KUBECONFIG"
+    check_api "$REMOTE_KUBECONFIG"
+}
+
+status() {
+    local active="(not a symlink)" hosts_ip
+    [[ -L "$DEFAULT_KUBECONFIG" ]] && active="$(readlink "$DEFAULT_KUBECONFIG")"
+    echo "kubeconfig : $DEFAULT_KUBECONFIG -> $active (KUBECONFIG in this shell: ${KUBECONFIG:-<unset>})"
+    hosts_ip="$(awk -v b="$BEGIN_MARK" '$0 == b {f = 1} f && $2 == "iam.local" {print $1; exit}' /etc/hosts)"
+    echo "/etc/hosts : ${hosts_ip:-no managed block}"
+    if is_wsl; then
+        hosts_ip="$(tr -d '\r' < "$WIN_HOSTS" | awk -v b="$BEGIN_MARK" '$0 == b {f = 1} f && $2 == "iam.local" {print $1; exit}')"
+        echo "Windows    : ${hosts_ip:-no managed block}"
+    fi
+    [[ -L "$DEFAULT_KUBECONFIG" ]] && check_api "$DEFAULT_KUBECONFIG"
+    return 0
+}
+
+case "${1:-}" in
+    local | remote) switch_to "$1" ;;
+    fetch-remote)   fetch_remote ;;
+    status)         status ;;
+    -h | --help)    usage 0 ;;
+    *)              usage 1 ;;
+esac

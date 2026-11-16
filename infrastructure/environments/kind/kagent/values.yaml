@@ -96,6 +96,11 @@ config:
     # Must equal substrate's ateApi.actorJWTIssuer (substrate-values.yaml).
     actorJwtIssuer: https://idp.ate-system.svc
   # Every agent runtime must declare CPU + memory limits (Substrate requires both).
+  # Idle sessions, and their suspended Substrate actors, are deleted after 3
+  # days without activity (chart default 7 days; 0s disables). Protobuf
+  # Duration: seconds with an `s` suffix.
+  sessions:
+    idleTtl: 259200s
   runtimeDefaults:
     cpu: "1"
     memory: 1Gi

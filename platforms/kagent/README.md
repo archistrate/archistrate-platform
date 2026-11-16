@@ -321,7 +321,7 @@ How identities flow, verified against the kagent 1.0.0 source:
 - **Consequence:** an actor-identity agent's downstream access is available to
   every `kagent-user`. Keep such agents to what all of them may do.
 
-**Pattern A — one agent, each user's own permissions (OBO).** Point a
+**Pattern A — one agent, each user's own permissions (user token passthrough).** Point a
 `RemoteMCPServer` at the Keycloak route with the caller's token:
 
 ```yaml
@@ -333,7 +333,7 @@ metadata:
   labels:
     kagent.dev/discovery: disabled   # the controller has no caller token
 spec:
-  description: OpenSearch MCP as the calling user (OBO)
+  description: OpenSearch MCP as the calling user (token passthrough)
   url: http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/opensearch
   protocol: STREAMABLE_HTTP
   tokenPassthrough: true
@@ -345,7 +345,13 @@ agentgateway's route policy, a `backend.mcp.authorization` tool policy on
 - Go runtime only: the `kagent` Harness (`golang-adk`). The Claude and Codex
   harnesses reject it.
 - An agent can't mix it with servers on the same origin that don't opt in, so
-  an OBO agent can't also use the `actorJwt` routes on `agentgateway:8080`.
+  a passthrough agent can't also use the `actorJwt` routes on
+  `agentgateway:8080`.
+- It is **not OAuth OBO**: kagent forwards the same token (`aud=kagent`, all
+  of the user's groups) instead of exchanging it at Keycloak for a token meant
+  for the downstream service. It works because agentgateway and OpenSearch
+  don't check the audience. Token exchange is the hardening path
+  ([IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#user-token-passthrough-is-not-oauth-obo)).
 - Requests without a user token fail, tools are discovered on first use, and
   a turn that outlives the 5-minute token gets 401s.
 - The user's token is used inside the sandbox, so a prompt-injected agent can
@@ -523,6 +529,14 @@ kubectl -n kagent get agents.api.kagent.dev,harnesses,workerpools,remotemcpserve
 
 ## Operations / gotchas
 
+- **Session and actor lifecycle:** every kagent session runs as one Substrate
+  actor (`session-<id>` in the Agent's namespace = atespace). kagent suspends
+  it (snapshot, worker released) as soon as each turn settles, and resumes it
+  on the next message. Sessions idle longer than `config.sessions.idleTtl`
+  are deleted together with their actor: **3 days** here (`259200s` in
+  every env's `kagent/values.yaml`; chart default 7 days, `0s` disables),
+  checked every minute. Deleting a session in the UI or API deletes its actor
+  too; avoid `kubectl ate delete actor`, which leaves the session dangling.
 - **Upgrades:** bump the chart pin in [registry.yaml](../../infrastructure/registry.yaml),
   re-vendor with `scripts/staging/mirror-charts.sh kagent`, and bump the image
   tags in [images/kagent/images.yaml](../../infrastructure/images/kagent/images.yaml)

@@ -71,7 +71,7 @@ product only checks a different group or role in the token.
 | kagent (`https://kagent.local`) | `kagent-users` | denied by oauth2-proxy | — |
 | agentgateway UI (`https://agentgateway.local`) | `agentgateway-ui-users` | denied by oauth2-proxy | — |
 | OpenSearch Dashboards (`https://opensearch.local`) | `opensearch-admins` (all access) or `opensearch-users` (read-only) | no OpenSearch role, so no data | — |
-| Knowledge base (`rag-*`) through an OBO agent or `/mcp/opensearch*` | `opensearch-rag-readers` (search), or `opensearch-admins` | agentgateway 403; the agent gets no tools | plus `kagent-users` to use kagent |
+| Knowledge base (`rag-*`) through a user-token-passthrough agent or `/mcp/opensearch*` | `opensearch-rag-readers` (search), or `opensearch-admins` | agentgateway 403; the agent gets no tools | plus `kagent-users` to use kagent |
 | Spark History Server (`https://spark.local`) | `spark-users` or `lakehouse-admins` | denied by oauth2-proxy | — |
 | Spark Connect (`spark-connect.local`, gRPC) | `spark-users` or `lakehouse-admins` | `PERMISSION_DENIED` | token via `scripts/spark/spark-connect-token.sh` (device flow) |
 | Polaris (`https://polaris.local/api/...`) | `lakehouse-admins` (admin) or `spark-users` (reader) | 403 | **plus** a Polaris principal named after the username (`polaris.json` or `polaris_principal`) |
@@ -302,7 +302,7 @@ sequenceDiagram
   S->>S: egress allow-list, mint Actor JWT for THIS actor
   S->>M: Bearer Actor JWT (no user identity)
   M->>M: authorize actor/kagent/<actor>
-  Note over A,M: tokenPassthrough server instead: the runtime sends the USER's token (OBO, §7.6)
+  Note over A,M: tokenPassthrough server instead: the runtime sends the USER's token (user token passthrough, §7.6)
 ```
 
 **What this means:**
@@ -315,7 +315,7 @@ sequenceDiagram
   router, which authenticates the **controller** and does not use them.
   Tools on `actorJwt` servers (all of the platform's today) see only the
   Actor JWT. A `tokenPassthrough` server receives the user's token instead
-  (OBO, §7.6). agentgateway strips any `X-User-Id` / `X-Agent-Name` a browser
+  (user token passthrough, §7.6). agentgateway strips any `X-User-Id` / `X-Agent-Name` a browser
   sends, so the controller sets them itself.
 - **Substrate does not decide what tools or data an agent may use.** It
   enforces the sandbox and the network: an actor can only reach the origins
@@ -333,8 +333,8 @@ sequenceDiagram
   `kagent-user` can invoke every Agent, and the agent's tool calls carry the
   agent's identity, not the user's. Treat an agent's downstream access as
   available to **every** kagent user (the confused-deputy risk). For an
-  agent that needs more access than every kagent user should have, use OBO or
-  a custom authorizer (§7.6).
+  agent that needs more access than every kagent user should have, use user
+  token passthrough or a custom authorizer (§7.6).
   - A separate namespace (= atespace) only lets relying parties authorize
     that agent **differently from other agents** (§7.4). It does **not**
     restrict which users can invoke it.
@@ -342,11 +342,12 @@ sequenceDiagram
   kagent's `AgentIdentityService/ResolveAgentIdentity` maps an Actor JWT to
   its Agent and Session, and kagent stores each Session with its owner's user
   id. That is audit, not authorization.
-- **On behalf of the user (OBO)** is supported by kagent 1.0.0
-  (`RemoteMCPServer.spec.tokenPassthrough`) and verified on kind with the
-  example agent `kagent/opensearch-obo-agent`. The tool receives the user's
-  Keycloak token, so agentgateway and the data store authorize the **user**
-  instead of the agent. See §7.6.
+- **Acting as the user (user token passthrough)** is supported by kagent
+  1.0.0 (`RemoteMCPServer.spec.tokenPassthrough`) and verified on kind with
+  the example agent `kagent/opensearch-obo-agent`. The tool receives the
+  user's Keycloak token, so agentgateway and the data store authorize the
+  **user** instead of the agent. This is identity propagation, not OAuth OBO
+  (token exchange); see §7.6.
 
 ### 7.2 kagent agents (Substrate actors): nothing to bootstrap
 
@@ -375,8 +376,8 @@ every (re)bootstrap, and everything else is in Git:
   [AUTH.md §4.5](AUTH.md#45-kagent--mcp-tools--per-agent-actor-jwt--token-passthrough)),
   not Keycloak's.
 - **People using kagent** need group `kagent-users` (§3). By default agents
-  act as themselves (`actorJwt`). An agent acts on behalf of the user only
-  for `tokenPassthrough` servers (§7.6, Pattern A).
+  act as themselves (`actorJwt`). An agent acts as the user only for
+  `tokenPassthrough` servers (§7.6, Pattern A).
 - **An agent outside kagent** (laptop agent, CI job, external A2A peer) is a
   normal **M2M client** (§6). Create it with `m2m_client` and give it realm
   roles. §7.4 applies to it unchanged.
@@ -577,7 +578,7 @@ in its source):
 | --- | --- | --- |
 | Who may use kagent at all? | group `kagent-users` (oauth2-proxy + agentgateway CEL) | in place |
 | Which tools and data may an **agent** use, whoever calls it? | Actor JWT + agentgateway route and tool policies per atespace, data-store roles (§7.4, §7.5) | in place (per namespace) |
-| Which tools and data may a **user** reach through an agent? | **OBO**: `RemoteMCPServer.spec.tokenPassthrough`, so the tool receives the user's token, plus agentgateway policies on `jwt.groups` and data-store roles | verified on kind: example `kagent/opensearch-obo-agent` (Pattern A) |
+| Which tools and data may a **user** reach through an agent? | **User token passthrough**: `RemoteMCPServer.spec.tokenPassthrough`, so the tool receives the user's token, plus agentgateway policies on `jwt.groups` and data-store roles | verified on kind: example `kagent/opensearch-obo-agent` (Pattern A) |
 | Which **agents** may a user see and start? | kagent's pluggable `Authorizer` (design EP-1270): `list`/`get Agent` and `create Session` are checked with the Agent's namespace and name | the stock controller uses `NoopAuthorizer`, so this needs a custom build (Pattern B) or one kagent install per audience |
 
 **Not possible at the gateway.** Per-agent rules can't go on the kagent API
@@ -585,7 +586,7 @@ route. The UI uses gRPC/Connect, `SessionService/CreateSession` carries the
 Agent in the request body, and follow-up messages name only the Session. So
 an agentgateway CEL rule can't tell which Agent a request is for.
 
-#### Pattern A: one agent, each user's own permissions (OBO)
+#### Pattern A: one agent, each user's own permissions (user token passthrough)
 
 The agent forwards the **caller's** Keycloak token to the MCP server. Tool and
 data authorization then follow the user's groups, and the same agent gives a
@@ -604,7 +605,7 @@ data authorization then follow the user's groups, and the same agent gives a
      labels:
        kagent.dev/discovery: disabled
    spec:
-     description: OpenSearch MCP as the calling user (OBO)
+     description: OpenSearch MCP as the calling user (token passthrough)
      url: http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/opensearch
      protocol: STREAMABLE_HTTP
      tokenPassthrough: true
@@ -640,7 +641,7 @@ Caveats (from kagent's credential-injection design and source):
   token gets 401s.
 - **One origin, one credential mode.** kagent rejects an agent whose
   passthrough server shares an origin with a server that didn't opt in. All
-  of the platform's MCP servers sit on `agentgateway:8080`, so an OBO agent
+  of the platform's MCP servers sit on `agentgateway:8080`, so a passthrough agent
   can't also use the `actorJwt` servers (`/mcp/actors/*`) unless those are
   published on a different origin.
 - **One MCP session per server** in the runtime. Its SSE stream and teardown
@@ -658,7 +659,55 @@ The same question went to the same agent as three users:
 | reader (`kagent-users`, `opensearch-rag-readers`) | 200 | cited answer |
 | no access (`kagent-users` only) | **403** on both routes | "can't access the knowledge base from your account" |
 
-#### Set up OBO access for people
+#### User token passthrough is not OAuth OBO
+
+In the OAuth sense, **on-behalf-of (OBO)** means a middle tier **exchanges**
+the incoming user token at the identity provider for a **new** token for the
+downstream service (RFC 8693 token exchange; Microsoft's "OBO flow"). Pattern A
+does something simpler: it **forwards the same token**.
+
+| | User token passthrough (Pattern A, today) | OAuth OBO / token exchange |
+| --- | --- | --- |
+| Mechanism | the runtime forwards the incoming token unchanged (`tokenPassthrough`) | the middle tier trades it at Keycloak for a new token |
+| Audience | unchanged: `aud=kagent` (issued for the kagent UI) | the downstream service, e.g. `aud=opensearch` |
+| Scope | everything the user's token carries (all `groups`) | narrowed to what the downstream service needs |
+| Who is calling | the downstream sees only the user | the user as `sub`, the calling service as actor (`act` claim) |
+| Downstream check | must accept a token issued for **another** audience | can require `aud` = itself |
+| Leaked token | usable wherever it's accepted, until it expires | usable only at that one downstream service |
+
+**Why passthrough works here, and the risk.** It works only because neither
+hop checks the audience: agentgateway's Keycloak JWT policy has `audiences`
+unset ([AUTH.md §7](AUTH.md#7-known-gaps--hardening-backlog)), and OpenSearch's
+`openid_keycloak_auth_domain` checks issuer and signature, not audience. A token
+the browser obtained for kagent is therefore accepted by agentgateway and
+OpenSearch, and so is a stolen copy.
+
+**Hardening path to true OBO (not implemented):**
+
+1. **Keycloak**: enable standard token exchange on a confidential client that
+   performs the exchange, and define the downstream audience (for example a
+   client `opensearch`). The exchange is a token request with
+   `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`,
+   `subject_token=<user token>` and `audience=opensearch`. Check the Keycloak
+   26.7 token-exchange documentation for the client and audience rules.
+2. **Something in the chain must exchange.** kagent 1.0.0's runtime only
+   passes tokens through. Candidates: agentgateway backend auth on the MCP
+   route (only if the deployed agentgateway version supports token exchange),
+   the MCP server, or kagent's "gateway token passthrough" hook in a custom
+   embedding program, which could exchange at Substrate's egress gateway so
+   the sandbox never sees the user's token.
+3. **Then require the audience downstream**: `audiences: [opensearch]` on the
+   agentgateway route policy and a required audience in OpenSearch's Keycloak
+   auth domain. Forwarded `aud=kagent` tokens are then rejected; only exchanged
+   tokens work.
+
+The user-visible result (per-user tools and data) is the same either way.
+Token exchange adds audience isolation, narrower scope and an auditable
+delegation chain. The example's resource names (`opensearch-obo-agent`,
+`opensearch-obo`, `opensearch-ml-obo`) predate this distinction; they use
+passthrough.
+
+#### Set up per-user access for people
 
 1. **Grant the data role through a group.** For the knowledge base that's
    `opensearch-rag-readers` (realm role `opensearch-rag-reader`), plus
@@ -758,8 +807,9 @@ needs one of:
 
 1. Keep every **actor-identity** agent limited to what all `kagent-users`
    may do (shared knowledge bases, read-only tools), as today.
-2. For user-specific or sensitive data, build **OBO agents** (Pattern A), so
-   access follows each user's own groups.
+2. For user-specific or sensitive data, build **user-token-passthrough
+   agents** (Pattern A), so access follows each user's own groups. Plan the
+   token-exchange hardening before using them for anything sensitive.
 3. If users must not even **see** some agents, choose between a custom
    `Authorizer` and a separate kagent installation (Pattern B).
 
@@ -812,7 +862,7 @@ bypassed (§7.5, step 1).
 | How every component authenticates and authorizes; known gaps | [AUTH.md](AUTH.md) (summary §1; kagent §3.3–§3.4; agent → MCP §4.5; OpenSearch identities §4.4; gaps §7) |
 | kagent SSO, actor JWTs, users vs agents vs tools (Patterns A and B) | [platforms/kagent/README.md](../platforms/kagent/README.md#users-agents-and-tools-who-may-do-what) |
 | Substrate auth, actor JWTs, access policies, egress least privilege | [platforms/substrate/README.md §4](../platforms/substrate/README.md#4-authentication-and-authorization), [TODO.md](../platforms/substrate/TODO.md) |
-| OpenSearch roles, MCP servers, OBO roadmap | [platforms/opensearch/README.md](../platforms/opensearch/README.md) |
+| OpenSearch roles, MCP servers, end-user identity roadmap | [platforms/opensearch/README.md](../platforms/opensearch/README.md) |
 | Keycloak realm, product clients, realm sync | [platforms/keycloak/README.md](../platforms/keycloak/README.md) |
 | Polaris principals and catalog roles | [platforms/polaris/README.md](../platforms/polaris/README.md) |
 | Argo Workflows SSO | [platforms/argo-workflows/README.md](../platforms/argo-workflows/README.md) |

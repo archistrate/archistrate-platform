@@ -130,7 +130,7 @@ spec:
       - name: opensearch-users
         realmRoles:
           - opensearch-user
-      # Knowledge-base (rag-*) search for PEOPLE, e.g. through an OBO agent
+      # Knowledge-base (rag-*) search for PEOPLE, e.g. through a user-token-passthrough agent
       # (kagent opensearch-obo-agent) or the /mcp/opensearch* routes.
       - name: opensearch-rag-readers
         realmRoles:

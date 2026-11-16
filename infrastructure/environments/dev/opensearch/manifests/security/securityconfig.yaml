@@ -20,7 +20,7 @@
 #   1 clientcert       mTLS client certs from ClusterIssuer platform-internal-ca;
 #                      username = cert CN (config Job, Data Prepper)
 #   2 openid_keycloak  Keycloak realm `platform` JWTs — Dashboards SSO, client-
-#                      credentials M2M, and end-user (OBO) tokens. Backend roles
+#                      credentials M2M, and forwarded end-user tokens. Backend roles
 #                      from the `groups` claim (microprofile-jwt scope).
 #   3 openid_kubernetes  Kubernetes ServiceAccount JWTs (projected token,
 #                      audience `opensearch`) — the Dremio pattern, zero secrets.
@@ -78,7 +78,7 @@ stringData:
             authentication_backend:
               type: noop
           openid_keycloak_auth_domain:
-            description: "Keycloak realm platform: Dashboards SSO, client-credentials M2M, OBO user tokens"
+            description: "Keycloak realm platform: Dashboards SSO, client-credentials M2M, forwarded user tokens"
             http_enabled: true
             transport_enabled: false
             order: 2

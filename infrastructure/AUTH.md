@@ -590,7 +590,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 0 | `basic_internal_auth_domain` | `admin`, `kibanaserver` only | break-glass, operator API, Dashboards server |
 | 1 | `clientcert_auth_domain` | cert CN (e.g. `opensearch-config`) | platform config Job, ingestion (Data Prepper, phase 2) |
-| 2 | `openid_keycloak_auth_domain` | `preferred_username`; roles from `groups` | Dashboards users, client-credentials agents/MCP, OBO user tokens via kagent `tokenPassthrough` (Pattern A; kind example `opensearch-obo-agent`) |
+| 2 | `openid_keycloak_auth_domain` | `preferred_username`; roles from `groups` | Dashboards users, client-credentials agents/MCP, end-user tokens forwarded by kagent `tokenPassthrough` (Pattern A, user token passthrough; kind example `opensearch-obo-agent`) |
 | 3 | `openid_kubernetes_auth_domain` | `system:serviceaccount:<ns>:<sa>`; `required_audience: opensearch` | pods with a projected token (Dremio pattern) |
 | 4 | `openid_substrate_actor_auth_domain` | `actor/<atespace>/<actor>` (`sub`); `required_audience: opensearch`; issuer `https://idp.ate-system.svc` | kagent agents, each as its own actor (§4.5); `platform_rag_read` maps users `actor/kagent/*` |
 
@@ -665,7 +665,7 @@ Session. Per-agent authorization is a follow-up
 user calls it, so it must only do what every `kagent-user` may do. Two patterns
 go further ([IDENTITIES.md §7.6](IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)):
 
-- **Pattern A, OBO.** `RemoteMCPServer.spec.tokenPassthrough: true` on the
+- **Pattern A, user token passthrough.** `RemoteMCPServer.spec.tokenPassthrough: true` on the
   Keycloak route `/mcp/opensearch` (label `kagent.dev/discovery: disabled`).
   The Go runtime forwards the **calling user's** Keycloak token, so the
   route's role check, a `backend.mcp.authorization` tool policy on
@@ -673,7 +673,12 @@ go further ([IDENTITIES.md §7.6](IDENTITIES.md#76-per-user-access-to-agents-and
   supports it (mutually exclusive with `actorJwt` per server, and it can't
   share an origin with servers that don't opt in). Verified on kind with the
   example `kagent/opensearch-obo-agent`: a reader (`opensearch-rag-readers`)
-  and an admin got cited answers; a `kagent-users`-only user got 403.
+  and an admin got cited answers; a `kagent-users`-only user got 403. This is
+  **not OAuth OBO**: the same token (`aud=kagent`, all of the user's groups)
+  is forwarded, and it is accepted only because agentgateway and OpenSearch
+  don't check the audience. True OBO exchanges it at Keycloak (RFC 8693) for an
+  `opensearch`-audience token; that hardening path is in
+  [IDENTITIES.md §7.6](IDENTITIES.md#user-token-passthrough-is-not-oauth-obo).
 - **Pattern B, per-user Agent access.** Separate agents per audience, each in
   its own namespace (= atespace, authorized at agentgateway). Restricting
   **who may start** them needs a custom kagent `Authorizer` (it sees the
@@ -932,13 +937,19 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
   upstream controller-side validation when available. (Agents' actor JWTs are
   verified.)
 - kagent has no per-user authorization (`NoopAuthorizer`): every `kagent-user`
-  can see and start every Agent. Per-user tool and data access needs OBO, and
+  can see and start every Agent. Per-user tool and data access needs user
+  token passthrough (or, hardened, token exchange), and
   per-user Agent access needs a custom `Authorizer` or a kagent installation
   per audience ([IDENTITIES.md §7.6](IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)).
 - The user's token reaches every agent runtime on each request (A2A
   metadata), even for agents that never use it. A compromised runtime could
   replay it until it expires. kagent's "gateway token passthrough" keeps it out
   of runtimes, but only in an embedding program.
+- Per-user agent access (Pattern A) is user **token passthrough**, not OAuth
+  OBO: the forwarded token keeps `aud=kagent` and all of the user's groups, and
+  works only because agentgateway and OpenSearch accept any audience. Harden
+  with Keycloak token exchange plus required audiences
+  ([IDENTITIES.md §7.6](IDENTITIES.md#user-token-passthrough-is-not-oauth-obo)).
 - agentgateway East/West: `audiences` unset; CEL authorization on the kagent
   controller and OpenSearch MCP routes so far. The LLM-egress route accepts
   API keys (static-header clients) — keys are per client and revocable.
@@ -975,8 +986,9 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
   on `sync-keycloak-realm.sh` (operator admin API v2 limitations).
 - OpenSearch: Keycloak-JWT domain and Dashboards SSO not yet verified on the full
   kind cluster; Dashboards in-cluster hop is HTTP (NetworkPolicy-restricted);
-  operator uses basic `admin` (mTLS `operatorClientCert` possible); OBO + DLS is
-  phase 4; the platform root CA key lives in a Kubernetes Secret (prod: external
+  operator uses basic `admin` (mTLS `operatorClientCert` possible); end-user
+  identity (token passthrough works on kind; token exchange for true OBO) + DLS
+  is phase 4; the platform root CA key lives in a Kubernetes Secret (prod: external
   issuer).
 
 ---

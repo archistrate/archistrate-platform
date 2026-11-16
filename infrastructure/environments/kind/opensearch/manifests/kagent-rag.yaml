@@ -15,7 +15,8 @@
 #     -> MCP server -> OpenSearch (openid_substrate_actor_auth_domain): tools
 #        run as actor/kagent/<actor> => platform_rag_read on rag-*.
 #
-#   Agent opensearch-obo-agent (kind only; the CALLING USER's identity, OBO)
+#   Agent opensearch-obo-agent (kind only; the CALLING USER's identity via
+#   user token passthrough, not OAuth token exchange)
 #     -> RemoteMCPServer opensearch-ml-obo / opensearch-obo (tokenPassthrough)
 #     -> agentgateway /mcp/opensearch-ml | /mcp/opensearch (Keycloak JWT +
 #        opensearch-rag-reader/-writer/opensearch-admin) -> OpenSearch as the
@@ -135,7 +136,8 @@ spec:
               - CountTool
 ---
 # ===========================================================================
-# Pattern A — the same knowledge base AS THE CALLING USER (OBO).
+# Pattern A — the same knowledge base AS THE CALLING USER (user token
+# passthrough; the `-obo` names predate the distinction from OAuth OBO).
 # ===========================================================================
 # kagent forwards the caller's Keycloak token to the runtime with every
 # request; `tokenPassthrough` makes the Go runtime send it to these servers
@@ -144,7 +146,10 @@ spec:
 # authorize the USER: opensearch-rag-reader / -writer / opensearch-admin get the
 # tools, a kagent user without those roles gets 403 (the agent then has no
 # tools). Every server on an origin must opt in (agentgateway:8080 here), so an
-# OBO agent cannot also use the /mcp/actors/* servers.
+# passthrough agent cannot also use the /mcp/actors/* servers. Not OAuth OBO:
+# the same token (aud=kagent) is forwarded rather than exchanged for an
+# opensearch-audience token; it is accepted because agentgateway and OpenSearch
+# don't check the audience (hardening: IDENTITIES.md §7.6).
 # Discovery is disabled: the controller has no caller token. Go runtime
 # (kagent Harness) only. Verified on kind (scripts/kagent/invoke-agent-as.sh):
 # platform-admin (opensearch-admin) and a kagent-users + opensearch-rag-readers
@@ -199,7 +204,7 @@ spec:
     inline:
       description: >-
         Knowledge-base assistant that searches OpenSearch AS THE CALLING USER
-        (OBO): each user only gets the tools and documents their own Keycloak
+        (user token passthrough): each user only gets the tools and documents their own Keycloak
         roles allow.
       modelConfig:
         name: default-model-config

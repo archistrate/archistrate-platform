@@ -276,7 +276,7 @@ Agent actor ──(placeholder)──▶ atenet-egress ──Bearer <actor JWT, 
 - **Substrate never authorizes end users.** It authenticates the kagent
   controller (SPIFFE) and the actors. The user's bearer token and `X-User-Id`
   do pass through the router to the runtime as A2A metadata, but Substrate
-  does not inspect them. Per-user tool and data access is OBO
+  does not inspect them. Per-user tool and data access is user token passthrough
   (`tokenPassthrough`, Pattern A). Which users may start which agents is
   kagent's `Authorizer` (Pattern B). See
   [IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice).

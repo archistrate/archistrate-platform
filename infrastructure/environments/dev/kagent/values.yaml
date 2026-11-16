@@ -85,6 +85,11 @@ config:
     apiEndpoint: dns:///api.ate-system.svc:443
     routerUrl: https://atenet-router.ate-system.svc:443
     actorJwtIssuer: https://idp.ate-system.svc
+  # Idle sessions, and their suspended Substrate actors, are deleted after 3
+  # days without activity (chart default 7 days; 0s disables). Protobuf
+  # Duration: seconds with an `s` suffix.
+  sessions:
+    idleTtl: 259200s
   runtimeDefaults:
     cpu: "1"
     memory: 1Gi

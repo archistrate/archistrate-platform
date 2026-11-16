@@ -331,7 +331,7 @@ Keycloak JWT sent to the REST API, which includes client-credentials agents.
 | --- | --- |
 | `opensearch-admin` (`opensearch-admins`) | `all_access` + `security_manager` |
 | `opensearch-user` (`opensearch-users`) | read-only (`readall`) + Dashboards |
-| `opensearch-rag-reader` (`opensearch-rag-readers`) | search the `rag-*` knowledge base (agents/MCP; people via OBO agents) |
+| `opensearch-rag-reader` (`opensearch-rag-readers`) | search the `rag-*` knowledge base (agents/MCP; people via user-token-passthrough agents) |
 | `opensearch-rag-writer` | read/write `rag-*` (ingestion) |
 | `opensearch-agent-memory` | read/write agent memories (agentic-memory container `platform-agents`) |
 
@@ -356,9 +356,12 @@ The `kagent` client is browser-SSO only (STANDARD). kagent **agents** no longer
 use a Keycloak service account for MCP tools: each agent authenticates with
 its own Substrate Actor JWT (issuer `https://idp.ate-system.svc`, see
 [platforms/substrate](../substrate/README.md#41-per-agent-identity-actor-jwts-for-downstream-services)).
-An agent can instead act as the **calling user** (OBO: the user's `kagent`
-client token, forwarded by `tokenPassthrough`). Per-user access then follows
-the user's groups, with no new client. Restricting which users may start which
+An agent can instead act as the **calling user** (user token passthrough: the
+user's own `kagent` client token is forwarded by `tokenPassthrough`). Per-user
+access then follows the user's groups, with no new client. This is not OAuth
+OBO: with token exchange, a client would trade that token at Keycloak for an
+`opensearch`-audience token (the hardening path in
+[IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#user-token-passthrough-is-not-oauth-obo)). Restricting which users may start which
 agents is not a Keycloak setting: kagent itself has no per-user authorization.
 See [IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice).
 **Cleanup on a realm that predates this change.** `sync-keycloak-realm.sh` is

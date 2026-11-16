@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
 # Invoke a kagent Agent AS a given Keycloak user, to test per-user behaviour
-# (OBO agents, IDENTITIES.md §7.6 Pattern A).
+# (user-token-passthrough agents, IDENTITIES.md §7.6 Pattern A).
 #
 # 1. Signs the user in through the `kagent` client's authorization-code flow
 #    (the same ID token oauth2-proxy forwards from the browser: aud=kagent,

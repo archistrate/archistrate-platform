@@ -74,6 +74,21 @@ docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c '
   rm -rf /data/strimzi-kafka-data/node-0/* /data/strimzi-kafka-data/node-1/* /data/strimzi-kafka-data/node-2/* \
          /data/argo-events-jetstream-data/node-0/* /data/argo-events-jetstream-data/node-1/* /data/argo-events-jetstream-data/node-2/*' 2>/dev/null || true
 
+# --- Host kernel prerequisite: inotify limits (multi-node kind) --------------
+# Every kind node's containerd/kubelet takes inotify instances from the HOST
+# kernel; the common Linux/WSL default of 128 runs out with 4 nodes (+ any other
+# kind cluster), and containerd then fails to load its CRI plugin ("failed to
+# create fsnotify watcher: too many open files") so kubeadm init times out.
+# https://kind.sigs.k8s.io/docs/user/known-issues/#pod-errors-due-to-too-many-open-files
+INOTIFY_INSTANCES=512
+INOTIFY_WATCHES=524288
+if [[ "$OSTYPE" != "darwin"* ]] && { (( $(sysctl -n fs.inotify.max_user_instances 2>/dev/null || echo 0) < INOTIFY_INSTANCES )) || (( $(sysctl -n fs.inotify.max_user_watches 2>/dev/null || echo 0) < INOTIFY_WATCHES )); }; then
+    echo "Raising inotify limits on the host (multi-node kind requirement; needs sudo)..."
+    sudo sysctl -w fs.inotify.max_user_instances=$INOTIFY_INSTANCES fs.inotify.max_user_watches=$INOTIFY_WATCHES
+    printf 'fs.inotify.max_user_instances=%s\nfs.inotify.max_user_watches=%s\n' "$INOTIFY_INSTANCES" "$INOTIFY_WATCHES" \
+        | sudo tee /etc/sysctl.d/99-kind-inotify.conf >/dev/null
+fi
+
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
 echo "$LOCAL_MOUNT"
 export LOCAL_MOUNT="$LOCAL_MOUNT"
@@ -140,6 +155,7 @@ reset_mounts
 echo ""
 echo "kind cluster + kgateway ready."
 echo "Watch:  KUBECONFIG=~/.kube/config_kind kubectl -n argocd get applicationsets,applications"
+echo "Make it the active cluster (kubectl + *.local hosts): $SCRIPT_DIR/use-cluster.sh local"
 
 echo "Configuring Docker container auto-restart policies..."
 CURRENT_CLUSTER=$(kind get clusters | head -n 1)
