@@ -16,8 +16,8 @@
 #   - issuer PINNED: engines fetch tokens from the CA-signed public Keycloak URL
 #     (https://iam.example.com), so every token carries that `iss`; keys are still
 #     read from the in-cluster Service (split-horizon: discovery off)
-#   - metrics: AMP scrapes the pod (prometheus.io annotations), no
-#     ServiceMonitor (no Prometheus Operator CRDs on EKS)
+#   - metrics: the chart's ServiceMonitor (label release: kube-prometheus-stack)
+#     for the in-cluster Prometheus of the monitoring tier
 # ---------------------------------------------------------------------------
 replicaCount: 3
 
@@ -121,7 +121,11 @@ metrics:
     environment: prod
 
 serviceMonitor:
-  enabled: false
+  enabled: true
+  interval: 30s
+  labels:
+    # kube-prometheus-stack (monitoring tier, prod-monitoring.yaml) selects on this.
+    release: kube-prometheus-stack
 
 logging:
   level: INFO

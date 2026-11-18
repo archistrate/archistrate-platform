@@ -25,10 +25,12 @@
 #   wave  3  argo-workflows   WorkflowTemplates spark-submit / -platform-smoke /
 #                             -kafka-to-lakehouse + platform defaults, delivered
 #                             into argo-workflows-system
+#   wave  4  monitoring       Grafana dashboard ConfigMaps (inert without Grafana)
+#   wave  4  podmonitors      PodMonitors (drivers, operator); chart renders them
+#                             only when the monitoring tier's CRDs exist
 #   wave  4  kafka            Strimzi cluster-CA copy for Kafka streaming
-# The wave-4 element is an optional integration: without the kafka tier it
-# degrades alone. Metrics: AMP scrapes driver/operator pods via prometheus.io
-# annotations; import products/spark/monitoring/dashboards/*.json into AMG.
+# The wave-4 elements are optional integrations: their absence (no monitoring
+# tier / no kafka tier) degrades only them, never the rest of the tier.
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
 #   - prod-polaris.yaml        Iceberg REST catalog `lakehouse` (principal
@@ -177,6 +179,29 @@ spec:
             valuesRef: values
             type: path
             path: infrastructure/environments/prod/spark/manifests/argo-workflows
+          - name: prod-spark-monitoring
+            namespace: spark
+            wave: "4"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/spark/manifests/monitoring
+          # PodMonitors: rendered only if the monitoring tier's CRDs exist
+          # (Capabilities guard), so this element is Healthy with or without it.
+          - name: prod-spark-podmonitors
+            namespace: spark
+            wave: "4"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/products/spark/monitoring/podmonitors
+            releaseName: spark-podmonitors
           - name: prod-spark-kafka
             namespace: spark
             wave: "4"

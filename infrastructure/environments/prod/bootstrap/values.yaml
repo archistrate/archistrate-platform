@@ -25,7 +25,7 @@ global:
 # applicationsets/; listed explicitly here for reviewability. Remove an entry to
 # hold a product back without deleting its file.
 applicationSets:
-  include: "{prod-shared-infra.yaml,prod-cert-manager.yaml,prod-postgres.yaml,prod-keycloak.yaml,prod-kafka.yaml,prod-substrate.yaml,prod-kagent.yaml,prod-agentgateway.yaml,prod-argo-workflows.yaml,prod-opensearch.yaml,prod-polaris.yaml,prod-spark.yaml}"
+  include: "{prod-shared-infra.yaml,prod-cert-manager.yaml,prod-postgres.yaml,prod-keycloak.yaml,prod-kafka.yaml,prod-substrate.yaml,prod-kagent.yaml,prod-agentgateway.yaml,prod-argo-workflows.yaml,prod-opensearch.yaml,prod-polaris.yaml,prod-spark.yaml,prod-monitoring.yaml}"
   exclude: ""
 
 # AppProject destination namespaces for prod (must include argocd).
@@ -66,6 +66,11 @@ project:
     # argo-workflows-system (both already listed).
     - spark-system
     - spark
+    # monitoring: Prometheus Operator (monitoring-system) + Prometheus,
+    # Alertmanager, Grafana and its CNPG database (monitoring). Its Keycloak
+    # client lands in the already-listed `keycloak`.
+    - monitoring-system
+    - monitoring
 
 # --- Scoped tenant AppProject(s) (bootstrap templates/additional-projects.yaml)
 # keycloak-tenant: the identity DATA-PLANE project. DEFAULT-DENY on cluster-

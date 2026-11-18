@@ -10,7 +10,10 @@
 #                        platform composition (pod-identity-role module).
 #   metrics-server, kube-state-metrics, prometheus-node-exporter — EKS community
 #                        add-ons: the Metrics API (HPA/VPA, kubectl top) plus
-#                        the exporters the AMP managed scraper collects.
+#                        the exporters the AMP managed scraper collects. The two
+#                        exporters are skipped (install_prometheus_exporters =
+#                        false) when the in-cluster kube-prometheus-stack (GitOps
+#                        monitoring tier) ships its own.
 #
 # Install the pod-identity-agent FIRST (others may rely on Pod Identity).
 # ---------------------------------------------------------------------------
@@ -58,7 +61,10 @@ resource "aws_eks_addon" "ebs_csi" {
 }
 
 resource "aws_eks_addon" "observability" {
-  for_each = toset(["metrics-server", "kube-state-metrics", "prometheus-node-exporter"])
+  for_each = toset(concat(
+    ["metrics-server"],
+    var.install_prometheus_exporters ? ["kube-state-metrics", "prometheus-node-exporter"] : [],
+  ))
 
   cluster_name  = var.cluster_name
   addon_name    = each.key

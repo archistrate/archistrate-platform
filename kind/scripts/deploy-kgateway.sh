@@ -29,6 +29,29 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 TLS_KEY="$DEVENV_DIR/tls.key"
 TLS_CERT="$DEVENV_DIR/tls.crt"
 
+# Every hostname the gateway serves. An existing cert missing ANY of them (e.g.
+# a product added after it was generated) is regenerated.
+TLS_DNS_NAMES=(
+    distributed.local kagent.local iam.local '*.argo.local' cd.argo.local
+    workflows.argo.local events.argo.local agentgateway.local opensearch.local
+    polaris.local spark.local spark-connect.local grafana.local
+)
+TLS_SAN="$(printf 'DNS:%s,' "${TLS_DNS_NAMES[@]}")"
+TLS_SAN="${TLS_SAN%,}"
+
+tls_cert_covers_all_names() {
+    local sans name
+    sans="$(openssl x509 -noout -ext subjectAltName -in "$TLS_CERT" 2>/dev/null)" || return 1
+    for name in "${TLS_DNS_NAMES[@]}"; do
+        grep -qF "DNS:${name}" <<<"$sans" || return 1
+    done
+}
+
+if [[ -f "$TLS_KEY" && -f "$TLS_CERT" ]] && ! tls_cert_covers_all_names; then
+    echo "TLS certificate at $TLS_CERT is missing gateway hostnames; regenerating..."
+    rm -f "$TLS_KEY" "$TLS_CERT"
+fi
+
 if [[ ! -f "$TLS_KEY" ]] || [[ ! -f "$TLS_CERT" ]]; then
     echo "Creating self-signed TLS certificate (3650 days)..."
     openssl req -x509 -newkey rsa:4096 \
@@ -38,7 +61,7 @@ if [[ ! -f "$TLS_KEY" ]] || [[ ! -f "$TLS_CERT" ]]; then
         -nodes \
         -sha256 \
         -subj "/CN=distributed.local" \
-        -addext "subjectAltName=DNS:distributed.local,DNS:kagent.local,DNS:iam.local,DNS:*.argo.local,DNS:cd.argo.local,DNS:workflows.argo.local,DNS:events.argo.local,DNS:agentgateway.local,DNS:opensearch.local,DNS:polaris.local,DNS:spark.local,DNS:spark-connect.local"
+        -addext "subjectAltName=${TLS_SAN}"
     echo "TLS cert: $TLS_CERT"
     echo "TLS key:  $TLS_KEY"
 else

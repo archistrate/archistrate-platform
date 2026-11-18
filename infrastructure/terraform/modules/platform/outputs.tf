@@ -69,6 +69,7 @@ output "workload_identity_role_arns" {
     polaris            = module.polaris_role.role_arn
     substrate_api      = module.substrate_api_server_role.role_arn
     substrate_atelet   = module.substrate_atelet_role.role_arn
+    alertmanager       = module.alertmanager_role.role_arn
   }
 }
 
@@ -78,7 +79,7 @@ output "argo_workflows_artifacts_bucket" {
 }
 
 output "observability" {
-  description = "AMP / AMG endpoints and the alert SNS topic."
+  description = "AMP / AMG endpoints (null when disabled) and the alert SNS topic."
   value = {
     prometheus_workspace_id = module.observability.prometheus_workspace_id
     prometheus_endpoint     = module.observability.prometheus_endpoint

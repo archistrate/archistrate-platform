@@ -125,6 +125,18 @@ variable "secrets_manager_prefix" {
 }
 
 # --- Observability ----------------------------------------------------------
+variable "enable_managed_prometheus" {
+  description = "Amazon Managed Prometheus (workspace, managed scraper, rules, Alertmanager) + the EKS exporter add-ons. false = the GitOps monitoring tier's in-cluster kube-prometheus-stack."
+  type        = bool
+  default     = false
+}
+
+variable "enable_managed_grafana" {
+  description = "Amazon Managed Grafana workspace. false = the GitOps monitoring tier's in-cluster Grafana (Keycloak SSO, CNPG database)."
+  type        = bool
+  default     = false
+}
+
 variable "observability_log_retention_days" {
   description = "CloudWatch retention for AMP rule/alertmanager logs."
   type        = number

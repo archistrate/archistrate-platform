@@ -512,6 +512,27 @@ not a single version — always move it as a set:
 5. Keep the **Polaris Spark client** (Spark image) on the same minor as the
    server (see the Spark matrix above).
 
+## Special case — monitoring (kube-prometheus-stack rendered twice + Grafana DB)
+
+1. Bump the `kube-prometheus-stack` pin, re-vendor, and read the chart's
+   `UPGRADE.md` for every major you cross (majors usually mean a Prometheus
+   Operator CRD change).
+2. **CRDs first.** They ship with the `prometheus-operator` release
+   (`crds.enabled`, server-side apply). Diff `charts/crds/crds/` against the
+   previous vendor; the operator and both releases must use the same chart
+   version, so update `operator-values.yaml` and `stack-values.yaml` in one
+   change.
+3. Update every image in `images/monitoring/images.yaml` **and** every env's
+   values together. node-exporter's values `tag` omits `-distroless` (the
+   subchart appends it); the mirrored tag keeps it.
+4. **Grafana majors** migrate the database schema on start (in `grafana-db`):
+   back it up first and never downgrade afterwards. Re-check `grafana.ini`
+   deprecations (`auth.generic_oauth` keys) and re-run a scripted SSO login for
+   an admin, an editor, a viewer and a user without a role.
+5. Verify after sync: all Prometheus targets `up` (`count by (job) (up)`), an
+   invalid `PrometheusRule` is rejected (admission webhook), Grafana
+   `/api/health` reports `database: ok`.
+
 ## Special case — Argo CD itself (the GitOps engine)
 
 Argo CD is **not** a normal product: it is the engine that reconciles everything

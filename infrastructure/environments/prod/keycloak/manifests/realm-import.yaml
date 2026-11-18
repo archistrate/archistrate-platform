@@ -3,7 +3,8 @@
 #
 # Creates the `platform` realm with the bootstrap `argocd` OIDC client and the
 # realm-level identity products authorize on: groups `argocd-admins`,
-# `argo-workflows-admins`, `agentgateway-ui-users`, `kagent-users` and their
+# `argo-workflows-admins`, `agentgateway-ui-users`, `kagent-users`,
+# `grafana-admins`/`-editors`/`-viewers` and their
 # realm roles (exposed via the microprofile-jwt `groups` claim). Product OIDC
 # clients are NOT here — each product ships its own KeycloakOIDCClient.
 # No seeded users: map real users into the groups (e.g. via a federated IdP).
@@ -100,6 +101,14 @@ spec:
           description: May sign in to the Spark History Server UI.
         - name: spark-connect-user
           description: May use the Spark Connect server (interactive Spark).
+        # Grafana (monitoring tier): auth.generic_oauth role_attribute_path maps
+        # these to GrafanaAdmin / Editor / Viewer; no role -> login denied.
+        - name: grafana-admin
+          description: Grafana server admin + org Admin.
+        - name: grafana-editor
+          description: Grafana Editor (create/edit dashboards and alert rules).
+        - name: grafana-viewer
+          description: Grafana Viewer (read-only dashboards).
     groups:
       - name: argocd-admins
       # Argo CD read-only (policy.csv). Argo CD reads group NAMES through the
@@ -138,6 +147,15 @@ spec:
           - polaris-lakehouse-reader
           - spark-history-viewer
           - spark-connect-user
+      - name: grafana-admins
+        realmRoles:
+          - grafana-admin
+      - name: grafana-editors
+        realmRoles:
+          - grafana-editor
+      - name: grafana-viewers
+        realmRoles:
+          - grafana-viewer
     # Operator-created clients have fullScopeAllowed=false, so a role only reaches
     # the token if a scope maps it; without this `groups` is omitted entirely.
     scopeMappings:
@@ -157,6 +175,9 @@ spec:
           - polaris-lakehouse-reader
           - spark-history-viewer
           - spark-connect-user
+          - grafana-admin
+          - grafana-editor
+          - grafana-viewer
     # NOTE (prod/prod): prefer federating real admins from a corporate IdP into
     # the `argocd-admins` group over seeding a static-password user. A seeded
     # break-glass user, if kept, must have its password sourced from AWS Secrets

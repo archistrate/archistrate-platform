@@ -19,6 +19,8 @@
 #   wave  3  config       polaris-config Job (tracked, health = result; catalog lakehouse,
 #                         principal/catalog roles, grants, principals)
 #   wave  4  networking   https://polaris.local route + NetworkPolicies
+#   wave  4  monitoring   Grafana dashboard (metrics: chart ServiceMonitor;
+#                         needs the CRDs from dev-monitoring.yaml)
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
 #   - dev-postgres.yaml       CloudNativePG operator (polaris-db)
@@ -138,6 +140,17 @@ spec:
             type: path
             path: infrastructure/environments/dev/polaris/manifests
             directoryInclude: networking.yaml
+          # Grafana dashboard (metrics: the chart's ServiceMonitor).
+          - name: dev-polaris-monitoring
+            namespace: polaris
+            wave: "4"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/polaris/manifests/monitoring
   template:
     metadata:
       name: dev-polaris-placeholder

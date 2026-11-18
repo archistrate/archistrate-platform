@@ -126,6 +126,9 @@ nodes:
   # Polaris catalog DB (CNPG polaris-db instance-1) local PV (polaris/manifests/prereq/storage.yaml).
   - containerPath: /opt/polaris-db-data/instance-1
     hostPath:
+  # Grafana DB (CNPG grafana-db instance-1) local PV (monitoring/manifests/prereq/storage.yaml).
+  - containerPath: /opt/grafana-db-data/instance-1
+    hostPath:
   # Agent Substrate DB (CNPG substrate-db instance-1) local PV (substrate/manifests/prereq/storage.yaml).
   - containerPath: /opt/substrate-db-data/instance-1
     hostPath:

@@ -1,24 +1,14 @@
 # ---------------------------------------------------------------------------
-# Spark monitoring (kind) — Prometheus Operator PodMonitors + the shared
-# Grafana dashboards (products/spark/monitoring). Its own ApplicationSet
-# element at the LAST wave: it needs the Prometheus Operator CRDs from the
-# out-of-band kube-prometheus-stack (kind/scripts/deploy-prometheus.sh), so a
-# cluster without that stack only degrades this element.
+# Spark dashboards (kind) — the shared Grafana dashboards
+# (products/spark/monitoring), loaded by the monitoring tier's Grafana sidecar
+# (label grafana_dashboard: "1", all namespaces). Plain ConfigMaps: harmless
+# when the monitoring tier is not deployed.
 #
-#   spark-drivers   every Spark DRIVER pod in `spark` (spark-role=driver), port
-#                   spark-ui (4040): /metrics/prometheus/ (driver: DAGScheduler,
-#                   appStatus, streaming, JVM) + /metrics/executors/prometheus/
-#                   (per-executor tasks/memory/GC/shuffle). spark_app = the
-#                   driver's spark-app-name label (= SparkApplication name).
-#   spark-operator  the operator's :19090/prometheus (reconciler, lifecycle,
-#                   Kubernetes client, JVM).
-# Both carry release: kube-prometheus-stack (the Prometheus podMonitorSelector).
-# The NetworkPolicies admit the `monitoring` namespace on both ports.
-# A team namespace onboarded to the operator needs its own PodMonitor (or add
-# it to namespaceSelector below).
+# The PodMonitors are a SEPARATE element (kind-spark-podmonitors, chart
+# products/spark/monitoring/podmonitors) that renders only when the Prometheus
+# Operator CRDs exist, so the spark tier never depends on monitoring.
 # ---------------------------------------------------------------------------
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../../../../products/spark/monitoring
-  - podmonitors.yaml

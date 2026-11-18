@@ -1,0 +1,50 @@
+# ---------------------------------------------------------------------------
+# monitoring kind storage (cluster-scoped, wave -2).
+#
+# grafana-db — ONE static local PV (kind runs a single CNPG instance) for the
+# app-owned Grafana database, pinned to worker (worker-id=1). Host path
+# bind-mounted by kind/scripts/deploy-kind-argocd.sh
+# (/opt/grafana-db-data/instance-1). CNPG creates the PVC; it binds by
+# StorageClass + capacity + node (WaitForFirstConsumer).
+#
+# Prometheus and Alertmanager use emptyDir on kind (the cluster is recreated
+# from scratch); dev/prod give them gp3 PVCs.
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: grafana-db-local-path
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Retained local storage for the kind Grafana CNPG database"
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: grafana-db-pv-1
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/part-of: monitoring-platform
+    app: grafana-db
+    instance: "1"
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: grafana-db-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/grafana-db-data/instance-1
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [distributed-cluster-worker]

@@ -1,0 +1,8 @@
+apiVersion: v2
+name: spark-podmonitors
+description: >-
+  Prometheus Operator PodMonitors for the spark tier (drivers + operator).
+  Renders NOTHING when the cluster lacks monitoring.coreos.com/v1 PodMonitor,
+  so the spark tier works with or without the monitoring tier.
+type: application
+version: 0.1.0

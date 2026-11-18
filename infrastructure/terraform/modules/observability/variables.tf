@@ -28,6 +28,18 @@ variable "scraper_security_group_ids" {
   type        = list(string)
 }
 
+variable "enable_managed_prometheus" {
+  description = "Create the AMP workspace, managed scraper, rule group and AMP Alertmanager. Off when the GitOps monitoring tier runs kube-prometheus-stack in the cluster."
+  type        = bool
+  default     = true
+}
+
+variable "enable_managed_grafana" {
+  description = "Create the Amazon Managed Grafana workspace (+ its IAM role and role associations). Off when the GitOps monitoring tier runs Grafana (Keycloak SSO) in the cluster."
+  type        = bool
+  default     = true
+}
+
 variable "scrape_interval" {
   description = "Prometheus scrape interval (AMP managed scrapers require >= 30s)."
   type        = string

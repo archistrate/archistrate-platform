@@ -1,0 +1,70 @@
+# ---------------------------------------------------------------------------
+# Grafana database — CloudNativePG CLUSTER chart values (kind).
+#
+# Chart: infrastructure/charts/cloudnative-pg-cluster (the shared cnpg/cluster
+# chart), deployed as an APP-OWNED cluster in the `monitoring` namespace — the
+# postgres "shared operator, app-owned instances" model (cnpg-system operator).
+# Delivered by kind-monitoring as `kind-monitoring-grafana-db` at wave 0, BEFORE
+# Grafana (kube-prometheus-stack, wave 1).
+#
+# Grafana keeps ALL its state here (users, dashboards, folders, alert rules and
+# alert state, sessions), so Grafana itself is stateless and can scale out.
+# CNPG generates:
+#   grafana-db-app  username/password -> GF_DATABASE_USER/PASSWORD (stack-values.yaml)
+#   grafana-db-ca   CA that signs the server cert -> Grafana verifies the server
+#                   (ssl_mode verify-full; only ca.crt is mounted)
+#
+# kind sizing: ONE instance (static local PV on worker, manifests/prereq/storage.yaml).
+# dev/prod run more instances on dynamic gp3.
+# ---------------------------------------------------------------------------
+fullnameOverride: grafana-db
+
+type: postgresql
+
+version:
+  postgresql: "18"
+
+mode: standalone
+
+cluster:
+  instances: 1
+
+  imageName: "ghcr.io/senglehardt/images/postgresql:18.4"
+  imagePullPolicy: IfNotPresent
+
+  storage:
+    size: 2Gi
+    # Static local PV on worker (manifests/prereq/storage.yaml), Retain.
+    storageClass: "grafana-db-local-path"
+
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "384Mi"
+
+  affinity:
+    topologyKey: kubernetes.io/hostname
+
+  # A single instance cannot satisfy a PDB (it would block node drains).
+  enablePDB: false
+
+  monitoring:
+    enabled: false
+
+  # TLS only: CNPG appends a catch-all `host ... scram-sha-256` AFTER these
+  # rules, so plaintext must be rejected explicitly. Its fixed rules (local
+  # socket, replication over hostssl + cert) come first and are unaffected.
+  postgresql:
+    pg_hba:
+      - hostssl   all all all scram-sha-256
+      - hostnossl all all all reject
+
+  initdb:
+    database: grafana
+    owner: grafana
+
+backups:
+  enabled: false

@@ -1,0 +1,14 @@
+# ---------------------------------------------------------------------------
+# Spark dashboards (prod / EKS) — the shared Grafana dashboards
+# (products/spark/monitoring), loaded by the monitoring tier's Grafana sidecar
+# (label grafana_dashboard: "1", all namespaces). Plain ConfigMaps: harmless
+# when the monitoring tier is not deployed.
+#
+# The PodMonitors are a SEPARATE element (prod-spark-podmonitors, chart
+# products/spark/monitoring/podmonitors) that renders only when the Prometheus
+# Operator CRDs exist, so the spark tier never depends on monitoring.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../products/spark/monitoring

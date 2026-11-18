@@ -41,7 +41,7 @@ generic tables, on a shared volume (kind) or S3 (EKS).
 | Kafka structured streaming (read/write) | ✅ verified (produce + ingest) | ✅ | [kafka_to_lakehouse.py](../../infrastructure/images/spark/jobs/kafka_to_lakehouse.py) |
 | Spark History Server + Keycloak SSO | ✅ verified (scripted login) | ✅ 2–3 replicas + PDB | [history-server.yaml](../../infrastructure/environments/kind/spark/manifests/history-server.yaml) |
 | Spark Connect + Keycloak JWT/RBAC at kgateway | ✅ verified (element commented out by default) | ✅ enabled | [spark-connect/](../../infrastructure/environments/kind/spark/manifests/spark-connect) |
-| Metrics: drivers, executors, streaming, operator | PodMonitors + Grafana dashboards ✅ | AMP via pod annotations; import dashboards into AMG | [monitoring/](../../infrastructure/environments/kind/spark/manifests/monitoring) |
+| Metrics: drivers, executors, streaming, operator | PodMonitors + Grafana dashboards ✅ (optional: needs the monitoring tier) | same (in-cluster monitoring tier) | [monitoring/](../../infrastructure/environments/kind/spark/manifests/monitoring) |
 | Lakehouse storage | shared RWX local volume (`/opt/lakehouse-data` on every worker) | S3 `devenv-<env>-spark-lakehouse` | `prereq/storage.yaml`, Terraform |
 | Executor capacity | kind workers | dedicated **Spot** node group, scale from zero, decommissioning | Terraform `node_groups.spark` |
 | Argo CD health for `SparkApplication` | Lua (transition-history aware) | same | [bootstrap/values.yaml](../../infrastructure/bootstrap/values.yaml) |
@@ -160,7 +160,7 @@ credentials (Iceberg); default-deny NetworkPolicies.
 ### Observability
 
 - **Spark UI** of every app (running or finished): the History Server.
-- **Grafana** (kind, sidecar-loaded ConfigMaps): *Spark / Applications*
+- **Grafana** (monitoring tier, sidecar-loaded ConfigMaps, all envs): *Spark / Applications*
   (drivers, jobs/stages/tasks, executors, memory, GC, shuffle, I/O, Structured
   Streaming rates/latency, listener-bus backpressure) and *Spark / Operator*
   (reconcile rate/latency/queue, app state-transition latencies, Kubernetes API
@@ -169,9 +169,11 @@ credentials (Iceberg); default-deny NetworkPolicies.
 - Driver metrics: `PrometheusServlet` `/metrics/prometheus/` with
   `spark.metrics.namespace=spark` (stable `metrics_spark_driver_*` names);
   executors: `/metrics/executors/prometheus/`; operator `:19090/prometheus`.
-- dev/prod: AMP scrapes the same endpoints via `prometheus.io/*` pod
-  annotations (one path per pod: the driver path); import the dashboards into
-  Amazon Managed Grafana.
+- Scraped by the PodMonitors of the `<env>-spark-podmonitors` element (chart
+  `infrastructure/products/spark/monitoring/podmonitors`, wave 4) in every env.
+  The chart renders them only when the monitoring tier's CRDs exist, so Spark
+  works without monitoring. The `prometheus.io/*` pod annotations in dev/prod
+  keep the AMP/AMG fallback working ([platforms/monitoring](../monitoring/README.md) "Switching modes").
 
 ## 5. Consumer onboarding guide
 

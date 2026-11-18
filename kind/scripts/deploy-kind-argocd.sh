@@ -56,6 +56,7 @@ mkdir -p \
     "$LOCAL_MOUNT/opensearch-data/node-1" \
     "$LOCAL_MOUNT/opensearch-data/node-2" \
     "$LOCAL_MOUNT/polaris-db-data/instance-1" \
+    "$LOCAL_MOUNT/grafana-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-2" \
     "$LOCAL_MOUNT/substrate-objectstore-data" \
@@ -79,6 +80,7 @@ chmod 777 \
     "$LOCAL_MOUNT/opensearch-data/node-1" \
     "$LOCAL_MOUNT/opensearch-data/node-2" \
     "$LOCAL_MOUNT/polaris-db-data/instance-1" \
+    "$LOCAL_MOUNT/grafana-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-2" \
     "$LOCAL_MOUNT/substrate-objectstore-data" \
@@ -104,6 +106,9 @@ chmod 777 \
 #     catalog, so the lakehouse files (Iceberg metadata, Delta logs, event logs,
 #     checkpoints) it no longer references are wiped with it — catalog and data
 #     must stay consistent.
+#   * Grafana DB (CNPG): a fresh grafana-db cluster cannot reuse another
+#     cluster's PGDATA. UI-created dashboards do not survive a kind recreate —
+#     keep dashboards as code (grafana_dashboard ConfigMaps).
 #   * Agent Substrate DB (CNPG) + its RustFS snapshot store: same rule — actor
 #     and tag metadata live in substrate-db, so snapshots it no longer
 #     references are wiped with it (and the recreated cluster re-keys substrate).
@@ -114,6 +119,7 @@ docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c '
          /data/kagent-db-data/instance-1/* /data/kagent-db-data/instance-2/* \
          /data/opensearch-data/node-0/* /data/opensearch-data/node-1/* /data/opensearch-data/node-2/* \
          /data/polaris-db-data/instance-1/* /data/lakehouse-data/* \
+         /data/grafana-db-data/instance-1/* \
          /data/substrate-db-data/instance-1/* /data/substrate-db-data/instance-2/* \
          /data/substrate-objectstore-data/*' 2>/dev/null || true
 
@@ -171,6 +177,7 @@ fill_mount /opt/opensearch-data/node-0 "$LOCAL_MOUNT/opensearch-data/node-0"
 fill_mount /opt/opensearch-data/node-1 "$LOCAL_MOUNT/opensearch-data/node-1"
 fill_mount /opt/opensearch-data/node-2 "$LOCAL_MOUNT/opensearch-data/node-2"
 fill_mount /opt/polaris-db-data/instance-1 "$LOCAL_MOUNT/polaris-db-data/instance-1"
+fill_mount /opt/grafana-db-data/instance-1 "$LOCAL_MOUNT/grafana-db-data/instance-1"
 fill_mount /opt/substrate-db-data/instance-1 "$LOCAL_MOUNT/substrate-db-data/instance-1"
 fill_mount /opt/substrate-db-data/instance-2 "$LOCAL_MOUNT/substrate-db-data/instance-2"
 fill_mount /opt/substrate-objectstore-data "$LOCAL_MOUNT/substrate-objectstore-data"
@@ -215,8 +222,14 @@ reset_mounts
 
 # --- Cluster metrics + monitoring ---
 "$SCRIPT_DIR/deploy-metrics-server.sh"
-"$SCRIPT_DIR/deploy-prometheus.sh"
-# Lean, Operator-less alternative (no Grafana) — swap for the line above:
+# Prometheus/Alertmanager/Grafana now come from GitOps: the monitoring tier
+# (infrastructure/environments/kind/applicationsets/kind-monitoring.yaml) —
+# kube-prometheus-stack with Grafana behind Keycloak SSO at https://grafana.local.
+# It is optional: drop kind-monitoring.yaml from applicationSets.include in
+# infrastructure/environments/kind/bootstrap/values.yaml to run without it.
+# Fallback WITHOUT Argo CD (imperative helm install, no SSO, port-forward only):
+# "$SCRIPT_DIR/deploy-prometheus.sh"
+# Lean, Operator-less alternative (no Grafana):
 # "$SCRIPT_DIR/deploy-prometheus-community.sh"
 
 # --- GitOps prerequisites + Argo CD -----------------------------------------

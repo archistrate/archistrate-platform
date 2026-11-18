@@ -160,8 +160,14 @@ infrastructure/
                               #   shared lakehouse PV/PVC (kind only)
           bootstrap/          # kustomize overlay: admin-tool bootstrap Sync-hook Job
           config/             # kustomize overlay: files/polaris.json (catalog, principals, grants)
-          monitoring/         # kind only: Grafana dashboard ConfigMap
+          monitoring/         # Grafana dashboard ConfigMap (all envs)
           external-secrets.yaml  networking.yaml
+      monitoring/             # kube-prometheus-stack: operator (monitoring-system) + Prometheus,
+                              #   Alertmanager, Grafana + app-owned CNPG DB (monitoring)
+        operator-values.yaml  stack-values.yaml  db-cluster-values.yaml
+        manifests/
+          prereq/             # namespaces, Argo CD RBAC, grafana-db StorageClass/PV (gp3 on EKS)
+          external-secrets.yaml  keycloak-client.yaml  networking.yaml  servicemonitors.yaml
       spark/                  # Spark operator (spark-system) + platform data plane (spark)
         operator-values.yaml
         manifests/
@@ -208,6 +214,7 @@ charts/
   external-secrets/
   kagent/
   kagent-crds/
+  kube-prometheus-stack/    # rendered twice: operator+CRDs / Prometheus, Alertmanager, Grafana
   opensearch-cluster/       # per-instance OpenSearchCluster chart
   opensearch-operator/
   polaris/                  # Iceberg REST catalog server
@@ -251,6 +258,7 @@ images/
   kagent/
   keycloak/
   keycloak-operator/
+  monitoring/               # kube-prometheus-stack images (operator, Prometheus, Grafana, ...)
   opensearch/               # images.yaml + Dockerfile (BUILT node image)
   opensearch-mcp-server/    # images.yaml + Dockerfile (BUILT, PyPI-only upstream)
   opensearch-operator/
@@ -327,11 +335,13 @@ products/
   polaris/
     bootstrap-job/          # kustomize BASE: admin-tool realm/root bootstrap (Sync hook)
     config-job/             # kustomize BASE: idempotent management-API config Job + tests
-    monitoring/             # Grafana dashboard JSON (kind ConfigMap; AMG import on EKS)
+    monitoring/             # Grafana dashboard JSON (ConfigMap loaded by the monitoring tier's Grafana)
   spark/
     argo-workflows/         # kustomize BASE: spark-submit WorkflowTemplate + runner
                             #   (spark_submit.py, offline tests) + reference workflows
     monitoring/             # Grafana dashboards (Spark applications, Spark operator)
+      podmonitors/          # tiny Helm chart: PodMonitors, rendered only when the
+                            #   monitoring.coreos.com CRDs exist (monitoring optional)
   postgres/
 ```
 

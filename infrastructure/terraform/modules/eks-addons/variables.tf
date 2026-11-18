@@ -9,6 +9,12 @@ variable "addon_versions" {
   default     = {}
 }
 
+variable "install_prometheus_exporters" {
+  description = "Install the kube-state-metrics and prometheus-node-exporter community add-ons (needed by the AMP managed scraper; the in-cluster kube-prometheus-stack ships its own)."
+  type        = bool
+  default     = true
+}
+
 variable "tags" {
   description = "Tags applied to the addons."
   type        = map(string)

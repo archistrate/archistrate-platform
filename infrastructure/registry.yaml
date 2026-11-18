@@ -152,6 +152,17 @@ charts:
     upstreamRepo: "https://downloads.apache.org/polaris/helm-chart"
     upstreamName: "polaris"
     version: "1.8.0"
+  # monitoring product — kube-prometheus-stack (Prometheus Operator + CRDs,
+  # Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter). The
+  # SAME chart is rendered twice: `prometheus-operator` (operator + CRDs only,
+  # monitoring-system) and `kube-prometheus-stack` (the workloads, monitoring).
+  # Grafana logs in with Keycloak OIDC and keeps its state in an app-owned
+  # CloudNativePG database. Replaces kind/scripts/deploy-prometheus.sh on the
+  # GitOps path, and AMP/AMG in dev/prod.
+  - name: kube-prometheus-stack
+    upstreamRepo: "https://prometheus-community.github.io/helm-charts"
+    upstreamName: "kube-prometheus-stack"
+    version: "93.4.0"
 
 # ---------------------------------------------------------------------------
 # NOTE — Keycloak has NO Helm chart. The Keycloak Operator ships as a single

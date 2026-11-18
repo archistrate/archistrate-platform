@@ -90,7 +90,7 @@ controller:
   metrics:
     enabled: true
     serviceMonitor:
-      # Needs the Prometheus Operator CRDs (kind/scripts/deploy-prometheus.sh); sync fails without them.
+      # Needs the Prometheus Operator CRDs (monitoring tier, kind-monitoring.yaml); sync fails without them.
       enabled: false
 
 webhook:

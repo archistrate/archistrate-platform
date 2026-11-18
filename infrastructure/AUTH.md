@@ -177,6 +177,10 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **OpenSearch** node ↔ node | transport `:9300` | mTLS (`nodesDn: CN=opensearch-node`) | cert-manager `opensearch-node-tls` (hot-reloaded) | `plugins.security.nodes_dn` | — |
 | **Data Prepper** → OpenSearch | opensearch sink → `opensearch:9200` (`rag-platform`) | **mTLS client cert** `CN=data-prepper` (clientcert authc; sink `authentication.client_certificate`, Data Prepper ≥ 2.16) | cert-manager `data-prepper-client-tls` | `roles_mapping.yml` user `data-prepper` → `platform_rag_write` + `platform_ingest_sink` | — |
 | **Spark History Server** (UI) | Human → kgateway → oauth2-proxy → History Server `:18080` | OIDC auth code at **oauth2-proxy** (PKCE) | `spark-history-oauth2-proxy` via ESO (`spark-local-vault` → AWS SM `devenv-<env>/spark` `spark-history-oidc-client-secret`/`-cookie-secret`) | Proxy `allowed-groups: spark-history-viewer` (groups `spark-users`, `lakehouse-admins`); **NetworkPolicy**: :18080 only from the proxy, :4180 only from `kgateway-system` | `spark-history` (STANDARD, `microprofile-jwt`) |
+| **Grafana** (UI/API) | Human → kgateway → Grafana `:3000` | OIDC auth code + PKCE (native, `auth.generic_oauth`, `auto_login`) | `grafana-oidc-client` via ESO (`monitoring-local-vault` → AWS SM `devenv-<env>/monitoring` `grafana-oidc-client-secret`) | Realm roles in `groups` (`microprofile-jwt`) → `role_attribute_path`: `grafana-admin` → GrafanaAdmin, `grafana-editor` → Editor, `grafana-viewer` → Viewer, else **denied** (`role_attribute_strict`); **NetworkPolicy**: :3000 only from `kgateway-system` (+ `monitoring`) | `grafana` (STANDARD, `microprofile-jwt`) |
+| **Grafana** break-glass | Human → Grafana | Local `admin` password (`/login?disableAutoLogin=true`, API basic auth) | `grafana-admin-credentials` via ESO (same vault/AWS SM entry, `grafana-admin-password`) | Built-in server admin | — |
+| **Grafana → Postgres** | Grafana → CNPG `grafana-db` | SCRAM-SHA-256 over **TLS `verify-full`** (CNPG CA); server rejects non-TLS (`hostnossl … reject`) | `grafana-db-app` (CNPG-generated) | DB owner role + **NetworkPolicy** (Grafana, CNPG peers, `cnpg-system`) | — |
+| **Alertmanager** → SNS (dev/prod) | in-cluster Alertmanager → SNS `devenv-<env>-alerts` | SigV4, **EKS Pod Identity** (`monitoring/kube-prometheus-stack-alertmanager`) | Terraform `pod-identity-role` `devenv-<env>-alertmanager` | IAM: `sns:Publish` + KMS on that topic only | — |
 | **Spark Connect** (gRPC) | User / notebook / agent → kgateway (`spark-connect.<host>:443`) → Spark Connect `:15002` | **Keycloak JWT** (`Authorization: Bearer`, gRPC metadata) validated **at kgateway** (`GatewayExtension` JWT provider, Strict, in-cluster JWKS, public `iss`); users obtain it with the **device flow** | User's token (`scripts/spark/spark-connect-token.sh`) | `TrafficPolicy` CEL RBAC: `'spark-connect-user' in …jwt_authn.payload.groups`; **NetworkPolicy** :15002 only from `kgateway-system`. The server's own catalog/Kafka identity is `spark` (no end-user propagation) | `spark-connect` (public, DEVICE — enabled by `sync-keycloak-realm.sh`) |
 | **Spark jobs** → Polaris | Driver (Iceberg REST client / Polaris Spark client) → `polaris:8181/api/catalog` | **OAuth2 client credentials** against Keycloak (`oauth2-server-uri`, scope `microprofile-jwt`); Polaris validates the JWT (mixed auth, JWKS) | `spark-platform-credentials/polaris-credential` (`spark:<secret>`, ESO) injected as `-Dspark.sql.catalog.lakehouse.credential` via `SPARK_SUBMIT_OPTS` — never in the SparkApplication; redacted in the Spark UI | Polaris principal = `preferred_username` (`service-account-spark`, pre-created by the config Job); `groups` `polaris-lakehouse-writer` → `PRINCIPAL_ROLE:lakehouse-writer` → catalog role `content-writer` (`CATALOG_MANAGE_CONTENT`) | `spark` (SERVICE_ACCOUNT; realm role via annotation + `sync-keycloak-realm.sh`) |
 | **Spark jobs** → Kafka | Drivers/executors → `internal` listener :9096 | **OAuth-over-PLAIN** (as Data Prepper) | `spark-platform-credentials/kafka-sasl-password` (same `spark` secret) + Strimzi CA copy `spark-kafka-ca` | KafkaUser `spark` ACLs (Read `app-events`; Read/Write `spark.*`; groups `spark*`); `networkPolicyPeers`: `spark` pods with `spark-role` driver/executor | `spark` |
@@ -216,6 +220,7 @@ flowchart LR
 
   GW --> ACD[Argo CD<br/>native OIDC]
   GW --> AWF[Argo Workflows<br/>native OIDC]
+  GW --> GRF[Grafana<br/>native OIDC]
   GW --> KOP[oauth2-proxy] --> KUI[kagent UI]
   KOP -- /api + JWT --> EW
   EW --> KCTL[kagent controller]
@@ -228,6 +233,7 @@ flowchart LR
 
   ACD -. OIDC .-> KC
   AWF -. OIDC .-> KC
+  GRF -. OIDC .-> KC
   KOP -. OIDC .-> KC
   AOP -. OIDC .-> KC
   KB -. JWKS .-> KC
@@ -247,13 +253,15 @@ Principles:
    Exception: **OpenSearch** is TLS end-to-end inside the cluster (node HTTP +
    transport) with certificates from the platform CA (**cert-manager**
    product), and accepts **mTLS client certificates** as an identity.
-3. **Humans** authenticate either natively in the app (Argo CD, Argo Workflows)
-   or via an **oauth2-proxy** in front of apps that can't (kagent, agentgateway UI).
+3. **Humans** authenticate either natively in the app (Argo CD, Argo Workflows,
+   OpenSearch Dashboards, Grafana) or via an **oauth2-proxy** in front of apps
+   that can't (kagent, agentgateway UI, Spark History Server).
 4. **Machines** use **client credentials** tokens validated **locally via JWKS**
    (Kafka, agentgateway), or platform identities (K8s ServiceAccounts, EKS Pod
    Identity) — never static cloud keys.
 5. **Break-glass** paths exist for anything that depends on Keycloak (Argo CD
-   local admin, Argo Workflows `client` mode, Keycloak bootstrap admin).
+   local admin, Argo Workflows `client` mode, Grafana local admin, Keycloak
+   bootstrap admin).
 
 ---
 
@@ -500,6 +508,51 @@ sequenceDiagram
   `loginFlows`, so `sync-keycloak-realm.sh` enables the grant.
 - Verified on kind: no token → gRPC `UNAUTHENTICATED` (16), token without the
   role → `PERMISSION_DENIED` (7), with the role → reaches Spark Connect.
+
+### 3.8 Native OIDC with realm roles — Grafana
+
+Grafana speaks OIDC itself (`auth.generic_oauth`), so — like Argo Workflows
+(§3.2) and OpenSearch Dashboards (§3.5) — it needs no oauth2-proxy. Its
+product-owned `grafana` client cannot declare a group mapper, so Grafana
+requests **`microprofile-jwt`** and maps the realm roles in `groups` to its own
+roles with a JMESPath `role_attribute_path`. Roles are re-synced on every login;
+a user without a `grafana-*` role is refused (`role_attribute_strict`).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant GW as kgateway (TLS)
+  participant G as Grafana :3000
+  participant K as Keycloak (platform)
+  participant DB as grafana-db (CNPG, TLS)
+  U->>GW: https://grafana.local
+  GW->>G: HTTP (NetworkPolicy: kgateway-system only)
+  G-->>U: 302 authorize (client grafana, PKCE S256, scope microprofile-jwt) — auto_login
+  U->>K: login
+  K-->>U: code
+  U->>G: /login/generic_oauth?code=...
+  G->>K: code + client secret + PKCE verifier (in-cluster via CoreDNS rewrite)
+  K-->>G: ID/access/refresh tokens, groups = realm roles
+  G->>G: role_attribute_path - grafana-admin: GrafanaAdmin, grafana-editor: Editor, grafana-viewer: Viewer, else denied
+  G->>DB: upsert user + org role, session (verify-full)
+  U->>G: /logout
+  G-->>U: 302 Keycloak end-session (id_token_hint) - single sign-out
+```
+
+| | Setting | File |
+| --- | --- | --- |
+| AuthN | `auth.generic_oauth` (`auto_login`, `use_pkce`, `use_refresh_token`, scopes incl. `microprofile-jwt`), `signout_redirect_url` | [kind/monitoring/stack-values.yaml](environments/kind/monitoring/stack-values.yaml) |
+| AuthZ | `role_attribute_path` on `groups`, `role_attribute_strict: true`, `allow_assign_grafana_admin: true` | same |
+| Client | `grafana` (STANDARD); secret from ESO, same vault key as Grafana | [kind/monitoring/manifests/keycloak-client.yaml](environments/kind/monitoring/manifests/keycloak-client.yaml) |
+| Realm | roles `grafana-admin`/`-editor`/`-viewer`, groups `grafana-admins`/`-editors`/`-viewers`, `scopeMappings` | realm-import.yaml |
+| Break-glass | local `admin` (`grafana-admin-credentials`), `/login?disableAutoLogin=true` | [kind/monitoring/manifests/external-secrets.yaml](environments/kind/monitoring/manifests/external-secrets.yaml) |
+
+Verified against Keycloak 26.7.3 + Grafana 13.3.1 (scripted browser login):
+`grafana-admins` → Admin + server admin, `grafana-editors` → Editor,
+`grafana-viewers` → Viewer, other/no roles → refused; a group change applies at
+the next login. Prometheus and Alertmanager UIs are not published (no SSO of
+their own) — see [platforms/monitoring](../platforms/monitoring/README.md).
 
 ## 4. Machine-to-machine (M2M) patterns
 
@@ -889,6 +942,7 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `spark-connect` (`spark`) | Spark Connect :15002 | `kgateway-system` only (the JWT enforcement point) |
 | `spark-kubernetes-operator` (chart, `spark-system`) | operator probes :19091 / metrics :19090 | kubelet / `monitoring` (+ VPC CIDR on EKS) |
 | `default-deny-ingress` + `polaris-server` + `polaris-db` (`polaris`) | Polaris :8181 / :8182, DB :5432 | :8181 from `spark`, `polaris`, `kgateway-system`; :8182 from `monitoring`; DB as §5.2 |
+| `default-deny-ingress` + `monitoring-intra-namespace` + `grafana` + `grafana-db` (`monitoring`) | Prometheus, Alertmanager, Grafana :3000, DB :5432 | every non-DB pod from `monitoring`; Grafana :3000 also from `kgateway-system`; DB from Grafana, CNPG peers, `cnpg-system` |
 
 Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
 `enableNetworkPolicy` ([terraform/modules/eks-addons/main.tf](terraform/modules/eks-addons/main.tf)).
@@ -921,6 +975,8 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
 | Cloud identity | n/a | EKS Pod Identity |
 | OpenSearch SA-JWT issuer | `https://kubernetes.default.svc.cluster.local`, JWKS via API server + issuer-discovery binding | EKS public OIDC issuer (no binding) |
 | OpenSearch Dashboards OIDC TLS | `NODE_TLS_REJECT_UNAUTHORIZED=0` (self-signed `iam.local`; Dashboards→OpenSearch still verified) | removed |
+| Grafana OIDC TLS | `tls_skip_verify_insecure: true` (self-signed `iam.local`) | `false` |
+| Alert delivery | Alertmanager default (null) receiver | in-cluster Alertmanager → SNS via Pod Identity (AMP/AMG off) |
 | Internal TLS | cert-manager `platform-internal-ca` | same (prod: consider an external KMS/Private CA issuer) |
 | NetworkPolicy enforcement | kindnet | VPC CNI with `enableNetworkPolicy` |
 | Polaris JWT issuer | `quarkus.oidc.token.issuer=any` (in-cluster tokens carry `http://iam.local:8080/…`) | pinned to the public issuer; Spark fetches tokens from the CA-signed public endpoint |

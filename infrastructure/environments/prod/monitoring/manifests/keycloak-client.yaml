@@ -1,0 +1,71 @@
+# ---------------------------------------------------------------------------
+# monitoring-owned Keycloak OIDC client (Grafana SSO) + its ESO-sourced secret
+# (prod / EKS).
+#
+# The monitoring tier owns its OWN client registration (not the shared realm
+# import), delivered by the monitoring ApplicationSet
+# (prod-monitoring-keycloak-client) into the `keycloak` namespace — the only
+# place the Keycloak operator reconciles clients (keycloakCRName +
+# namespace-local auth.secretRef).
+#
+# The client secret comes from the SAME AWS Secrets Manager key Grafana reads
+# (devenv-prod/monitoring property grafana-oidc-client-secret) through the
+# shared `aws-secrets-manager` ClusterSecretStore — one source of truth.
+#
+# AUTHZ: Grafana requests the built-in optional `microprofile-jwt` scope; its
+# `groups` claim carries the user's REALM ROLES (grafana-admin, grafana-editor,
+# grafana-viewer — realm-import.yaml). No role -> login denied.
+#
+# LOGOUT: the CRD has no post-logout-redirect field, so the landing page is
+# listed in redirectUris (Keycloak's default post-logout rule `+` reuses them).
+# ---------------------------------------------------------------------------
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grafana-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: grafana-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: devenv-prod/monitoring
+        property: grafana-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: grafana
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Grafana
+    enabled: true
+    appUrl: "https://grafana.example.com"
+    auth:
+      method: client-secret
+      secretRef:
+        name: grafana-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      # Grafana generic_oauth callback (+ post-logout landing page).
+      - "https://grafana.example.com/login/generic_oauth"
+      - "https://grafana.example.com/login"
+    webOrigins:
+      - "https://grafana.example.com"

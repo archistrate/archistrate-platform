@@ -1,0 +1,165 @@
+# ---------------------------------------------------------------------------
+# monitoring networking (kind) — Grafana route + NetworkPolicies.
+#
+# EXPOSURE: https://grafana.local (shared kgateway, TLS terminated at the
+# gateway; hostname in the gateway cert SANs, kind/scripts/deploy-kgateway.sh)
+# -> Service kube-prometheus-stack-grafana:80 (container :3000). Grafana itself
+# enforces Keycloak SSO. Prometheus and Alertmanager are NOT routed (no SSO of
+# their own); use Grafana, or `kubectl port-forward` for their UIs.
+#
+# NETWORK POLICY (monitoring namespace): default-deny ingress, then:
+#   - every monitoring pod except grafana-db <- monitoring (Prometheus scrapes,
+#     Grafana -> Prometheus/Alertmanager datasources, Alertmanager and Grafana
+#     HA gossip)
+#   - grafana :3000 <- kgateway-system (edge route)
+#   - grafana-db :5432 <- Grafana, CNPG peers, cnpg-system (operator, also
+#     :8000 status API)
+# node-exporter runs on the host network (NetworkPolicy does not apply). The
+# operator's admission webhook lives in monitoring-system, which has no policy
+# (the API server must reach it).
+# Wave 2: last, after every backend Service exists.
+# ---------------------------------------------------------------------------
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - grafana.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: kube-prometheus-stack-grafana
+          port: 80
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana-http-to-https
+  namespace: monitoring
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - grafana.local
+  rules:
+    # Explicit default match — the CRD defaults it when omitted, causing a permanent Argo CD diff.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: monitoring-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: monitoring-intra-namespace
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: monitoring-platform
+spec:
+  podSelector:
+    matchExpressions:
+      - key: cnpg.io/cluster
+        operator: DoesNotExist
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: monitoring-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+      app.kubernetes.io/instance: kube-prometheus-stack
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kgateway-system
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana-db
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: monitoring-platform
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: grafana-db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+              app.kubernetes.io/instance: kube-prometheus-stack
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: grafana-db
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000

@@ -1,0 +1,30 @@
+# ---------------------------------------------------------------------------
+# monitoring — GitOps prerequisite bundle (Argo CD sync-wave "-2"; namespaces
+# "-3"). Applied by the `<env>-monitoring` ApplicationSet's prereq element
+# BEFORE the operator (wave 0):
+#   monitoring-system — Prometheus Operator + its admission webhook
+#                       (release prometheus-operator; CRDs are cluster-scoped)
+#   monitoring        — Prometheus, Alertmanager, Grafana (+ its app-owned CNPG
+#                       database grafana-db), kube-state-metrics, node-exporter
+#                       (release kube-prometheus-stack). Other tiers'
+#                       NetworkPolicies admit scrapes from THIS namespace name.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring-system
+  labels:
+    kubernetes.io/metadata.name: monitoring-system
+    app.kubernetes.io/part-of: monitoring-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    kubernetes.io/metadata.name: monitoring
+    app.kubernetes.io/part-of: monitoring-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

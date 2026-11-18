@@ -24,6 +24,11 @@ locals {
   argo_workflows_artifacts_bucket = "${var.name_prefix}-argo-workflows-artifacts"
   argo_workflows_namespace        = "argo-workflows-system"
 
+  # In-cluster Alertmanager (GitOps monitoring tier). Must match
+  # alertmanager.serviceAccount.name in environments/<env>/monitoring/stack-values.yaml.
+  monitoring_namespace         = "monitoring"
+  alertmanager_service_account = "kube-prometheus-stack-alertmanager"
+
   # Must match general.snapshotRepositories[platform-s3].settings.bucket in
   # environments/<env>/opensearch/cluster-values.yaml; the SA is the
   # opensearch-cluster chart's serviceAccount.name.
@@ -100,7 +105,9 @@ module "eks_addons" {
   source = "../eks-addons"
 
   cluster_name = module.eks.cluster_name
-  tags         = var.tags
+  # The AMP scraper needs the add-on exporters; kube-prometheus-stack ships its own.
+  install_prometheus_exporters = var.enable_managed_prometheus
+  tags                         = var.tags
 }
 
 # --- ECR mirror repositories ------------------------------------------------
@@ -115,9 +122,14 @@ module "ecr" {
 }
 
 # --- Observability: AMP (managed scraper + alerting) + Amazon Managed Grafana --
+# Both optional: with them off, the GitOps monitoring tier runs
+# kube-prometheus-stack + Grafana (Keycloak SSO) in the cluster and its
+# Alertmanager publishes to the same SNS topic (alertmanager role below).
 module "observability" {
   source = "../observability"
 
+  enable_managed_prometheus        = var.enable_managed_prometheus
+  enable_managed_grafana           = var.enable_managed_grafana
   name_prefix                      = var.name_prefix
   region                           = var.region
   cluster_name                     = module.eks.cluster_name
@@ -135,6 +147,35 @@ module "observability" {
 # ===========================================================================
 # Workload-identity IAM roles (EKS Pod Identity)
 # ===========================================================================
+
+# --- In-cluster Alertmanager -> alert SNS topic (KMS-encrypted) --------------
+# Alertmanager's sns_configs sign with SigV4 using the AWS SDK default
+# credential chain, which picks up the Pod Identity credentials.
+data "aws_iam_policy_document" "alertmanager" {
+  statement {
+    sid       = "PublishAlerts"
+    actions   = ["sns:Publish"]
+    resources = [module.observability.alerts_sns_topic_arn]
+  }
+  statement {
+    sid       = "EncryptAlerts"
+    actions   = ["kms:GenerateDataKey*", "kms:Decrypt"]
+    resources = [module.observability.alerts_kms_key_arn]
+  }
+}
+
+module "alertmanager_role" {
+  source = "../pod-identity-role"
+
+  cluster_name    = module.eks.cluster_name
+  role_name       = "${var.name_prefix}-alertmanager"
+  namespace       = local.monitoring_namespace
+  service_account = local.alertmanager_service_account
+  policy_json     = data.aws_iam_policy_document.alertmanager.json
+  tags            = var.tags
+
+  depends_on = [module.eks_addons]
+}
 
 # --- External Secrets Operator -> AWS Secrets Manager (devenv-dev/*) ---------
 data "aws_iam_policy_document" "external_secrets" {

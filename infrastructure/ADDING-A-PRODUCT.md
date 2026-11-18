@@ -57,6 +57,21 @@ exact file, a template, and the gotchas.
   kind-only S3 stand-in (RustFS). See "Patterns from the Agent Substrate
   onboarding" below and [platforms/substrate/README.md](../platforms/substrate/README.md).
 
+- `monitoring` — **one chart, two releases** (kube-prometheus-stack rendered
+  as `prometheus-operator` in `monitoring-system` and `kube-prometheus-stack`
+  in `monitoring`), an operator admission webhook whose TLS comes from
+  cert-manager instead of the chart's certgen hook Jobs, **native OIDC UI SSO**
+  with strict realm-role mapping (Grafana `auth.generic_oauth`), an app-owned
+  CNPG database reached over TLS `verify-full`, and a tier that **replaces a
+  managed cloud service** on EKS (Terraform switches for AMP/AMG). Other tiers
+  consume its CRDs and `release: kube-prometheus-stack` selector. See
+  [platforms/monitoring/README.md](../platforms/monitoring/README.md).
+  **Monitoring is optional**: a product's ServiceMonitor/PodMonitor must render
+  only when `.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/<Kind>"`
+  (most upstream charts already guard this; for raw monitors use a small chart
+  like `products/spark/monitoring/podmonitors`), never as raw manifests that
+  fail to sync without the monitoring tier.
+
 Related docs: [AUTH.md](AUTH.md) (authentication/authorization across all
 products — update it when you add one), [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
 bootstrap chart — PRIMARY path), [UPGRADING.md](UPGRADING.md)

@@ -1,0 +1,65 @@
+# ---------------------------------------------------------------------------
+# Image tracking — monitoring product (kube-prometheus-stack 93.4.0).
+#
+# Image inventory (ADDING-A-PRODUCT step 3):
+# | Image                       | Used by                                        | Mirror decision |
+# |-----------------------------|------------------------------------------------|-----------------|
+# | prometheus-operator         | operator Deployment (monitoring-system)        | mirror          |
+# | prometheus-config-reloader  | sidecar the operator injects into Prometheus   | mirror          |
+# |                             | and Alertmanager pods                          |                 |
+# | prometheus                  | Prometheus CR (monitoring)                     | mirror          |
+# | alertmanager                | Alertmanager CR (monitoring)                   | mirror          |
+# | grafana                     | Grafana Deployment (monitoring)                | mirror          |
+# | k8s-sidecar                 | Grafana dashboard/datasource sidecars          | mirror          |
+# | kube-state-metrics          | kube-state-metrics subchart                    | mirror          |
+# | node-exporter               | prometheus-node-exporter DaemonSet             | mirror          |
+# | postgresql                  | grafana-db CNPG Cluster                        | reused (images/cloudnative-pg-cluster) |
+# | kube-webhook-certgen        | NOT used: the admission webhook cert comes     | not mirrored    |
+# |                             | from cert-manager (platform-internal-ca)       |                 |
+# | thanos, bats                | NOT used (no Thanos sidecar; chart tests off)  | not mirrored    |
+#
+# TAG RULE: these are the tags the vendored chart renders by default. Bump them
+# together with the chart (registry.yaml `kube-prometheus-stack`) and update
+# every environments/<env>/monitoring/*-values.yaml in the same change.
+# ---------------------------------------------------------------------------
+images:
+  - name: prometheus-operator
+    role: operator
+    source: "quay.io/prometheus-operator/prometheus-operator"
+    tag: "v0.95.2"
+    digest: ""
+  - name: prometheus-config-reloader
+    role: operator
+    source: "quay.io/prometheus-operator/prometheus-config-reloader"
+    tag: "v0.95.2"
+    digest: ""
+  - name: prometheus
+    role: prometheus
+    source: "quay.io/prometheus/prometheus"
+    tag: "v3.16.0-distroless"
+    digest: ""
+  - name: alertmanager
+    role: alertmanager
+    source: "quay.io/prometheus/alertmanager"
+    tag: "v0.35.0"
+    digest: ""
+  - name: grafana
+    role: grafana
+    source: "docker.io/grafana/grafana"
+    tag: "13.3.1-distroless"
+    digest: ""
+  - name: k8s-sidecar
+    role: grafana
+    source: "quay.io/kiwigrid/k8s-sidecar"
+    tag: "2.14.3"
+    digest: ""
+  - name: kube-state-metrics
+    role: exporter
+    source: "registry.k8s.io/kube-state-metrics/kube-state-metrics"
+    tag: "v2.20.0"
+    digest: ""
+  - name: node-exporter
+    role: exporter
+    source: "quay.io/prometheus/node-exporter"
+    tag: "v1.12.1-distroless"
+    digest: ""

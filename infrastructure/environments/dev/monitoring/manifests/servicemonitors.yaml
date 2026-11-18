@@ -1,0 +1,31 @@
+# ---------------------------------------------------------------------------
+# Platform ServiceMonitors owned by the monitoring tier (wave 2, after the CRDs
+# and the stack). For tiers that sync BEFORE monitoring and therefore cannot
+# ship monitors themselves (their sync would fail without the
+# monitoring.coreos.com CRDs, and monitoring already depends on them).
+#
+#   cert-manager  controller + cainjector (:9402 http-metrics) and webhook
+#                 (:9402 metrics) in `cert-manager`. Replaces the AMP scrape of
+#                 the chart-stamped prometheus.io annotations (AMP is off).
+# ---------------------------------------------------------------------------
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: cert-manager
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/part-of: monitoring-platform
+spec:
+  namespaceSelector:
+    matchNames:
+      - cert-manager
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: cert-manager
+  endpoints:
+    # Each Service exposes only one of these port names; the other yields no target.
+    - port: http-metrics
+      interval: 60s
+    - port: metrics
+      interval: 60s

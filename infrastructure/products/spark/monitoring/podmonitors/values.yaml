@@ -1,0 +1,9 @@
+# Namespaces whose Spark DRIVER pods (spark-role=driver) are scraped. A team
+# namespace onboarded to the Spark operator is added here (env values file).
+driverNamespaces:
+  - spark
+# Namespace of the Apache Spark K8s Operator (metrics :19090/prometheus).
+operatorNamespace: spark-system
+# Prometheus selector label of the monitoring tier (stack-values.yaml).
+releaseLabel: kube-prometheus-stack
+interval: 30s

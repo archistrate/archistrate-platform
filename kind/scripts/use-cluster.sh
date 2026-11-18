@@ -52,6 +52,7 @@ HOSTNAMES=(
     polaris.local
     spark.local
     spark-connect.local
+    grafana.local
     kafka.local
     kafka-broker-0.local
     kafka-broker-1.local

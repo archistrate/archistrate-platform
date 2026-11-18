@@ -429,6 +429,31 @@ certificate, which `scripts/bootstrap/deploy-substrate.sh` seeds.
 - `sync-keycloak-realm.sh <env>` enables the device grant (step 6), the same
   as for `spark-connect`.
 
+## Grafana SSO (product-owned client)
+
+The monitoring tier ([platforms/monitoring](../monitoring/README.md)) owns the
+`grafana` `KeycloakOIDCClient` (STANDARD)
+([environments/kind/monitoring/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/monitoring/manifests/keycloak-client.yaml)).
+Its secret comes through ESO from the same vault key Grafana reads
+(`monitoring-local-vault` → AWS SM `devenv-<env>/monitoring`,
+`grafana-oidc-client-secret`). Grafana uses native OIDC (`auth.generic_oauth`,
+PKCE, `auto_login`) and requests `microprofile-jwt`; its `role_attribute_path`
+maps the realm roles in `groups`, re-evaluated at every login:
+
+| Realm role (group) | Grafana access |
+| --- | --- |
+| `grafana-admin` (`grafana-admins`) | GrafanaAdmin: server admin + org Admin |
+| `grafana-editor` (`grafana-editors`) | Editor: create/edit dashboards and alert rules |
+| `grafana-viewer` (`grafana-viewers`) | Viewer: read-only |
+| none of them | login refused (`role_attribute_strict`) |
+
+The realm import adds the three roles, groups and `scopeMappings`; kind also
+adds the seeded `platform-admin` to `grafana-admins`. Logout ends the Keycloak
+session too (`signout_redirect_url` with `id_token_hint`); the CRD has no
+post-logout field, so `https://grafana.<host>/login` is listed in
+`redirectUris`. Break-glass: Grafana's local `admin`
+(`grafana-admin-credentials`) at `/login?disableAutoLogin=true`.
+
 ## Updating an existing realm
 
 The realm import is **bootstrap only**: the operator's import Job skips a realm

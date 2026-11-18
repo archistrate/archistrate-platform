@@ -145,7 +145,7 @@ serviceMonitor:
   enabled: true
   interval: 30s
   labels:
-    # kube-prometheus-stack (kind/scripts/deploy-prometheus.sh) selects on this.
+    # kube-prometheus-stack (monitoring tier, kind-monitoring.yaml) selects on this.
     release: kube-prometheus-stack
 
 logging:

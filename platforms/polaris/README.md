@@ -33,7 +33,7 @@ how Spark uses it.
 | 2 | server | `polaris` chart (mixed auth, OIDC, relational-jdbc, metrics) |
 | 3 | config | `polaris-config` Job (`polaris_config.py`, stdlib, read-then-write, additive; offline tests + verified against a live 1.8.0 server: first run 8–9 changes, re-run 0) |
 | 4 | networking | `https://polaris.<host>/api/{catalog,management}` + default-deny NetworkPolicies |
-| 4 | monitoring (kind) | Grafana dashboard *Lakehouse / Polaris catalog* (metrics: chart ServiceMonitor) |
+| 4 | monitoring | Grafana dashboard *Lakehouse / Polaris catalog* (metrics: chart ServiceMonitor; needs the monitoring tier) |
 
 Both Jobs are **tracked resources**, not Argo CD hooks
 (`argocd.argoproj.io/sync-options: Force=true,Replace=true`). The bootstrap

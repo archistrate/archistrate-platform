@@ -7,7 +7,7 @@ KINDCONFIG_PATH="$(cd "$SCRIPT_DIR/../../kind" && pwd)/kind-config.yaml"
 echo "$KINDCONFIG_PATH"
 export KINDCONFIG="$KINDCONFIG_PATH"
 
-export KUBECONFIG="$HOME/.kube/config_kind"
+export KUBECONFIG="$HOME/.kube/config"
 
 kubectl apply -f "$SCRIPT_DIR/../../kind/keycloak-namespaces.yaml"
 kubectl apply -n keycloak-system -f "$SCRIPT_DIR/../../kind/keycloak-operator-manifests.yaml"

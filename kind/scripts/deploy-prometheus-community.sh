@@ -22,7 +22,9 @@ fi
 # prometheus-community/prometheus is the lean, Operator-less chart: Prometheus
 # server + node-exporter + kube-state-metrics + alertmanager + pushgateway, with
 # NO Grafana. Lighter than kube-prometheus-stack — a better fit for a small
-# single-node Kind cluster. Use deploy-prometheus.sh for the full stack instead.
+# single-node Kind cluster. Use deploy-prometheus.sh for the full stack instead
+# (both are fallbacks WITHOUT Argo CD; the GitOps path is the monitoring tier,
+# infrastructure/environments/kind/applicationsets/kind-monitoring.yaml).
 PROMETHEUS_RELEASE="${PROMETHEUS_RELEASE:-prometheus}"
 PROMETHEUS_CHART_VERSION="${PROMETHEUS_CHART_VERSION:-}"
 PROMETHEUS_NAMESPACE="${PROMETHEUS_NAMESPACE:-monitoring}"

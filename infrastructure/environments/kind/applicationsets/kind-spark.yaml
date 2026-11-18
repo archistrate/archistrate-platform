@@ -25,8 +25,9 @@
 #   wave  3  argo-workflows   WorkflowTemplates spark-submit / -platform-smoke /
 #                             -kafka-to-lakehouse + platform defaults, delivered
 #                             into argo-workflows-system
-#   wave  4  monitoring       PodMonitors (drivers, operator) + Grafana
-#                             dashboards (needs the Prometheus Operator CRDs)
+#   wave  4  monitoring       Grafana dashboard ConfigMaps (inert without Grafana)
+#   wave  4  podmonitors      PodMonitors (drivers, operator); chart renders them
+#                             only when the monitoring tier's CRDs exist
 #   wave  4  kafka            Strimzi cluster-CA copy for Kafka streaming
 # The wave-4 elements are optional integrations: their absence (no monitoring
 # stack / no kafka tier) degrades only them, never the rest of the tier.
@@ -188,6 +189,19 @@ spec:
             valuesRef: values
             type: path
             path: infrastructure/environments/kind/spark/manifests/monitoring
+          # PodMonitors: rendered only if the monitoring tier's CRDs exist
+          # (Capabilities guard), so this element is Healthy with or without it.
+          - name: kind-spark-podmonitors
+            namespace: spark
+            wave: "4"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/products/spark/monitoring/podmonitors
+            releaseName: spark-podmonitors
           - name: kind-spark-kafka
             namespace: spark
             wave: "4"

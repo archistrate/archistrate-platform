@@ -11,9 +11,11 @@ what is still **placeholder, unverified, or not built yet**.
 - [ ] AWS Organizations with separate **dev** and **prod** member accounts (management account
       holds billing only; no workloads).
 - [ ] Root user of every account: MFA on, no access keys, contact/security emails set.
-- [ ] Enable **IAM Identity Center** (also required by Amazon Managed Grafana `AWS_SSO` auth).
-- [ ] Identity Center groups + permission sets: e.g. `PlatformAdmin`, `ReadOnly`, and the Grafana
-      `grafana-admins` / `grafana-editors` / `grafana-viewers` groups (their IDs go in `grafana_role_group_ids`).
+- [ ] Enable **IAM Identity Center** (Amazon Managed Grafana `AWS_SSO` auth needs it only if
+      `enable_managed_grafana = true`; the default in-cluster Grafana signs in with Keycloak).
+- [ ] Identity Center groups + permission sets: e.g. `PlatformAdmin`, `ReadOnly` (and, only with
+      AMG, Grafana groups whose IDs go in `grafana_role_group_ids`; the in-cluster Grafana uses the
+      Keycloak groups `grafana-admins` / `grafana-editors` / `grafana-viewers`).
 - [ ] Human access via `aws configure sso` (no long-lived IAM user keys).
 - [ ] Check org **SCPs** do not block the region or services used (EKS, EC2, IAM, ECR, S3, KMS,
       APS/Prometheus, Grafana, SNS, Secrets Manager, CloudWatch Logs).
@@ -55,7 +57,8 @@ what is still **placeholder, unverified, or not built yet**.
       `opensearch` node group must have a node per AZ; EBS volumes are AZ-bound).
 - [ ] **Elastic IPs** (default 5/region): dev uses 1 NAT EIP, prod 3.
 - [ ] VPCs per region (5), NAT gateways per AZ (5) — fine unless other stacks share the account.
-- [ ] AMP managed scrapers (10/region/account) — fine for one cluster per account.
+- [ ] AMP managed scrapers (10/region/account) — fine for one cluster per account (only with
+      `enable_managed_prometheus = true`).
 
 ### DNS and TLS
 
@@ -95,7 +98,8 @@ what is still **placeholder, unverified, or not built yet**.
 
 - [ ] `aws eks update-kubeconfig --name devenv-<env> --region us-east-1`
 - [ ] Add-ons healthy: `aws eks list-addons --cluster-name devenv-<env>`; `kubectl top nodes` works.
-- [ ] AMP scraper ACTIVE: `aws amp describe-scraper --scraper-id <id>` (`terraform output observability`).
+- [ ] Monitoring: Grafana login at `https://grafana.<domain>` (Keycloak), Prometheus targets up, a test
+      alert reaches the SNS topic (Alertmanager Pod Identity). (With AMP on: `aws amp describe-scraper`.)
 - [ ] Verify scrape targets in Grafana: `count by (job) (up)` — confirm `kube-state-metrics` (port 8080)
       and `node-exporter` (port 9100) jobs are `1`; fix ports in
       `modules/observability/templates/scrape-config.yaml.tftpl` if not.
@@ -140,17 +144,18 @@ what is still **placeholder, unverified, or not built yet**.
 - [ ] ECR account id `111122223333` → real account id (22 files in dev, same in prod).
 - [ ] EKS OIDC issuer id `EXAMPLED539D4633E53DE1B71EXAMPLE` → `terraform output cluster_oidc_issuer_url`
       in `environments/<env>/opensearch/manifests/security/securityconfig.yaml`.
-- [ ] OpenSearch node metrics: not scraped by AMP (secured REST port; the managed scraper can't
-      authenticate) — needs Option 2 (in-cluster Prometheus) below + a ServiceMonitor with a client cert.
+- [ ] OpenSearch node metrics: not scraped yet. The in-cluster Prometheus now exists (monitoring
+      tier); what remains is a ServiceMonitor with a client cert (platforms/opensearch §7).
 - [ ] `*.dev.example.com` / `*.example.com` hostnames → real domain.
-- [ ] Add `prometheus.io/scrape|port|path` pod annotations to workloads whose metrics you want in AMP
-      (the managed scraper ignores `ServiceMonitor`/`PodMonitor`).
+- [ ] Seed AWS SM `devenv-<env>/monitoring` (`grafana-oidc-client-secret`, `grafana-admin-password`)
+      and route `grafana.<domain>` (gateway cert + Route53).
 - [ ] Argo Workflows / Argo Events `ServiceMonitor`s are **off** in dev/prod (and kind). Turning one
       on (`controller.metrics.serviceMonitor.enabled` in `argo-events-values.yaml`,
       `controller.serviceMonitor.enabled` in `argo-workflows-values.yaml`) **requires Prometheus**:
       the Prometheus Operator CRDs (`monitoring.coreos.com`) must exist or the Argo CD sync fails
-      ("failed to discover server resources for group version monitoring.coreos.com/v1"). AMP does
-      not provide them — deliver `kube-prometheus-stack` first (Option 2 below).
+      ("failed to discover server resources for group version monitoring.coreos.com/v1"). The
+      monitoring tier now installs them in every env, so these can be flipped on (add
+      `release: kube-prometheus-stack` to their labels).
 
 ## 6. Terraform still to build
 
@@ -188,7 +193,8 @@ costs only node CPU/memory + EBS.
 
 ### Option 2: Drop Managed Prometheus entirely (saves ~$430+/mo per env)
 
-- [ ] Decide: keep AMP, or switch to self-managed (per env — e.g. self-managed in dev, AMP in prod).
+- [x] Decide: keep AMP, or switch to self-managed — **self-managed in dev and prod** (Terraform
+      `enable_managed_prometheus = false` in both env roots; set it back to `true` to restore AMP).
 
 For a small cluster tracking 100k metrics, paying ~$400/month just for ingestion is highly
 inefficient. AMP can be eliminated entirely
@@ -203,14 +209,38 @@ inefficient. AMP can be eliminated entirely
   CPU/memory for Prometheus (plan several GiB RAM per ~100k active series), and operating it yourself
   (upgrades, HA, retention, backups).
 - **Implementation in this repo:**
-  - [ ] Deliver `kube-prometheus-stack` (+ Grafana, Alertmanager) as a GitOps product via Argo CD —
-        follow [ADDING-A-PRODUCT.md](../ADDING-A-PRODUCT.md) (vendored chart, ECR images, gp3 StorageClass,
-        `monitoring-system` / `monitoring` namespaces, ApplicationSet).
-  - [ ] Keep metrics-server / kube-state-metrics / node-exporter EKS add-ons (or disable the chart's
-        bundled KSM/node-exporter to avoid duplicates).
-  - [ ] Remove or gate `module "observability"` in `modules/platform/main.tf` (AMP workspace, scraper,
-        rule group, Alertmanager definition; AMG optional — it can still front an in-cluster Prometheus).
+  - [x] Deliver `kube-prometheus-stack` (+ Grafana, Alertmanager) as a GitOps product via Argo CD —
+        the `monitoring` tier ([platforms/monitoring](../../platforms/monitoring/README.md)).
+  - [x] metrics-server stays an EKS add-on; the kube-state-metrics / node-exporter add-ons are only
+        installed with AMP (`eks-addons` `install_prometheus_exporters`) — the chart ships its own.
+  - [x] Gate `module "observability"`: `enable_managed_prometheus` / `enable_managed_grafana`
+        (the SNS alert topic + KMS key always stay; Alertmanager publishes via Pod Identity).
   - [ ] If Thanos/VictoriaMetrics: Terraform an S3 bucket + Pod Identity role for the sidecar/store.
-  - [ ] Grafana SSO via the existing Keycloak (OIDC client owned by the product), like Argo CD.
-  - [ ] Bonus: `ServiceMonitor`/`PodMonitor` CRs (Strimzi, CNPG, Argo) work again — then flip the
-        Argo Workflows/Events `serviceMonitor.enabled` values on (see section 5).
+  - [x] Grafana SSO via the existing Keycloak (OIDC client `grafana` owned by the product).
+  - [ ] Bonus: `ServiceMonitor`/`PodMonitor` CRs (Strimzi, CNPG, Argo) work again — flip the
+        Argo Workflows/Events `serviceMonitor.enabled` values on (see section 5). Spark and Polaris
+        monitors already ship in every env.
+
+#### Grafana: Amazon Managed Grafana vs self-managed
+
+**Which is standard:** AMG is the usual choice for AWS-native teams that use IAM Identity Center.
+With Keycloak as your identity provider and Prometheus in the cluster, the usual pattern is
+self-managed Grafana deployed through GitOps. That gives the same SSO, role mapping and
+dashboards-as-code in kind, dev and prod. The cost is that you run it yourself: upgrades, plus
+database backups through CloudNativePG to S3.
+
+Why that applies here:
+
+- **Auth fit:** AMG supports only `AWS_SSO` (IAM Identity Center) and `SAML`
+  (`grafana_authentication_providers` in `modules/observability`), not OIDC. Keycloak would be a
+  separate SAML integration that exists only in dev/prod, while every other platform UI uses
+  Keycloak OIDC.
+- **Cost:** AMG bills per active user, per workspace, per month (see the cost table above), with a
+  one-editor minimum per workspace. Self-managed Grafana OSS has no licence fee; it costs node
+  CPU/memory plus a small CloudNativePG database.
+- **Reachability:** with Prometheus in the cluster, AMG would also need a VPC connection to query it.
+
+- [x] Decision: self-managed Grafana (Keycloak OIDC, own CloudNativePG database) in every env; the
+      AMG workspace is gated off (`enable_managed_grafana = false` in both env roots).
+- [ ] CloudNativePG backups (Barman Cloud → S3 + Pod Identity) for `grafana-db`, together with the
+      other CNPG clusters (section 6).

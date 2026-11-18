@@ -1,0 +1,99 @@
+# ---------------------------------------------------------------------------
+# monitoring-owned Keycloak OIDC client (Grafana SSO) + its ESO-sourced secret.
+#
+# The monitoring tier owns its OWN client registration (not the shared realm
+# import), delivered by the monitoring ApplicationSet
+# (kind-monitoring-keycloak-client) into the `keycloak` namespace — the only
+# place the Keycloak operator reconciles clients (keycloakCRName +
+# namespace-local auth.secretRef).
+#
+# The client secret comes from the SAME vault entry Grafana reads
+# (monitoring-local-vault/grafana-oidc-client-secret in `monitoring`), via a
+# keycloak-namespace SecretStore whose SA is granted read on that vault by
+# external-secrets.yaml — one source of truth, both sides match.
+#
+# AUTHZ: Grafana requests the built-in optional `microprofile-jwt` scope; its
+# `groups` claim carries the user's REALM ROLES (grafana-admin, grafana-editor,
+# grafana-viewer — defined + scope-mapped in keycloak/manifests/realm-import.yaml).
+# Grafana's role_attribute_path maps them to GrafanaAdmin / Editor / Viewer
+# (stack-values.yaml); no role -> login denied.
+#
+# LOGOUT: the CRD has no post-logout-redirect field, so the landing page
+# (https://grafana.local/login) is listed in redirectUris (Keycloak's default
+# post-logout rule `+` reuses them), like opensearch-dashboards.
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets-monitoring-keycloak
+  namespace: keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: monitoring-keycloak-local
+  namespace: keycloak
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: monitoring
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: external-secrets-monitoring-keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grafana-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: monitoring-keycloak-local
+    kind: SecretStore
+  target:
+    name: grafana-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: monitoring-local-vault
+        property: grafana-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: grafana
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Grafana
+    enabled: true
+    appUrl: "https://grafana.local"
+    auth:
+      method: client-secret
+      secretRef:
+        name: grafana-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      # Grafana generic_oauth callback (+ post-logout landing page).
+      - "https://grafana.local/login/generic_oauth"
+      - "https://grafana.local/login"
+    webOrigins:
+      - "https://grafana.local"

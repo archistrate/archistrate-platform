@@ -1,0 +1,105 @@
+# ---------------------------------------------------------------------------
+# monitoring — Prometheus Operator + CRDs (prod / EKS). Release `prometheus-operator`
+# in `monitoring-system`, wave 0.
+#
+# Chart: infrastructure/charts/kube-prometheus-stack (93.4.0). The SAME chart is
+# rendered twice so the control plane and the workloads live in separate
+# namespaces (ADDING-A-PRODUCT "Namespace conventions"):
+#   prometheus-operator   (this file)  operator + monitoring.coreos.com CRDs,
+#                                      monitoring-system, wave 0
+#   kube-prometheus-stack (stack-values.yaml)  Prometheus, Alertmanager,
+#                                      Grafana, exporters, rules, monitoring,
+#                                      wave 1 (operator disabled there)
+# Everything except the operator is switched OFF here.
+#
+# The operator watches ALL namespaces (default), so ServiceMonitors/PodMonitors
+# other tiers ship (spark, polaris, ...) are picked up by the Prometheus in
+# `monitoring` as long as they carry `release: kube-prometheus-stack`.
+#
+# CRDs (crds.enabled): large — they need server-side apply, which the
+# ApplicationSet template already sets (ServerSideApply=true). Review the CRD
+# diff on every chart bump (UPGRADING.md).
+#
+# Admission webhook TLS comes from cert-manager (ClusterIssuer
+# platform-internal-ca, cert-manager product) instead of the chart's
+# kube-webhook-certgen hook Jobs: no patch Job, no hook drift in Argo CD, and
+# cert-manager's CA injector keeps the webhook caBundle current.
+# ---------------------------------------------------------------------------
+fullnameOverride: prometheus-operator
+
+crds:
+  enabled: true
+
+prometheusOperator:
+  enabled: true
+  fullnameOverride: prometheus-operator
+
+  image:
+    registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
+    repository: devenv-prod/prometheus-operator
+    tag: "v0.95.2"
+  prometheusConfigReloader:
+    image:
+      registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
+      repository: devenv-prod/prometheus-config-reloader
+      tag: "v0.95.2"
+
+  admissionWebhooks:
+    enabled: true
+    patch:
+      enabled: false
+    certManager:
+      enabled: true
+      issuerRef:
+        group: cert-manager.io
+        kind: ClusterIssuer
+        name: platform-internal-ca
+
+  # Scraped by the Prometheus in `monitoring`: its serviceMonitorSelector
+  # (stack-values.yaml) matches `release` in {kube-prometheus-stack,
+  # prometheus-operator}, all namespaces.
+  serviceMonitor:
+    selfMonitor: true
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+# --- Everything below belongs to the `kube-prometheus-stack` release ---------
+defaultRules:
+  create: false
+alertmanager:
+  enabled: false
+grafana:
+  enabled: false
+prometheus:
+  enabled: false
+thanosRuler:
+  enabled: false
+kubeStateMetrics:
+  enabled: false
+nodeExporter:
+  enabled: false
+windowsMonitoring:
+  enabled: false
+kubernetesServiceMonitors:
+  enabled: false
+kubeApiServer:
+  enabled: false
+kubelet:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+coreDns:
+  enabled: false
+kubeDns:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false

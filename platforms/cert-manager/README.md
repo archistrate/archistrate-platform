@@ -30,7 +30,7 @@ Legend: ✅ implemented · 🧪 verified on a throwaway kind cluster · 📦 del
 | Argo CD health for `Bundle` (Lua) | ✅ | ✅ | ✅ | Certificates/Issuers use Argo CD built-ins |
 | **Deferred**: ACME (Let's Encrypt) / Route53 DNS-01 or ACM for public gateway certs | ⏸ | ⏸ | ⏸ | kgateway still uses the self-signed kind cert / ACM in dev/prod (terraform/TODO.md) |
 | **Deferred**: CA private key in an external KMS/Vault issuer (e.g. AWS Private CA issuer) | ⏸ | ⏸ | ⏸ | prod hardening |
-| Metrics scraping | ⏸ | 🟡 | 🟡 | no Prometheus on kind. dev/prod: the AMP managed scraper picks up the `prometheus.io/*` pod annotations the chart stamps when its ServiceMonitor is off (HTTP :9402, no auth). ServiceMonitor itself still needs Prometheus Operator CRDs |
+| Metrics scraping | ✅ | 📦 | 📦 | the monitoring tier owns the `cert-manager` ServiceMonitor (`<env>/monitoring/manifests/servicemonitors.yaml`, HTTP :9402, no auth) — cert-manager syncs before the Prometheus Operator CRDs exist, so its chart ServiceMonitor stays off |
 
 ## Architecture
 

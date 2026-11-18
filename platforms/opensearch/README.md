@@ -89,7 +89,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | **Agentic memory** (container `platform-agents`, role `platform_agent_memory`) | ✅ | 📦 | 📦 | 2 | semantic + preference + summary strategies; MCP memory tools on the py server |
 | **Data Prepper** 2.16.0 (Kafka `rag-documents` → `rag-platform`) | ✅ | 📦 | 📦 | 2 | Kafka: OAuth-over-PLAIN (`data-prepper` client); sink: mTLS `CN=data-prepper` |
 | **S3 snapshots** + snapshot policy (Pod Identity) | — | 📦 | 📦 | 3 | no S3 on kind. dev/prod: Terraform bucket `devenv-<env>-opensearch-snapshots` + Pod Identity role for `opensearch/opensearch`; repository `platform-s3` (operator); SM policy `platform-daily-snapshots` (dev daily/14d, prod 6-hourly/30d). Credential chain to confirm on the first EKS run (§7) |
-| Prometheus metrics (`/_prometheus/metrics`) + ServiceMonitor | 🟡 | ⏸ | ⏸ | 1 / 3 | endpoint baked in. kind: no Prometheus Operator CRDs. dev/prod: the AMP managed scraper cannot authenticate to the secured REST port (§2) |
+| Prometheus metrics (`/_prometheus/metrics`) + ServiceMonitor | 🟡 | ⏸ | ⏸ | 1 / 3 | endpoint baked in; the in-cluster Prometheus (monitoring tier) exists in every env, the client-cert ServiceMonitor is still to do (§2) |
 | Dedicated tainted node group, zone awareness, HA topology | — | 📦 | 📦 | 3 | Terraform node group `opensearch` (label `workload=opensearch`, taint `dedicated=opensearch:NoSchedule`, AL2023); `node.attr.zone` awareness via `general.nodeAttributes` |
 | **End-user identity** (user token passthrough today; OAuth OBO via token exchange later) + DLS/FLS | ⏳ | ⏳ | ⏳ | 4 | `acl_groups` field already in the schema. Mechanism available in kagent 1.0.0: `RemoteMCPServer.tokenPassthrough` to `/mcp/opensearch` ([Pattern A](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)) |
 
@@ -111,7 +111,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | **Per-agent authorization** | Each kagent agent authenticates as its own substrate actor, but OpenSearch/agentgateway authorize per **atespace** (`actor/kagent/*`). | Namespace-per-trust-level, or ext-authz via kagent `ResolveAgentIdentity` ([platforms/substrate/TODO.md](../substrate/TODO.md)); end-user tokens via `tokenPassthrough` (user token passthrough, phase 4, [Pattern A](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice)). Note that any `kagent-user` can invoke any agent (kagent's `NoopAuthorizer`), so an actor's access is effectively every kagent user's; restricting who starts which agent is [Pattern B](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice). |
 | **kagent LLM traffic via agentgateway** | kagent's ModelConfig still calls OpenAI directly with its key. | Point the ModelConfig `baseUrl` at `/llm/openai` and give kagent an API key (or route its JWT through a `jwtAuthentication`-protected LLM route). |
 | **Updating an existing memory container** | Its models/indices are fixed at creation; the config Job only creates it and warns on drift. | Delete + recreate deliberately (memories are lost) or use the update API once needed. |
-| **Metrics on dev/prod (AMP)** | `/_prometheus/metrics` sits on the secured REST port (TLS + authn). The Terraform AMP managed scraper only reads `prometheus.io/*` pod annotations and can present neither credentials nor a client cert, and annotating the pods would just produce failing targets. | Deliver an in-cluster Prometheus (`kube-prometheus-stack`, [terraform/TODO.md](../../infrastructure/terraform/TODO.md) "Option 2"), then a ServiceMonitor (`scheme: https`, CA `platform-ca-bundle`) with a cert-manager client cert `CN=opensearch-metrics` mapped to a `platform_metrics` role (`cluster:monitor/*`, `indices:monitor/*`) in `securityconfig.yaml`, and admit the Prometheus namespace on :9200 in `networking.yaml`. |
+| **Metrics** | `/_prometheus/metrics` sits on the secured REST port (TLS + authn), so a plain scrape fails. The in-cluster Prometheus now exists ([platforms/monitoring](../monitoring/README.md)). | Ship a ServiceMonitor (`scheme: https`, CA `platform-ca-bundle`) with a cert-manager client cert `CN=opensearch-metrics` mapped to a `platform_metrics` role (`cluster:monitor/*`, `indices:monitor/*`) in `securityconfig.yaml`, and admit the Prometheus namespace on :9200 in `networking.yaml`. |
 | **Snapshot restore runbook automation** | Restores are rare and destructive; done by hand (§6). | A `restore` Job/Argo Workflow template parameterised by snapshot name. |
 | Phase **4** | Delivered as a separate PR (phased plan). | See §8 "Roadmap". |
 
@@ -503,8 +503,8 @@ AZ always has a node.
   `opensearch` node group, S3 snapshot bucket + Pod Identity role, ECR repos,
   `cluster_oidc_issuer_url` output); S3 snapshot repository + SM policy; HA
   topology with dedicated cluster managers, zone spread + shard allocation
-  awareness. **Not delivered**: ServiceMonitor/AMP scrape of the OpenSearch
-  nodes — needs an in-cluster Prometheus first (§2). Open items: §7.
+  awareness. **Not delivered**: ServiceMonitor scrape of the OpenSearch
+  nodes — needs a client-cert ServiceMonitor (§2). Open items: §7.
 - **Phase 4** — end-user identity: user-JWT passthrough agentgateway → MCP → OpenSearch
   (works on kind with `kagent/opensearch-obo-agent`), then true OBO with
   Keycloak token exchange and required audiences

@@ -49,7 +49,7 @@ output "oidc_provider_arn" {
 }
 
 output "observability" {
-  description = "AMP / AMG endpoints and the alert SNS topic."
+  description = "AMP / AMG endpoints (null when disabled) and the alert SNS topic."
   value       = module.platform.observability
 }
 

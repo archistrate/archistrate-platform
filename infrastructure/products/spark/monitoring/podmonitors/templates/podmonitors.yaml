@@ -1,10 +1,17 @@
+{{- /*
+Rendered only when the Prometheus Operator CRDs exist (monitoring tier
+deployed). Argo CD passes the destination cluster's API versions to Helm, so
+without the monitoring tier this chart renders no objects and the element stays
+Synced/Healthy; once the CRDs appear, the next refresh adds the PodMonitors.
+*/ -}}
+{{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PodMonitor" }}
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: spark-drivers
-  namespace: spark
+  namespace: {{ .Release.Namespace }}
   labels:
-    release: kube-prometheus-stack
+    release: {{ .Values.releaseLabel }}
     app.kubernetes.io/part-of: spark-platform
 spec:
   selector:
@@ -12,32 +19,30 @@ spec:
       spark-role: driver
   namespaceSelector:
     matchNames:
-      - spark
+      {{- toYaml .Values.driverNamespaces | nindent 6 }}
   podMetricsEndpoints:
+    {{- range $path := list "/metrics/prometheus/" "/metrics/executors/prometheus/" }}
     - port: spark-ui
-      path: /metrics/prometheus/
-      interval: 30s
+      path: {{ $path }}
+      interval: {{ $.Values.interval }}
       # action is explicit: the CRD defaults it server-side, and `relabelings`
       # is an atomic list, so omitting it leaves Argo CD perpetually OutOfSync.
-      relabelings: &driverRelabel
+      relabelings:
         - sourceLabels: [__meta_kubernetes_pod_label_spark_app_name]
           targetLabel: spark_app
           action: replace
         - sourceLabels: [__meta_kubernetes_pod_label_spark_app_selector]
           targetLabel: spark_app_id
           action: replace
-    - port: spark-ui
-      path: /metrics/executors/prometheus/
-      interval: 30s
-      relabelings: *driverRelabel
+    {{- end }}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: spark-operator
-  namespace: spark-system
+  namespace: {{ .Values.operatorNamespace }}
   labels:
-    release: kube-prometheus-stack
+    release: {{ .Values.releaseLabel }}
     app.kubernetes.io/part-of: spark-platform
 spec:
   selector:
@@ -45,8 +50,9 @@ spec:
       app.kubernetes.io/name: spark-kubernetes-operator
   namespaceSelector:
     matchNames:
-      - spark-system
+      - {{ .Values.operatorNamespace }}
   podMetricsEndpoints:
     - port: metrics-port
       path: /prometheus
-      interval: 30s
+      interval: {{ .Values.interval }}
+{{- end }}

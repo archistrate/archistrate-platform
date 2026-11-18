@@ -1,0 +1,74 @@
+# ---------------------------------------------------------------------------
+# Grafana database — CloudNativePG CLUSTER chart values (prod / EKS).
+#
+# Chart: infrastructure/charts/cloudnative-pg-cluster (the shared cnpg/cluster
+# chart), deployed as an APP-OWNED cluster in the `monitoring` namespace — the
+# postgres "shared operator, app-owned instances" model (cnpg-system operator).
+# Delivered by prod-monitoring as `prod-monitoring-grafana-db` at wave 0, BEFORE
+# Grafana (kube-prometheus-stack, wave 1).
+#
+# Grafana keeps ALL its state here (users, dashboards, folders, alert rules and
+# alert state, sessions), so Grafana itself is stateless and can scale out.
+# CNPG generates:
+#   grafana-db-app  username/password -> GF_DATABASE_USER/PASSWORD (stack-values.yaml)
+#   grafana-db-ca   CA that signs the server cert -> Grafana verifies the server
+#                   (ssl_mode verify-full; only ca.crt is mounted)
+#
+# prod sizing: ONE instance on dynamic gp3 (Retain, manifests/prereq/storage.yaml).
+# Grafana's database is small and Grafana tolerates a short primary outage; for
+# HA raise `instances` (and set enablePDB: true) — CNPG then adds streaming
+# replicas spread by the anti-affinity below. Backups to S3 (Barman Cloud +
+# Pod Identity) are a platform-wide TODO for every CNPG cluster
+# (terraform/TODO.md §6).
+# ---------------------------------------------------------------------------
+fullnameOverride: grafana-db
+
+type: postgresql
+
+version:
+  postgresql: "18"
+
+mode: standalone
+
+cluster:
+  instances: 1
+
+  imageName: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/postgresql:18.4"
+  imagePullPolicy: IfNotPresent
+
+  storage:
+    size: 20Gi
+    # Dynamic gp3, Retain (manifests/prereq/storage.yaml).
+    storageClass: "grafana-db-gp3-retain"
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+  affinity:
+    topologyKey: kubernetes.io/hostname
+
+  # A single instance cannot satisfy a PDB (it would block node drains).
+  enablePDB: false
+
+  monitoring:
+    enabled: false
+
+  # TLS only: CNPG appends a catch-all `host ... scram-sha-256` AFTER these
+  # rules, so plaintext must be rejected explicitly. Its fixed rules (local
+  # socket, replication over hostssl + cert) come first and are unaffected.
+  postgresql:
+    pg_hba:
+      - hostssl   all all all scram-sha-256
+      - hostnossl all all all reject
+
+  initdb:
+    database: grafana
+    owner: grafana
+
+backups:
+  enabled: false

@@ -23,6 +23,13 @@ fi
 # Prometheus (via the Prometheus Operator), node-exporter, kube-state-metrics,
 # Alertmanager and Grafana — the recommended way to run Prometheus on Kubernetes.
 # For a lean, Operator-less, Grafana-less install use deploy-prometheus-community.sh.
+#
+# FALLBACK WITHOUT ARGO CD. The GitOps path is the monitoring tier
+# (infrastructure/environments/kind/applicationsets/kind-monitoring.yaml): same
+# chart, pinned + mirrored, Grafana behind Keycloak SSO at https://grafana.local
+# with a CloudNativePG database. This script installs upstream defaults (local
+# admin login, port-forward only); do not run both on one cluster — they use the
+# same release name and `monitoring` namespace.
 PROMETHEUS_RELEASE="${PROMETHEUS_RELEASE:-kube-prometheus-stack}"
 PROMETHEUS_CHART_VERSION="${PROMETHEUS_CHART_VERSION:-}"
 PROMETHEUS_NAMESPACE="${PROMETHEUS_NAMESPACE:-monitoring}"

@@ -137,9 +137,20 @@ locals {
     # polaris product
     "polaris",
     "polaris-admin-tool",
+    # monitoring product (kube-prometheus-stack; images/monitoring/images.yaml)
+    "prometheus-operator",
+    "prometheus-config-reloader",
+    "prometheus",
+    "alertmanager",
+    "grafana",
+    "k8s-sidecar",
+    "kube-state-metrics",
+    "node-exporter",
   ]
 
   # Amazon Managed Grafana access: IAM Identity Center group IDs per role.
+  # Only used when enable_managed_grafana = true (off: Grafana runs in the
+  # cluster with Keycloak SSO — infrastructure/environments/<env>/monitoring).
   grafana_role_group_ids = {
     ADMIN  = []
     EDITOR = []
@@ -178,6 +189,11 @@ module "platform" {
   substrate_snapshots_force_destroy  = true
   spark_lakehouse_force_destroy      = true
 
+  # Metrics/dashboards run IN the cluster (GitOps monitoring tier:
+  # kube-prometheus-stack + Grafana with Keycloak SSO); AMP + AMG are off. The
+  # alert SNS topic stays — the in-cluster Alertmanager publishes to it.
+  enable_managed_prometheus        = false
+  enable_managed_grafana           = false
   observability_log_retention_days = 30
   grafana_role_group_ids           = local.grafana_role_group_ids
 

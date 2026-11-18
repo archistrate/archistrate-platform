@@ -156,23 +156,30 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
   `spark-connect/server.yaml` and `polaris.json` ← output `spark_lakehouse_bucket`.
   After the first sync of the Keycloak clients run
   `scripts/bootstrap/sync-keycloak-realm.sh prod` (grants `spark` its Polaris role,
-  enables the `spark-connect` device grant). Import
-  `infrastructure/products/{spark,polaris}/monitoring/dashboards/*.json` into AMG.
+  enables the `spark-connect` device grant). Their dashboards and monitors ship
+  with each tier (wave-4 `monitoring` elements) into the in-cluster Grafana.
+
+- **Monitoring** ([platforms/monitoring](../../../platforms/monitoring/README.md)):
+  seed AWS SM `devenv-prod/monitoring` (`grafana-oidc-client-secret`,
+  `grafana-admin-password`), route `grafana.example.com`, and keep Terraform
+  `enable_managed_prometheus` / `enable_managed_grafana` = `false` (the
+  in-cluster stack replaces AMP/AMG; Alertmanager publishes to the SNS topic via
+  the `devenv-prod-alertmanager` Pod Identity role). After the first sync of
+  the Keycloak client run `scripts/bootstrap/sync-keycloak-realm.sh prod` on an
+  existing realm (grafana-* roles/groups).
 
 - `*.example.com` → your real domain; the ECR account id `111122223333` →
   your account; `us-east-1` → your region (also `s3.client.default.region` in
   `opensearch/cluster-values.yaml`).
 - The EKS OIDC issuer id in `opensearch/manifests/security/securityconfig.yaml`.
-- **OpenSearch metrics are not scraped**: the AMP managed scraper cannot
-  authenticate to OpenSearch's secured REST port — needs an in-cluster Prometheus
+- **OpenSearch metrics are not scraped**: its REST port needs authentication; the
+  in-cluster Prometheus exists now, a client-cert ServiceMonitor is still to do
   (see [platforms/opensearch/README.md §2](../../../platforms/opensearch/README.md)).
-  cert-manager's metrics ARE scraped (chart-stamped `prometheus.io/*` annotations).
+  cert-manager's metrics are scraped by the monitoring tier's ServiceMonitor.
 - AWS LB Controller IAM policy → the pinned upstream `iam_policy.json`.
 - ESO secret values, ACM/CA certificates, Route53 hosted zone.
 - **Argo Workflows / Argo Events `ServiceMonitor`s are off** (`controller.metrics.serviceMonitor.enabled`
   in `argo-workflows/argo-events-values.yaml`; `controller.serviceMonitor.enabled` in
-  `argo-workflows-values.yaml`). Turning one on **requires Prometheus** — the Prometheus
-  Operator CRDs (`monitoring.coreos.com`, e.g. `kube-prometheus-stack`) must be installed
-  first, or the Argo CD sync fails. The Terraform AMP managed scraper does not install them
-  and ignores `ServiceMonitor`s (use `prometheus.io/*` pod annotations instead). See
+  `argo-workflows-values.yaml`). The Prometheus Operator CRDs now come from the monitoring
+  tier, so they can be turned on (label them `release: kube-prometheus-stack`). See
   [terraform/TODO.md](../../terraform/TODO.md).
