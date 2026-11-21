@@ -92,6 +92,10 @@
 			"name": "kagent-dev",
 			"path": "../../../kagent2/kagent"
 		},
+		{
+			"name": "substrate-book-src",
+			"path": "../../../substrate-book-src"
+		},
 	],
 	"settings": {
 		"files.autoSave": "afterDelay",

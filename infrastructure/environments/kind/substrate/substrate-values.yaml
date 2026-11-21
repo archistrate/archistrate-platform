@@ -90,9 +90,10 @@ ateApi:
       # a global owner). Use the substrate-admin token, even on kind.
 
 atenetRouter:
-  # [kagent] mTLS identities allowed to reach actors. Empty denies everything.
+  # mTLS identities allowed to reach actors. Empty denies everything.
   ingressAllowedSPIFFEIDs:
     - "spiffe://cluster.local/ns/kagent-system/sa/kagent-controller"
+    - "spiffe://cluster.local/ns/book-workbench/sa/repo-workbench-webapp"
 
 # Kubernetes-Secret egress credential injection (least privilege). The egress
 # gateway injects a credential only if the actor's atespace is granted the
