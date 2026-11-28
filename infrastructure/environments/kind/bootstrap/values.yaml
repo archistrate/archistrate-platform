@@ -53,6 +53,8 @@ project:
     # namespaces (kagent).
     - ate-system
     - podcertificate-controller-system
+    # Substrate credential provider Secret-reader RBAC for the book workbench.
+    - workbench-secrets
     # Keycloak control-plane namespace (operator). The data-plane namespace
     # `keycloak` is owned by the scoped keycloak-tenant project below, not this
     # (privileged `kind`) one — but Argo CD still needs it whitelisted as a
