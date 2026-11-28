@@ -18,7 +18,8 @@
 # AUTHENTICATION CHAIN (config.yml, evaluated by `order`):
 #   0 basic_internal   internal users DB: break-glass `admin` + `kibanaserver`
 #   1 clientcert       mTLS client certs from ClusterIssuer platform-internal-ca;
-#                      username = cert CN (config Job, Data Prepper)
+#                      username = cert CN (config Job, Data Prepper,
+#                      jaeger-collector, jaeger-query)
 #   2 openid_keycloak  Keycloak realm `platform` JWTs — Dashboards SSO, client-
 #                      credentials M2M, and forwarded end-user tokens. Backend roles
 #                      from the `groups` claim (microprofile-jwt scope).
@@ -229,6 +230,38 @@ stringData:
         - "cluster:admin/opensearch/ml/memory_containers/memory/get"
         - "cluster:admin/opensearch/ml/memory_containers/memory/update"
         - "cluster:admin/opensearch/ml/memory_containers/memory/delete"
+    # Jaeger tier (traces in daily jaeger-span-* / jaeger-service-* indices,
+    # retention by ISM policy platform-jaeger-retention). Least privilege
+    # verified against OpenSearch 3.9 with Jaeger 2.23 (platforms/jaeger).
+    # Jaeger collector (clientcert CN jaeger-collector): installs the jaeger-*
+    # index templates at startup and bulk-writes spans/services into daily
+    # jaeger-span-* / jaeger-service-* indices (auto-created on first write).
+    platform_jaeger_write:
+      reserved: false
+      description: "Jaeger collector: jaeger-* index templates + bulk span/service writes"
+      cluster_permissions:
+        - "cluster:monitor/main"
+        - "indices:data/write/bulk"
+        - "indices:admin/template/put"
+      index_permissions:
+        - index_patterns: ["jaeger-*"]
+          allowed_actions:
+            - "create_index"
+            - "write"
+            - "indices:admin/mapping/put"
+    # Jaeger query (clientcert CN jaeger-query): read-only search of jaeger-*.
+    platform_jaeger_read:
+      reserved: false
+      description: "Jaeger query: search jaeger-* span/service/dependency indices"
+      cluster_permissions:
+        - "cluster:monitor/main"
+        - "indices:data/read/msearch"
+        - "indices:data/read/scroll"
+        - "indices:data/read/scroll/clear"
+      index_permissions:
+        - index_patterns: ["jaeger-*"]
+          allowed_actions:
+            - "read"
 
   roles_mapping.yml: |-
     _meta:
@@ -288,6 +321,15 @@ stringData:
       reserved: false
       backend_roles:
         - "opensearch-agent-memory"
+    # Jaeger tier (clientcert CNs, environments/<env>/jaeger/manifests/certificates.yaml).
+    platform_jaeger_write:
+      reserved: false
+      users:
+        - "jaeger-collector"
+    platform_jaeger_read:
+      reserved: false
+      users:
+        - "jaeger-query"
 
   audit.yml: |-
     _meta:

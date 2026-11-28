@@ -125,6 +125,7 @@ reasoning (auth fit, cost, parity) is in
 | Prometheus storage + query, collection | in-cluster Prometheus (HA pair, gp3), `ServiceMonitor`/`PodMonitor` | GitOps `monitoring` tier |
 | Alerting | kube-prometheus-stack rules → in-cluster Alertmanager → KMS-encrypted **SNS** topic `<prefix>-alerts` (SigV4 via Pod Identity role `<prefix>-alertmanager`) | GitOps + `observability` (topic, key) + `platform` (role) |
 | Dashboards | in-cluster Grafana, Keycloak OIDC | GitOps `monitoring` tier |
+| Distributed tracing | in-cluster **Jaeger v2** (GitOps `jaeger` tier) storing in the in-cluster OpenSearch over mTLS — no AWS API, so **no IAM / Pod Identity**; Terraform only adds the `jaeger` ECR repository. AWS X-Ray / ADOT are not used (they would split traces from the OpenSearch + Prometheus stack and need per-service IAM) — [platforms/jaeger](../../platforms/jaeger/README.md) | GitOps `jaeger` tier + `ecr` |
 
 **Optional managed mode** (`enable_managed_prometheus` /
 `enable_managed_grafana = true`, the `observability` module's own defaults):

@@ -1,0 +1,58 @@
+# ---------------------------------------------------------------------------
+# agentgateway -> Jaeger (prod) — OpenTelemetry tracing on the East/West AI
+# gateway, shipped BY the jaeger tier INTO `agentgateway` (product-owned
+# integration, like a KeycloakOIDCClient: toggling the jaeger tier removes it
+# with zero edits to the agentgateway tier).
+#
+# Every request through Gateway `agentgateway` (agents -> MCP servers, A2A,
+# LLM egress /llm/*) gets a SERVER span and propagates W3C `traceparent`
+# upstream, so an agent's MCP/LLM calls join the agent's trace.
+#   randomSampling  "0.1"   trace 10% of the requests that arrive WITHOUT a
+#                           traceparent (kind: every request)
+#   clientSampling  unset   = 100%: a request whose caller already sampled it
+#                           (kagent, kgateway edge) is always traced, so a
+#                           distributed trace is never cut in half here
+# Export: OTLP/gRPC to jaeger-collector (cross-namespace backendRef, allowed by
+# the ReferenceGrant below). Substrate's own router/egress agentgateway is
+# configured by the substrate tier's `otel` values, not by this policy.
+# Optional, LAST wave: without the agentgateway tier this element alone fails.
+# ---------------------------------------------------------------------------
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: jaeger-tracing
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+  frontend:
+    tracing:
+      backendRef:
+        group: ""
+        kind: Service
+        name: jaeger-collector
+        namespace: jaeger
+        port: 4317
+      protocol: GRPC
+      randomSampling: "0.1"
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: agentgateway-tracing-to-jaeger-collector
+  namespace: jaeger
+  labels:
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  from:
+    - group: agentgateway.dev
+      kind: AgentgatewayPolicy
+      namespace: agentgateway
+  to:
+    - group: ""
+      kind: Service
+      name: jaeger-collector

@@ -1,0 +1,22 @@
+# ---------------------------------------------------------------------------
+# jaeger — GitOps prerequisite bundle (Argo CD sync-wave "-2"; namespaces
+# "-3"). Applied by the `<env>-jaeger` ApplicationSet's prereq element BEFORE
+# anything else:
+#   jaeger  jaeger-collector (OTLP ingest), jaeger-query (UI/API) and the
+#           jaeger-oauth2-proxy (Keycloak SSO). No operator and no CRDs, so
+#           there is no jaeger-system namespace (same as polaris).
+#
+# platform.devenv/trust-bundle: trust-manager writes ConfigMap
+# platform-ca-bundle here; both Jaeger releases verify the OpenSearch REST
+# certificate (platform-internal-ca) with it.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: jaeger
+  labels:
+    kubernetes.io/metadata.name: jaeger
+    app.kubernetes.io/part-of: jaeger-platform
+    platform.devenv/trust-bundle: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

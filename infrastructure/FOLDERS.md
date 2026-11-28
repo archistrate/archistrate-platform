@@ -11,7 +11,7 @@ infrastructure/
   bootstrap/        # Argo CD bootstrap umbrella chart — the one manual step (PRIMARY GitOps entry)
   charts/           # vendored Helm charts (unpacked, in git)
   chart-patches/    # local fixes re-applied to vendored charts by mirror-charts.sh
-                    #   (kagent, spark-kubernetes-operator)
+                    #   (kagent, spark-kubernetes-operator, substrate, jaeger)
   images/           # per-product image tracking (images.yaml) + Dockerfiles of platform-built images
   products/         # environment-agnostic raw manifests / kustomize bases (operators with no Helm chart, config Jobs)
   environments/     # per-environment config + the static ApplicationSets
@@ -168,6 +168,16 @@ infrastructure/
         manifests/
           prereq/             # namespaces, Argo CD RBAC, grafana-db StorageClass/PV (gp3 on EKS)
           external-secrets.yaml  keycloak-client.yaml  networking.yaml  servicemonitors.yaml
+      jaeger/                 # Jaeger v2 tracing (no operator -> single namespace `jaeger`):
+                              #   chart rendered twice (collector + query), OpenSearch storage
+        collector-values.yaml  query-values.yaml
+        manifests/
+          prereq/             # namespace (trust-bundle label), Argo CD RBAC (+ ListenerPolicies
+                              #   in kgateway-system)
+          integrations/       # agentgateway.yaml (AgentgatewayPolicy tracing), kgateway.yaml
+                              #   (edge ListenerPolicy) + ReferenceGrants
+          certificates.yaml  external-secrets.yaml  keycloak-client.yaml
+          oauth2-proxy.yaml  networking.yaml
       spark/                  # Spark operator (spark-system) + platform data plane (spark)
         operator-values.yaml
         manifests/
@@ -258,6 +268,7 @@ images/
   kagent/
   keycloak/
   keycloak-operator/
+  jaeger/                   # Jaeger v2 image (collector + query)
   monitoring/               # kube-prometheus-stack images (operator, Prometheus, Grafana, ...)
   opensearch/               # images.yaml + Dockerfile (BUILT node image)
   opensearch-mcp-server/    # images.yaml + Dockerfile (BUILT, PyPI-only upstream)
@@ -342,6 +353,9 @@ products/
     monitoring/             # Grafana dashboards (Spark applications, Spark operator)
       podmonitors/          # tiny Helm chart: PodMonitors, rendered only when the
                             #   monitoring.coreos.com CRDs exist (monitoring optional)
+  jaeger/
+    monitoring/             # tiny Helm chart: ServiceMonitors, PrometheusRule, Prometheus ingress
+                            #   for the Monitor tab — rendered only when the CRDs exist
   postgres/
 ```
 

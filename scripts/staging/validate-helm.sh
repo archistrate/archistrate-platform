@@ -50,6 +50,7 @@ declare -A CHART_VALUES=(
   ["substrate-atelet"]="substrate/atelet-values.yaml"
   ["substrate"]="substrate/substrate-values.yaml"
   ["kube-prometheus-stack"]="monitoring/operator-values.yaml monitoring/stack-values.yaml"
+  ["jaeger"]="jaeger/collector-values.yaml jaeger/query-values.yaml"
 )
 
 rc=0

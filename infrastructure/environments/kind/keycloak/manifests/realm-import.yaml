@@ -116,6 +116,10 @@ spec:
           description: Grafana Editor (create/edit dashboards and alert rules).
         - name: grafana-viewer
           description: Grafana Viewer (read-only dashboards).
+        # Jaeger (jaeger tier): oauth2-proxy allowed-groups in front of the Jaeger
+        # UI. Jaeger has no per-trace RBAC, so this role sees EVERY trace.
+        - name: jaeger-viewer
+          description: May sign in to the Jaeger tracing UI (all traces, read-only).
     groups:
       - name: argocd-admins
       # Argo CD read-only (policy.csv). Argo CD reads group NAMES through the
@@ -163,6 +167,9 @@ spec:
       - name: grafana-viewers
         realmRoles:
           - grafana-viewer
+      - name: jaeger-users
+        realmRoles:
+          - jaeger-viewer
     # Operator-created clients have fullScopeAllowed=false, so a role only reaches
     # the token if a scope maps it; without this `groups` is omitted entirely.
     scopeMappings:
@@ -185,6 +192,7 @@ spec:
           - grafana-admin
           - grafana-editor
           - grafana-viewer
+          - jaeger-viewer
     # Seeded kind TEST users (not break-glass: break-glass is the master-realm
     # `admin`, see keycloak-instance.yaml). Personal users belong in a local,
     # untracked script (infrastructure/IDENTITIES.md).
@@ -207,6 +215,7 @@ spec:
           - /opensearch-admins
           - /lakehouse-admins
           - /grafana-admins
+          - /jaeger-users
         credentials:
           - type: password
             value: change-me-platform-admin

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: jaeger-monitoring
+description: >-
+  Prometheus integration for the jaeger tier: ServiceMonitors (Jaeger
+  self-metrics + span RED metrics), PrometheusRule alerts, and the NetworkPolicy
+  that lets jaeger-query read Prometheus for its Monitor tab. Renders NOTHING
+  when the cluster lacks monitoring.coreos.com/v1 ServiceMonitor, so the jaeger
+  tier works with or without the monitoring tier.
+type: application
+version: 0.1.0

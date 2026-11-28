@@ -163,6 +163,16 @@ charts:
     upstreamRepo: "https://prometheus-community.github.io/helm-charts"
     upstreamName: "kube-prometheus-stack"
     version: "93.4.0"
+  # jaeger product — Jaeger v2 (an OpenTelemetry Collector distribution) for
+  # distributed tracing. No operator, no CRDs. The SAME chart is rendered twice
+  # in the `jaeger` namespace: `jaeger-collector` (OTLP ingest -> platform-shared
+  # OpenSearch + span RED metrics for Prometheus) and `jaeger-query` (UI/API,
+  # behind oauth2-proxy + Keycloak). Both are configured entirely via
+  # `userconfig` (the chart's built-in storage/maintenance jobs stay off).
+  - name: jaeger
+    upstreamRepo: "https://jaegertracing.github.io/helm-charts"
+    upstreamName: "jaeger"
+    version: "4.20.1"
 
 # ---------------------------------------------------------------------------
 # NOTE — Keycloak has NO Helm chart. The Keycloak Operator ships as a single

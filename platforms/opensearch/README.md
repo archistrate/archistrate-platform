@@ -245,6 +245,8 @@ prerequisite: `vm.max_map_count ≥ 262144` (kind: set on the host by
 | `CN=opensearch-admin` (mTLS, `adminDn`) | super-admin for `securityadmin` only |
 | `CN=data-prepper` (mTLS) | `platform_rag_write` (ingestion) + `platform_ingest_sink` (sink startup checks) |
 | `actor/kagent/*` (Substrate Actor JWT, `openid_substrate_actor_auth_domain`) | `platform_rag_read` (kagent agents via MCP, each as its own actor) |
+| `CN=jaeger-collector` (mTLS) | `platform_jaeger_write` (jaeger tier: install the `jaeger-span`/`jaeger-service` templates, bulk-write `jaeger-*`) |
+| `CN=jaeger-query` (mTLS) | `platform_jaeger_read` (jaeger tier: search `jaeger-*` only) |
 
 `platform_rag_read` also allows the in-cluster MCP server
 (`cluster:admin/opensearch/ml/mcp/server`), `ml/predict` (neural queries, RAG)
@@ -267,7 +269,17 @@ grant `ml/predict`.
 Certificates (all from `ClusterIssuer platform-internal-ca`, 90d, renew at 30d):
 `opensearch-node-tls` (HTTP + transport, `nodesDn: CN=opensearch-node`),
 `opensearch-admin-tls` (`adminDn: CN=opensearch-admin`), `opensearch-config-client-tls`,
-`data-prepper-client-tls`.
+`data-prepper-client-tls`; the jaeger tier issues its own
+`jaeger-{collector,query}-opensearch-client-tls` in `jaeger`.
+
+**Jaeger traces (jaeger tier).** Daily `jaeger-span-YYYY-MM-DD` /
+`jaeger-service-YYYY-MM-DD` indices (templates installed by the collector),
+deleted by ISM policy `platform-jaeger-retention` (config Job payload `41`:
+kind 3d, dev 7d, prod 14d) and excluded from the dev/prod daily snapshots
+(`-jaeger-*`) — traces are short-lived telemetry, not data to restore. The
+`opensearch-nodes` NetworkPolicy admits `jaeger` on :9200. Note that
+`opensearch-user` (`readall`) can read these indices in Dashboards. See
+[platforms/jaeger](../jaeger/README.md).
 
 ### AI data flow (phase 2)
 

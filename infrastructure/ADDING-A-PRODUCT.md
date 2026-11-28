@@ -72,6 +72,17 @@ exact file, a template, and the gotchas.
   like `products/spark/monitoring/podmonitors`), never as raw manifests that
   fail to sync without the monitoring tier.
 
+- `jaeger` — **distributed tracing**, a service with no operator (single
+  `jaeger` namespace) whose **one chart is rendered twice** (collector +
+  query; a chart patch makes the ConfigMap names release-scoped), storing in the
+  **platform-shared OpenSearch** with two least-privilege **mTLS identities**,
+  an oauth2-proxy-fronted UI with a single opt-in realm role, and **product-owned
+  integrations shipped into other tiers' namespaces** (AgentgatewayPolicy in
+  `agentgateway`, an edge `ListenerPolicy` in the out-of-band `kgateway-system`
+  behind a resource-scoped Argo CD Role, a NetworkPolicy in `monitoring`). See
+  "Patterns from the Jaeger onboarding" below and
+  [platforms/jaeger/README.md](../platforms/jaeger/README.md).
+
 Related docs: [AUTH.md](AUTH.md) (authentication/authorization across all
 products — update it when you add one), [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
 bootstrap chart — PRIMARY path), [UPGRADING.md](UPGRADING.md)
@@ -505,8 +516,12 @@ B's mirrored tag and reference B's mirror instead of tracking the image twice.
 Upgrade B to the version A pins.
 
 **Telemetry defaults.** Charts with OTLP push enabled and an empty endpoint
-fall back to `localhost:4317` and log export errors forever. Disable push
-explicitly until the platform has a collector.
+fall back to `localhost:4317` and log export errors forever. Never leave a
+signal on without an endpoint. The platform's OTLP endpoint for **traces** is
+the jaeger tier (`jaeger-collector.jaeger.svc.cluster.local`, gRPC :4317 /
+HTTP :4318); Jaeger stores traces only, so keep OTLP **metrics and logs off**
+(Prometheus scrapes metrics) and add your namespace to the collector's
+producer allow-list (see "Patterns from the Jaeger onboarding").
 
 **kind object storage.** For a product that needs S3/GCS, run **RustFS** (S3
 API, Apache-2.0) on a host-backed local PV and configure the product exactly as
@@ -518,6 +533,47 @@ that references its objects.
 the tier once on a throwaway `kind create cluster` (separate kubeconfig) with
 upstream images. Offline checks missed the worker-selection labels and the OTLP
 noise; the live run caught them.
+
+## Patterns from the Jaeger onboarding
+
+Details: [platforms/jaeger/README.md](../platforms/jaeger/README.md).
+
+**Emitting traces from a product.** Point its OTLP exporter at
+`http://jaeger-collector.jaeger.svc.cluster.local:4317` (gRPC) or `:4318`
+(HTTP), traces only, and add the product's namespace to the `jaeger-collector`
+NetworkPolicy allow-list in `environments/<env>/jaeger/manifests/networking.yaml`
+(OTLP has no platform identity — the allow-list is the control). Keep SDK
+sampling **parent-based**, so a trace started and sampled at the edge is never
+cut; only trace roots (gateways) choose a ratio. Workloads that run as
+Substrate actors get their egress grant from kagent automatically — prefer
+OTLP/HTTP for them (they leave through substrate's HTTP egress proxy). Never put
+secrets, prompts or payloads on spans; the collector deletes the GenAI content
+keys as a backstop.
+
+**One chart, two releases, one namespace.** If a chart hardcodes object names
+(Jaeger's `user-config`/`ui-config` ConfigMaps), two releases in one namespace
+silently overwrite each other. Fix the names with a `chart-patches/` patch
+rather than splitting namespaces.
+
+**Least-privilege roles in a shared data store — prove them.** For a new
+OpenSearch consumer, give each process its own mTLS identity and role, and test
+both directions against a throwaway OpenSearch with the security plugin
+(allowed calls succeed with zero `no permissions` logs; writes with the read
+identity, reads of other indices, and an unmapped cert are refused). That run
+showed Jaeger uses the legacy `_template` API on OpenSearch 3.9, so the
+composable `index_template` grants were dropped.
+
+**Shipping into a namespace another installer owns.** The jaeger tier ships a
+`ListenerPolicy` into `kgateway-system`, which is not GitOps-managed. Add the
+namespace to the AppProject, but grant Argo CD write on **only that resource
+type** there (a uniquely named Role in your prereq bundle), so the tier can
+never modify the gateway itself. Cross-namespace `backendRef`s from such
+policies need a `ReferenceGrant` in your namespace.
+
+**Storage reachable at startup.** Jaeger exits if its storage is unreachable
+when it starts (backend version detection), so a hard storage dependency is a
+cross-tier prerequisite (`applicationSets.include`), not an optional element;
+Argo CD's retry absorbs the ordering.
 
 ## Platform-built images (`build:` in images.yaml)
 

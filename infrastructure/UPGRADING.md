@@ -533,6 +533,39 @@ not a single version — always move it as a set:
    invalid `PrometheusRule` is rejected (admission webhook), Grafana
    `/api/health` reports `database: ok`.
 
+## Special case — Jaeger (one chart rendered twice + OpenSearch storage)
+
+1. Bump the `jaeger` pin in `registry.yaml`, re-vendor
+   (`scripts/staging/mirror-charts.sh jaeger`). The chart patch
+   `chart-patches/jaeger/0001-release-scoped-configmaps.patch` must still apply
+   (two releases share the `jaeger` namespace); drop it once upstream names the
+   ConfigMaps per release.
+2. Bump `images/jaeger/images.yaml` **and** `jaeger.image.tag` in all six
+   values files (`<env>/jaeger/{collector,query}-values.yaml`) together.
+   Collector and query must run the same version.
+3. Jaeger v2 is an OpenTelemetry Collector distribution: read the Jaeger
+   CHANGELOG **and** the collector-contrib component notes for renamed or
+   deprecated config keys (e.g. `spanmetrics` → `span_metrics`,
+   `service.telemetry.resource` → `resource.attributes`), then validate every
+   rendered config with the new binary:
+
+   ```bash
+   helm template jaeger-collector infrastructure/charts/jaeger -n jaeger \
+     -f infrastructure/environments/kind/jaeger/collector-values.yaml \
+     | yq 'select(.metadata.name=="jaeger-collector-user-config") | .data["user-config.yaml"]' > /tmp/c.yaml
+   docker run --rm -v /tmp/c.yaml:/c.yaml jaegertracing/jaeger:<new> validate --config /c.yaml
+   ```
+4. **Index mappings.** The collector re-installs the `jaeger-span` /
+   `jaeger-service` templates at startup; new mappings apply to the NEXT daily
+   index. If a release changes the OpenSearch API calls Jaeger makes, the
+   least-privilege roles `platform_jaeger_write/_read` (opensearch tier
+   securityconfig) may need a new action — symptoms are `no permissions for
+   [...]` in the collector/query logs. Re-run the role verification
+   ([platforms/jaeger](../platforms/jaeger/README.md#11-verification)).
+5. Verify after sync: `JaegerCollectorDown` silent, a test span appears in the
+   UI (`https://jaeger.<host>`), `jaeger-span-<today>` exists with ISM policy
+   `platform-jaeger-retention`, and the Monitor tab shows RED metrics.
+
 ## Special case — Argo CD itself (the GitOps engine)
 
 Argo CD is **not** a normal product: it is the engine that reconciles everything

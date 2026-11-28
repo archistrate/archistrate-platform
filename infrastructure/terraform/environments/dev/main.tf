@@ -146,6 +146,9 @@ locals {
     "k8s-sidecar",
     "kube-state-metrics",
     "node-exporter",
+    # jaeger product (images/jaeger/images.yaml; oauth2-proxy is listed above).
+    # No IAM: traces live in the in-cluster OpenSearch (mTLS), not an AWS API.
+    "jaeger",
   ]
 
   # Amazon Managed Grafana access: IAM Identity Center group IDs per role.

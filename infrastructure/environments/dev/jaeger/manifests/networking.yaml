@@ -1,0 +1,184 @@
+# ---------------------------------------------------------------------------
+# jaeger networking (dev) — UI route + NetworkPolicies.
+#
+# EXPOSURE: https://jaeger.dev.example.com (shared kgateway, TLS terminated at the
+# gateway; hostname on the kgateway listener certificate + Route53)
+# -> jaeger-oauth2-proxy (Keycloak SSO) -> jaeger-query. OTLP ingest is
+# in-cluster only and NEVER published at the edge.
+#
+# NETWORK POLICY (jaeger namespace): default-deny ingress, then:
+#   - jaeger-collector :4317/:4318 (OTLP) <- the producer allow-list below
+#   - jaeger-query     :16686             <- jaeger-oauth2-proxy only
+#   - jaeger-oauth2-proxy :4180           <- kgateway-system (edge route)
+#   - both Jaeger releases :8888 (+ collector :8889 span metrics) <- monitoring
+#
+# OTLP PRODUCER ALLOW-LIST — ingest is unauthenticated (OTLP has no platform
+# identity yet), so the namespace list IS the control. Add a namespace here in
+# a jaeger-tier PR when a new product starts exporting traces:
+#   kagent-system    kagent controller
+#   kagent           kagent tenant workloads (BYO agents outside Substrate)
+#   ate-system       substrate control plane + atenet router, and every kagent
+#                    agent: Substrate actors egress via atenet-egress, and
+#                    kagent compiles the OTLP endpoint into each agent's egress
+#                    grants (no EgressPolicy needed)
+#   agentgateway     agentgateway East/West proxy
+#   kgateway-system  kgateway edge Envoy (integrations/kgateway.yaml)
+# Wave 2: after every backend Service exists.
+# ---------------------------------------------------------------------------
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: jaeger
+  namespace: jaeger
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - jaeger.dev.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: jaeger-oauth2-proxy
+          port: 4180
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: jaeger-http-to-https
+  namespace: jaeger
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - jaeger.dev.example.com
+  rules:
+    # Explicit default match — the CRD defaults it when omitted, causing a permanent Argo CD diff.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: jaeger
+  labels:
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: jaeger-collector
+  namespace: jaeger
+  labels:
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: jaeger
+      app.kubernetes.io/instance: jaeger-collector
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - kagent-system
+                  - kagent
+                  - ate-system
+                  - agentgateway
+                  - kgateway-system
+      ports:
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8888
+        - protocol: TCP
+          port: 8889
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: jaeger-query
+  namespace: jaeger
+  labels:
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: jaeger
+      app.kubernetes.io/instance: jaeger-query
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: jaeger-oauth2-proxy
+      ports:
+        - protocol: TCP
+          port: 16686
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8888
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: jaeger-oauth2-proxy
+  namespace: jaeger
+  labels:
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: jaeger-oauth2-proxy
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kgateway-system
+      ports:
+        - protocol: TCP
+          port: 4180

@@ -342,6 +342,7 @@ Substrate's own policies are authoritative. This platform never widens them:
 | Network | Actor egress leaves via `atenet-egress` | kagent NetworkPolicies admit `ate-system/app=atenet-egress` to the controller |
 | Secret credentials | `credentialProvider.namespacePolicies: [{atespace: kagent, allowedNamespaces: [kagent]}]` | ModelConfig API-key Secrets in `kagent` |
 | Actor identity | issuer `https://idp.ate-system.svc`, `substrate-ca-bundle` | `RemoteMCPServer.spec.actorJwt` (opensearch tier's `kagent-rag.yaml`) |
+| Tracing | `otel.traces` (substrate + atelet values) → `jaeger-collector.jaeger.svc:4317`; the atenet router (agentgateway) joins each actor request to the caller's trace | `config.runtimeDefaults.telemetry` → kagent compiles the OTLP origin into each agent's egress grants (actor spans leave via `atenet-egress`); `config.telemetry` for the controller — [platforms/jaeger](../jaeger/README.md) |
 
 **Actor images are pulled by atelet, not the kubelet.** atelet authenticates
 only through kubelet credential-provider exec plugins.
@@ -409,7 +410,8 @@ The design was exercised end to end on a throwaway kind v1.37.0 cluster:
   suspend/resume round-tripped through the default-deny namespace.
 
 That run found two issues, both fixed: OTLP export spam with no collector
-(now disabled) and the worker-selection labels (now documented).
+(since then only traces are on, exported to the jaeger tier; metrics/logs
+stay off) and the worker-selection labels (now documented).
 
 ## 9. Known gaps / follow-ups
 

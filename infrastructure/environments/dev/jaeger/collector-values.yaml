@@ -1,0 +1,185 @@
+# ---------------------------------------------------------------------------
+# jaeger-collector (dev) — release `jaeger-collector` of the vendored jaeger
+# chart in namespace `jaeger` (Service jaeger-collector.jaeger.svc).
+#
+# The platform's OTLP ingest point for TRACES. Jaeger v2 is an OpenTelemetry
+# Collector distribution; this release runs only the collector role:
+#
+#   OTLP gRPC :4317 / HTTP :4318
+#     -> memory_limiter
+#     -> attributes/genai_content   strips captured GenAI content (prompts,
+#                                   completions, tool args/results) — the
+#                                   backstop for kagent's captureContent=false
+#     -> batch
+#     -> jaeger_storage_exporter    platform-shared OpenSearch, daily
+#                                   jaeger-span-* / jaeger-service-* indices,
+#                                   mTLS identity CN=jaeger-collector
+#                                   (role platform_jaeger_write)
+#     -> span_metrics connector     RED metrics (calls, errors, latency per
+#                                   service/operation) -> Prometheus exporter
+#                                   :8889, scraped by the monitoring tier and
+#                                   read back by jaeger-query's Monitor tab
+#
+# Jaeger's own telemetry: Prometheus :8888, health :13133.
+# Producers (NetworkPolicy allow-list, manifests/networking.yaml): kagent,
+# ate-system (substrate + actor egress), agentgateway, kgateway-system.
+# Retention is NOT here: ISM policy platform-jaeger-retention in the opensearch
+# tier deletes jaeger-* indices (dev: 7d).
+# 3 replicas spread across zones and nodes, PDB maxUnavailable 1.
+# Config verified end-to-end against OpenSearch 3.9.0 with the security plugin
+# (see platforms/jaeger/README.md "Verification").
+# ---------------------------------------------------------------------------
+jaeger:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  image:
+    registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
+    repository: devenv-dev/jaeger
+    tag: "2.23.0" # keep in sync with images/jaeger/images.yaml
+  serviceAccount:
+    automountServiceAccountToken: false
+  # Scraped by a ServiceMonitor (products/jaeger/monitoring), not annotations.
+  podAnnotations: {}
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile: { type: RuntimeDefault }
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: { drop: ["ALL"] }
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "2", memory: 1Gi }
+  # Stateless: survive a zone or node loss (OpenSearch holds the state).
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: jaeger
+          app.kubernetes.io/instance: jaeger-collector
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: jaeger
+          app.kubernetes.io/instance: jaeger-collector
+  extraVolumes:
+    - name: opensearch-client-tls
+      secret:
+        secretName: jaeger-collector-opensearch-client-tls
+    - name: platform-ca
+      configMap:
+        name: platform-ca-bundle
+  extraVolumeMounts:
+    - { name: opensearch-client-tls, mountPath: /etc/jaeger/opensearch-client, readOnly: true }
+    - { name: platform-ca, mountPath: /etc/jaeger/platform-ca, readOnly: true }
+
+userconfig:
+  service:
+    extensions: [jaeger_storage, healthcheckv2]
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, attributes/genai_content, batch]
+        exporters: [jaeger_storage_exporter, span_metrics]
+      metrics/span_metrics:
+        receivers: [span_metrics]
+        exporters: [prometheus]
+    telemetry:
+      resource:
+        attributes:
+          - name: service.name
+            value: jaeger-collector
+      metrics:
+        level: detailed
+        readers:
+          - pull:
+              exporter:
+                prometheus:
+                  host: 0.0.0.0
+                  port: 8888
+      logs:
+        level: info
+
+  extensions:
+    healthcheckv2:
+      use_v2: true
+      http:
+        endpoint: 0.0.0.0:13133
+    jaeger_storage:
+      backends:
+        platform_opensearch:
+          opensearch:
+            server_urls: ["https://opensearch.opensearch.svc.cluster.local:9200"]
+            tls:
+              ca_file: /etc/jaeger/platform-ca/ca.crt
+              cert_file: /etc/jaeger/opensearch-client/tls.crt
+              key_file: /etc/jaeger/opensearch-client/tls.key
+              # cert-manager rotates the client cert; re-read it on handshake.
+              reload_interval: 1h
+            # The collector owns the jaeger-span / jaeger-service index
+            # templates (legacy _template API, verified on OpenSearch 3.9).
+            create_mappings: true
+            indices:
+              spans: { date_layout: "2006-01-02", rollover_frequency: day, shards: 1, replicas: 1 }
+              services: { date_layout: "2006-01-02", rollover_frequency: day, shards: 1, replicas: 1 }
+
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+  processors:
+    memory_limiter:
+      check_interval: 1s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+    # Same keys as kagent's reference collector (transform/genai_content),
+    # expressed with the attributes processor Jaeger bundles. Remove it from
+    # the pipeline only if GenAI content capture is deliberately enabled.
+    attributes/genai_content:
+      actions:
+        - action: delete
+          pattern: ^gen_ai\.(input\.messages|output\.messages|system_instructions|tool\.call\.arguments|tool\.call\.result)$
+        - action: delete
+          pattern: ^gcp\.vertex\.agent\.(llm_request|llm_response|tool_call_args|tool_response|data)$
+    batch: {}
+
+  connectors:
+    span_metrics:
+      metrics_flush_interval: 15s
+      # Drop series for services/operations that stopped reporting.
+      metrics_expiration: 5m
+
+  exporters:
+    jaeger_storage_exporter:
+      trace_storage: platform_opensearch
+    prometheus:
+      endpoint: 0.0.0.0:8889
+
+# The chart has no PDB template; extraObjects are rendered with tpl.
+extraObjects:
+  - apiVersion: policy/v1
+    kind: PodDisruptionBudget
+    metadata:
+      name: jaeger-collector
+      namespace: jaeger
+      labels:
+        app.kubernetes.io/part-of: jaeger-platform
+    spec:
+      maxUnavailable: 1
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: jaeger
+          app.kubernetes.io/instance: jaeger-collector

@@ -1,0 +1,22 @@
+# ---------------------------------------------------------------------------
+# Image tracking — jaeger product (Jaeger v2 distributed tracing).
+#
+# Image inventory (ADDING-A-PRODUCT step 3):
+# | Image                     | Used by                                    | Mirror decision |
+# |---------------------------|--------------------------------------------|-----------------|
+# | jaeger                    | jaeger-collector + jaeger-query (chart)    | mirror          |
+# | oauth2-proxy              | jaeger-oauth2-proxy (Keycloak SSO)         | reused (images/agentgateway) |
+# | jaeger-es-index-cleaner / | chart CronJobs (esIndexCleaner,            | NOT mirrored: disabled — retention is |
+# | jaeger-es-rollover        | esRollover, esLookback)                    | an OpenSearch ISM policy (opensearch tier) |
+# | spark-dependencies        | chart CronJob (System Architecture DAG)    | NOT mirrored: disabled (see platforms/jaeger/README.md) |
+#
+# TAG RULE: the chart's appVersion (registry.yaml `jaeger`) and this tag move
+# together; the values files pin `jaeger.image.tag` explicitly — see
+# UPGRADING.md "Jaeger".
+# ---------------------------------------------------------------------------
+images:
+  - name: jaeger
+    role: collector-query
+    source: "docker.io/jaegertracing/jaeger"
+    tag: "2.23.0"
+    digest: ""

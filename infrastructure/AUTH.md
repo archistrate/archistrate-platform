@@ -171,7 +171,7 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Kafka** internal (`internal` :9096, TLS) | In-cluster consumers (Data Prepper) → `kafka-kafka-bootstrap.kafka.svc:9096` | **SASL/OAUTHBEARER** or **OAuth-over-PLAIN** (client sends Keycloak clientId/secret as PLAIN credentials; the broker runs client credentials and validates the token via JWKS — issuer check off for PLAIN only) | `data-prepper-kafka-credentials` = `data-prepper` client secret via ESO (`opensearch-local-vault`) | KafkaUser ACLs on principal = `azp` (`data-prepper`: Read `rag-documents`); `networkPolicyPeers`: `opensearch` pods `app.kubernetes.io/name=data-prepper` only | `data-prepper` (SERVICE_ACCOUNT) |
 | **Kafka** inter-broker / operators | Brokers, Strimzi operators | mTLS (Strimzi-managed internal listener + cluster CA) | Strimzi-generated certs | Strimzi super users | — |
 | **OpenSearch Dashboards** | Human → kgateway → Dashboards `:5601` | OIDC auth code (native, OpenSearch security plugin `openid`) | `opensearch-dashboards-oidc` (client secret + cookie password) via ESO (`opensearch-local-vault` → AWS SM `devenv-<env>/opensearch`) | Realm roles in `groups` (`microprofile-jwt`) → backend roles → `roles_mapping.yml`: `opensearch-admin` → `all_access`, `opensearch-user` → `readall`; **NetworkPolicy**: :5601 only from `kgateway-system` | `opensearch-dashboards` (STANDARD, `microprofile-jwt`) |
-| **OpenSearch** REST (in-cluster only, `:9200`, TLS) | Agents / MCP / ingest / pods → `opensearch.opensearch.svc:9200` | Ordered authc chain: **mTLS client cert** (`clientcert`, CN) · **Keycloak JWT** (`openid`, JWKS in-cluster, `required_issuer`) · **Kubernetes ServiceAccount JWT** (`openid`, `required_audience: opensearch`) · basic (internal users) | cert-manager client certs; caller's Keycloak token; projected SA token | `roles_mapping.yml` (backend roles / users / CNs) → roles `platform_rag_read`/`_write`, `all_access`; **NetworkPolicy** :9200 from `opensearch`, `opensearch-system`, `agentgateway` | consumer's own client (e.g. `kagent`: service account with realm role `opensearch-rag-reader`) |
+| **OpenSearch** REST (in-cluster only, `:9200`, TLS) | Agents / MCP / ingest / pods → `opensearch.opensearch.svc:9200` | Ordered authc chain: **mTLS client cert** (`clientcert`, CN) · **Keycloak JWT** (`openid`, JWKS in-cluster, `required_issuer`) · **Kubernetes ServiceAccount JWT** (`openid`, `required_audience: opensearch`) · basic (internal users) | cert-manager client certs; caller's Keycloak token; projected SA token | `roles_mapping.yml` (backend roles / users / CNs) → roles `platform_rag_read`/`_write`, `platform_jaeger_write`/`_read`, `all_access`; **NetworkPolicy** :9200 from `opensearch`, `opensearch-system`, `agentgateway`, `jaeger` | consumer's own client (e.g. `kagent`: service account with realm role `opensearch-rag-reader`) |
 | **OpenSearch** break-glass / system | Human / operator / Dashboards server → REST | Basic auth, internal users DB (only `admin`, `kibanaserver`) | `opensearch-admin-credentials`, `opensearch-dashboards-credentials` via ESO; **operator** writes the bcrypt hashes | `admin` → `all_access`; `kibanaserver` → `kibana_server` | — |
 | **OpenSearch** securityconfig / platform config | `securityadmin` Job, `opensearch-config` Job → REST | mTLS: `CN=opensearch-admin` (`adminDn`, super-admin), `CN=opensearch-config` (→ `all_access`) | cert-manager Certificates from `platform-internal-ca` | `plugins.security.authcz.admin_dn`; `roles_mapping.yml` | — |
 | **OpenSearch** node ↔ node | transport `:9300` | mTLS (`nodesDn: CN=opensearch-node`) | cert-manager `opensearch-node-tls` (hot-reloaded) | `plugins.security.nodes_dn` | — |
@@ -180,6 +180,9 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Grafana** (UI/API) | Human → kgateway → Grafana `:3000` | OIDC auth code + PKCE (native, `auth.generic_oauth`, `auto_login`) | `grafana-oidc-client` via ESO (`monitoring-local-vault` → AWS SM `devenv-<env>/monitoring` `grafana-oidc-client-secret`) | Realm roles in `groups` (`microprofile-jwt`) → `role_attribute_path`: `grafana-admin` → GrafanaAdmin, `grafana-editor` → Editor, `grafana-viewer` → Viewer, else **denied** (`role_attribute_strict`); **NetworkPolicy**: :3000 only from `kgateway-system` (+ `monitoring`) | `grafana` (STANDARD, `microprofile-jwt`) |
 | **Grafana** break-glass | Human → Grafana | Local `admin` password (`/login?disableAutoLogin=true`, API basic auth) | `grafana-admin-credentials` via ESO (same vault/AWS SM entry, `grafana-admin-password`) | Built-in server admin | — |
 | **Grafana → Postgres** | Grafana → CNPG `grafana-db` | SCRAM-SHA-256 over **TLS `verify-full`** (CNPG CA); server rejects non-TLS (`hostnossl … reject`) | `grafana-db-app` (CNPG-generated) | DB owner role + **NetworkPolicy** (Grafana, CNPG peers, `cnpg-system`) | — |
+| **Jaeger** (UI/API) | Human → kgateway → oauth2-proxy → jaeger-query `:16686` | OIDC auth code at **oauth2-proxy** (PKCE) | `jaeger-oauth2-proxy` via ESO (`jaeger-local-vault` → AWS SM `devenv-<env>/jaeger` `oidc-client-secret`/`cookie-secret`) | Proxy `allowed-groups: jaeger-viewer` (group `jaeger-users`); Jaeger has **no per-trace RBAC** (all traces); **NetworkPolicy**: :16686 only from the proxy, :4180 only from `kgateway-system` | `jaeger` (STANDARD, `microprofile-jwt`) |
+| **Jaeger** OTLP ingest | kgateway edge, agentgateway, kagent controller + agents (via `atenet-egress`), substrate → `jaeger-collector:4317/4318` | **None** (OTLP carries no platform identity) | — | **NetworkPolicy** producer allow-list (`kagent-system`, `kagent`, `ate-system`, `agentgateway`, `kgateway-system`); in-cluster only, never routed at the edge | — |
+| **Jaeger** → OpenSearch | jaeger-collector (write) / jaeger-query (read) → `opensearch:9200` | **mTLS client certs** `CN=jaeger-collector` / `CN=jaeger-query` (clientcert authc), reloaded hourly | cert-manager `jaeger-{collector,query}-opensearch-client-tls` | `roles_mapping.yml` → `platform_jaeger_write` (jaeger-* templates + bulk) / `platform_jaeger_read` (search jaeger-*) | — |
 | **Alertmanager** → SNS (dev/prod) | in-cluster Alertmanager → SNS `devenv-<env>-alerts` | SigV4, **EKS Pod Identity** (`monitoring/kube-prometheus-stack-alertmanager`) | Terraform `pod-identity-role` `devenv-<env>-alertmanager` | IAM: `sns:Publish` + KMS on that topic only | — |
 | **Spark Connect** (gRPC) | User / notebook / agent → kgateway (`spark-connect.<host>:443`) → Spark Connect `:15002` | **Keycloak JWT** (`Authorization: Bearer`, gRPC metadata) validated **at kgateway** (`GatewayExtension` JWT provider, Strict, in-cluster JWKS, public `iss`); users obtain it with the **device flow** | User's token (`scripts/spark/spark-connect-token.sh`) | `TrafficPolicy` CEL RBAC: `'spark-connect-user' in …jwt_authn.payload.groups`; **NetworkPolicy** :15002 only from `kgateway-system`. The server's own catalog/Kafka identity is `spark` (no end-user propagation) | `spark-connect` (public, DEVICE — enabled by `sync-keycloak-realm.sh`) |
 | **Spark jobs** → Polaris | Driver (Iceberg REST client / Polaris Spark client) → `polaris:8181/api/catalog` | **OAuth2 client credentials** against Keycloak (`oauth2-server-uri`, scope `microprofile-jwt`); Polaris validates the JWT (mixed auth, JWKS) | `spark-platform-credentials/polaris-credential` (`spark:<secret>`, ESO) injected as `-Dspark.sql.catalog.lakehouse.credential` via `SPARK_SUBMIT_OPTS` — never in the SparkApplication; redacted in the Spark UI | Polaris principal = `preferred_username` (`service-account-spark`, pre-created by the config Job); `groups` `polaris-lakehouse-writer` → `PRINCIPAL_ROLE:lakehouse-writer` → catalog role `content-writer` (`CATALOG_MANAGE_CONTENT`) | `spark` (SERVICE_ACCOUNT; realm role via annotation + `sync-keycloak-realm.sh`) |
@@ -554,6 +557,31 @@ Verified against Keycloak 26.7.3 + Grafana 13.3.1 (scripted browser login):
 the next login. Prometheus and Alertmanager UIs are not published (no SSO of
 their own) — see [platforms/monitoring](../platforms/monitoring/README.md).
 
+### 3.9 oauth2-proxy in front of the app — Jaeger
+
+Same shape as §3.6: the Jaeger UI has no authentication at all, so
+`jaeger-oauth2-proxy` (client `jaeger`, PKCE, scope `microprofile-jwt`) admits
+only users whose `groups` contain `jaeger-viewer` (group `jaeger-users`; kind:
+`platform-admin` is a member), and NetworkPolicy makes the proxy the only way to
+jaeger-query :16686. The proxy is its own Deployment, not the chart's
+`oAuthSidecar`, so the Jaeger pods never face browsers.
+
+**Entitlement model — one coarse role, by design.** Jaeger has no users, roles,
+tenants-per-user or per-trace permissions: whoever reaches the UI can read
+**every** trace from every service. Traces carry operational detail (URLs,
+agent and tool names, `user.id`, error messages), so access is a dedicated,
+opt-in role (`jaeger-viewer`) rather than "any signed-in user" or an existing
+product role. GenAI **content** (prompts, completions, tool arguments/results)
+is kept out of traces altogether (kagent `captureContent: false` + collector
+scrub, [platforms/jaeger](../platforms/jaeger/README.md#6-access-control-and-entitlements)),
+which is what makes a viewer role broader than "admins only" acceptable. If
+per-team trace isolation is ever required, use Jaeger multi-tenancy (tenant
+header set by the collector per producer namespace, one query per tenant) —
+not more realm roles. Files:
+[kind/jaeger/manifests/oauth2-proxy.yaml](environments/kind/jaeger/manifests/oauth2-proxy.yaml),
+[keycloak-client.yaml](environments/kind/jaeger/manifests/keycloak-client.yaml),
+[networking.yaml](environments/kind/jaeger/manifests/networking.yaml).
+
 ## 4. Machine-to-machine (M2M) patterns
 
 ### 4.1 Kafka — client credentials + SASL/OAUTHBEARER
@@ -850,6 +878,25 @@ shared `ate-client` is not an owner in any environment, including kind. All CA/J
 key material is generated in-cluster by the `substrate-bootstrap` Job and never
 stored in Git or a vault.
 
+### 4.11 Telemetry — OTLP ingest and Jaeger → OpenSearch
+
+- **OTLP ingest has no authentication.** OTLP exporters in kgateway (Envoy),
+  agentgateway, substrate and kagent cannot present a platform identity, so
+  the control is network-level: `jaeger-collector` admits :4317/:4318 only from
+  the producer namespaces listed in its NetworkPolicy, and the collector is
+  never published at the edge. A compromised pod in an allowed namespace could
+  inject or flood spans (contained by the collector's `memory_limiter` and the
+  `JaegerCollectorRefusingSpans` alert). kagent agents reach the collector
+  through substrate's egress gateway on the per-agent grant kagent compiles
+  from `runtimeDefaults.telemetry` — no extra `EgressPolicy`.
+- **Jaeger → OpenSearch is mTLS with two identities** — `CN=jaeger-collector`
+  can only install the `jaeger-*` templates and bulk-write `jaeger-*`;
+  `CN=jaeger-query` can only search `jaeger-*`. Neither can read anything else
+  (verified with OpenSearch 3.9 + Jaeger 2.23, including negative cases).
+- **Trace content.** W3C `traceparent` carries only ids and a sampled flag;
+  `baggage` is NOT propagated (kagent default `OTEL_PROPAGATORS=tracecontext`).
+  Tokens never appear on spans (agentgateway/kgateway record no auth headers).
+
 ## 5. Platform & infrastructure auth
 
 ### 5.1 Keycloak operator ↔ Keycloak
@@ -933,7 +980,7 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `agentgateway-ui-admin` (`agentgateway`) | agentgateway admin :15000 | oauth2-proxy only; all other ports open |
 | `kagent-ui-ingress` (`kagent-system`) | kagent UI :8080 | kagent oauth2-proxy only |
 | `kagent-controller-ingress` (`kagent-system`) | kagent controller :8083 | agentgateway proxy, kagent UI, kagent-managed agent pods |
-| `default-deny-ingress` + `opensearch-nodes` (`opensearch`) | OpenSearch :9200 / :9300 | :9200 from `opensearch`, `opensearch-system`, `agentgateway`; :9300 from OpenSearch pods only |
+| `default-deny-ingress` + `opensearch-nodes` (`opensearch`) | OpenSearch :9200 / :9300 | :9200 from `opensearch`, `opensearch-system`, `agentgateway`, `jaeger`; :9300 from OpenSearch pods only |
 | `opensearch-dashboards` (`opensearch`) | Dashboards :5601 | `kgateway-system` only |
 | `opensearch-mcp-server` (`opensearch`) | MCP server :9900 | `agentgateway` only |
 | `kafka-network-policy-kafka` (Strimzi-generated, `kafka`) | Kafka brokers | :9090/:9091 Strimzi components only; :9095 `kgateway-system` only; :9096 Data Prepper pods in `opensearch` and Spark driver/executor pods in `spark` (`networkPolicyPeers`) |
@@ -943,6 +990,8 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `spark-kubernetes-operator` (chart, `spark-system`) | operator probes :19091 / metrics :19090 | kubelet / `monitoring` (+ VPC CIDR on EKS) |
 | `default-deny-ingress` + `polaris-server` + `polaris-db` (`polaris`) | Polaris :8181 / :8182, DB :5432 | :8181 from `spark`, `polaris`, `kgateway-system`; :8182 from `monitoring`; DB as §5.2 |
 | `default-deny-ingress` + `monitoring-intra-namespace` + `grafana` + `grafana-db` (`monitoring`) | Prometheus, Alertmanager, Grafana :3000, DB :5432 | every non-DB pod from `monitoring`; Grafana :3000 also from `kgateway-system`; DB from Grafana, CNPG peers, `cnpg-system` |
+| `prometheus-from-jaeger-query` (`monitoring`, shipped by the jaeger tier) | Prometheus :9090 | jaeger-query pods only (Monitor tab) |
+| `default-deny-ingress` + `jaeger-collector` + `jaeger-query` + `jaeger-oauth2-proxy` (`jaeger`) | OTLP :4317/:4318, UI :16686, proxy :4180, metrics :8888/:8889 | OTLP from `kagent-system`, `kagent`, `ate-system`, `agentgateway`, `kgateway-system`; UI from the proxy only; proxy from `kgateway-system`; metrics from `monitoring` |
 
 Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
 `enableNetworkPolicy` ([terraform/modules/eks-addons/main.tf](terraform/modules/eks-addons/main.tf)).
@@ -956,7 +1005,7 @@ Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
 | Root CA | selfSigned `Issuer` → `Certificate platform-internal-ca` (ECDSA P-256, 10y) in `cert-manager` | [kind/cert-manager/manifests/pki/platform-pki.yaml](environments/kind/cert-manager/manifests/pki/platform-pki.yaml) |
 | Issuer | `ClusterIssuer platform-internal-ca` | same |
 | Trust | trust-manager `Bundle platform-ca-bundle` → ConfigMap `platform-ca-bundle` (`ca.crt`) in namespaces labelled `platform.devenv/trust-bundle: "true"` | same |
-| Consumers | OpenSearch node/admin/client certs (config Job, Data Prepper), the operator webhook; trust bundle used by the MCP server, Data Prepper and agentgateway (TLS to OpenSearch) | [kind/opensearch/manifests/certificates.yaml](environments/kind/opensearch/manifests/certificates.yaml) |
+| Consumers | OpenSearch node/admin/client certs (config Job, Data Prepper), the operator webhook; trust bundle used by the MCP server, Data Prepper and agentgateway (TLS to OpenSearch); Jaeger's OpenSearch client certs + trust bundle | [kind/opensearch/manifests/certificates.yaml](environments/kind/opensearch/manifests/certificates.yaml), [kind/jaeger/manifests/certificates.yaml](environments/kind/jaeger/manifests/certificates.yaml) |
 
 See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA rotation).
 
@@ -1040,6 +1089,11 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
   (no `spark.acls.enable` / per-app view ACLs yet).
 - `spark-connect` device grant and the `spark` service-account role both depend
   on `sync-keycloak-realm.sh` (operator admin API v2 limitations).
+- Jaeger: every `jaeger-viewer` sees every trace (no per-trace/tenant RBAC);
+  OTLP ingest is unauthenticated (NetworkPolicy allow-list only); OpenSearch
+  `opensearch-user` (`readall`) can also read the `jaeger-*` indices through
+  Dashboards — narrow `readall` to exclude `jaeger-*` if trace access must be
+  limited to `jaeger-users`.
 - OpenSearch: Keycloak-JWT domain and Dashboards SSO not yet verified on the full
   kind cluster; Dashboards in-cluster hop is HTTP (NetworkPolicy-restricted);
   operator uses basic `admin` (mTLS `operatorClientCert` possible); end-user

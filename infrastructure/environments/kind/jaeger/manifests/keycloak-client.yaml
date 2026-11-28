@@ -1,0 +1,92 @@
+# ---------------------------------------------------------------------------
+# jaeger-owned Keycloak OIDC client (Jaeger UI SSO) + its ESO-sourced secret.
+#
+# The jaeger tier owns its OWN client registration (not the shared realm
+# import), delivered by the jaeger ApplicationSet (kind-jaeger-keycloak-client)
+# into the `keycloak` namespace — the only place the Keycloak operator
+# reconciles clients (keycloakCRName + namespace-local auth.secretRef).
+#
+# The client secret comes from the SAME vault entry oauth2-proxy reads
+# (jaeger-local-vault/jaeger-oidc-client-secret in `jaeger`), via a
+# keycloak-namespace SecretStore whose SA is granted read on that vault by
+# external-secrets.yaml — one source of truth, both sides match.
+#
+# AUTHZ: Jaeger has no users, roles or per-trace permissions; anyone who
+# reaches the UI sees every trace (which can include agent tool arguments and
+# user ids). oauth2-proxy therefore admits ONLY holders of the realm role
+# `jaeger-viewer` (group `jaeger-users`, keycloak/manifests/realm-import.yaml),
+# read from the `groups` claim of the built-in `microprofile-jwt` scope.
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets-jaeger-keycloak
+  namespace: keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: jaeger-keycloak-local
+  namespace: keycloak
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: jaeger
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: external-secrets-jaeger-keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: jaeger-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: jaeger-keycloak-local
+    kind: SecretStore
+  target:
+    name: jaeger-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: jaeger-local-vault
+        property: jaeger-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: jaeger
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Jaeger (distributed tracing)
+    enabled: true
+    appUrl: "https://jaeger.local"
+    auth:
+      method: client-secret
+      secretRef:
+        name: jaeger-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      - "https://jaeger.local/oauth2/callback"
+    webOrigins:
+      - "https://jaeger.local"

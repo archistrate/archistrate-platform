@@ -1,0 +1,264 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — jaeger tier (dev). EXPLICIT / static.
+#
+# Jaeger v2 distributed tracing: the vendored jaeger chart rendered TWICE in
+# namespace `jaeger` (no operator, no CRDs), storing traces in the
+# platform-SHARED OpenSearch cluster, UI behind Keycloak at https://jaeger.dev.example.com.
+#
+#   wave -2  prereq            namespace jaeger (trust-bundle label), Argo CD
+#                              RBAC (jaeger; ListenerPolicies in kgateway-system)
+#   wave  0  certificates      OpenSearch mTLS client certs CN=jaeger-collector
+#                              (write) / CN=jaeger-query (read)
+#   wave  0  secrets           ExternalSecret jaeger-oauth2-proxy
+#   wave  0  keycloak-client   KeycloakOIDCClient `jaeger` (+ its secret) in
+#                              `keycloak`
+#   wave  1  collector         jaeger-collector: OTLP :4317/:4318 -> GenAI
+#                              content scrub -> OpenSearch + span RED metrics
+#   wave  1  query             jaeger-query: UI/API (OpenSearch read, Prometheus
+#                              for the Monitor tab)
+#   wave  1  oauth2-proxy      Keycloak sign-in (realm role jaeger-viewer)
+#   wave  2  networking        https://jaeger.dev.example.com route + NetworkPolicies
+#                              (OTLP producer allow-list)
+#   wave  3  monitoring        ServiceMonitors + alerts + Prometheus ingress
+#                              (only if the monitoring tier's CRDs exist)
+#   wave  3  agentgateway      tracing on the East/West agentgateway
+#   wave  3  kgateway          tracing on the North/South kgateway edge
+#
+# Trace PRODUCERS configured in their own tiers (point at
+# jaeger-collector.jaeger.svc.cluster.local): kagent (controller + agent
+# runtimes, kagent/values.yaml config.telemetry / runtimeDefaults.telemetry),
+# substrate (substrate-values.yaml + atelet-values.yaml `otel`).
+#
+# CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
+#   - dev-opensearch.yaml     platform-shared cluster + roles
+#                              platform_jaeger_write/_read, ISM retention
+#                              platform-jaeger-retention, NetworkPolicy
+#                              admitting `jaeger` (Jaeger exits at startup if
+#                              OpenSearch is unreachable)
+#   - dev-cert-manager.yaml   ClusterIssuer platform-internal-ca + the
+#                              platform-ca-bundle trust bundle
+#   - dev-shared-infra.yaml   External Secrets Operator
+#   - dev-keycloak.yaml       realm `platform` (jaeger-viewer role, jaeger-users)
+# Optional: dev-monitoring.yaml, dev-agentgateway.yaml (wave-3 elements);
+# kgateway is out-of-band (environments/dev/README.md); jaeger.dev.example.com must be on
+# its listener certificate + Route53.
+# Secrets: AWS Secrets Manager entry devenv-dev/jaeger (oidc-client-secret,
+# cookie-secret) via the shared ClusterSecretStore. Realm role/group reach an
+# EXISTING realm via scripts/bootstrap/sync-keycloak-realm.sh dev.
+# Sampling: 10% of traces started at kgateway / agentgateway / substrate.
+#
+# Branch: each element's `targetRevision` is `main`. To track a pushed branch,
+# either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
+# via ARGOCD_TARGET_REVISION=<branch>.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: dev-jaeger
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: dev
+    argocd.argoproj.io/tier: jaeger
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+  generators:
+    - list:
+        elements:
+          - name: dev-jaeger-prereq
+            namespace: jaeger
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/jaeger/manifests/prereq
+          - name: dev-jaeger-certificates
+            namespace: jaeger
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/jaeger/manifests
+            directoryInclude: certificates.yaml
+          - name: dev-jaeger-secrets
+            namespace: jaeger
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/jaeger/manifests
+            directoryInclude: external-secrets.yaml
+          - name: dev-jaeger-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/jaeger/manifests
+            directoryInclude: keycloak-client.yaml
+          - name: dev-jaeger-collector
+            namespace: jaeger
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/jaeger
+            releaseName: jaeger-collector
+            valuesFile: infrastructure/environments/dev/jaeger/collector-values.yaml
+          - name: dev-jaeger-query
+            namespace: jaeger
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/jaeger
+            releaseName: jaeger-query
+            valuesFile: infrastructure/environments/dev/jaeger/query-values.yaml
+          - name: dev-jaeger-oauth2-proxy
+            namespace: jaeger
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/jaeger/manifests
+            directoryInclude: oauth2-proxy.yaml
+          # Routes + NetworkPolicies: every backend Service must exist first.
+          - name: dev-jaeger-networking
+            namespace: jaeger
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/jaeger/manifests
+            directoryInclude: networking.yaml
+          # OPTIONAL cross-tier integrations, LAST and one per element: a missing
+          # monitoring / agentgateway / kgateway tier degrades only its element.
+          # ServiceMonitors, alerts, Prometheus ingress for the Monitor tab —
+          # rendered only if the monitoring tier's CRDs exist (Capabilities guard).
+          - name: dev-jaeger-monitoring
+            namespace: jaeger
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/products/jaeger/monitoring
+            releaseName: jaeger-monitoring
+          # AgentgatewayPolicy (agentgateway ns) + ReferenceGrant (jaeger ns).
+          - name: dev-jaeger-agentgateway
+            namespace: jaeger
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/jaeger/manifests/integrations
+            directoryInclude: agentgateway.yaml
+          # kgateway edge ListenerPolicy (kgateway-system) + ReferenceGrant.
+          - name: dev-jaeger-kgateway
+            namespace: jaeger
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: dev
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/dev/jaeger/manifests/integrations
+            directoryInclude: kgateway.yaml
+  template:
+    metadata:
+      name: dev-jaeger-placeholder
+      labels:
+        argocd.argoproj.io/environment: dev
+        argocd.argoproj.io/tier: jaeger
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: dev
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

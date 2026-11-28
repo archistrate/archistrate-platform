@@ -81,6 +81,7 @@ Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
    | `devenv-dev/opensearch` | `admin-password`, `kibanaserver-password` (security-plugin policy: upper, lower, digit, special, ≥ 8), `dashboards-oidc-client-secret`, `dashboards-cookie-password` (≥ 32 chars), `llm-gateway-api-key` (OpenSearch → agentgateway LLM egress), `data-prepper-oidc-client-secret` (Data Prepper's Kafka SASL/PLAIN password = its Keycloak client secret) |
    | `devenv-dev/polaris` | `root-client-secret` (Polaris root principal, realm POLARIS), `token-broker-private.pem` + `token-broker-public.pem` (RSA pair signing Polaris tokens — PEM with newlines; generate with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`) |
    | `devenv-dev/spark` | `spark-oidc-client-secret` (Keycloak `spark` client = Polaris credential + Kafka SASL password), `spark-history-oidc-client-secret`, `spark-history-cookie-secret` (16/24/32 bytes) |
+   | `devenv-dev/jaeger` | `oidc-client-secret` (Keycloak `jaeger` client — feeds both the client and `jaeger-oauth2-proxy`), `cookie-secret` (oauth2-proxy, 16/24/32 bytes) |
 
    Example:
    ```bash
@@ -167,6 +168,16 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
   the `devenv-dev-alertmanager` Pod Identity role). After the first sync of
   the Keycloak client run `scripts/bootstrap/sync-keycloak-realm.sh dev` on an
   existing realm (grafana-* roles/groups).
+
+- **Jaeger** ([platforms/jaeger](../../../platforms/jaeger/README.md)): seed AWS
+  SM `devenv-dev/jaeger`, route `jaeger.dev.example.com` (listener certificate +
+  Route53), mirror `jaeger:2.23.0` into ECR (Terraform creates the repo), and
+  keep `dev-opensearch.yaml` + `dev-cert-manager.yaml` in the include list (traces
+  are stored in the shared OpenSearch with mTLS identities; the collector exits
+  if OpenSearch is unreachable). Run `scripts/bootstrap/sync-keycloak-realm.sh
+  dev` on an existing realm (`jaeger-viewer` / `jaeger-users`). Sampling is 10%
+  at the trace roots (kgateway, agentgateway, substrate); retention 7 days (ISM
+  `platform-jaeger-retention`).
 
 - `*.dev.example.com` → your real domain; the ECR account id `111122223333` →
   your account; `us-east-1` → your region (also `s3.client.default.region` in

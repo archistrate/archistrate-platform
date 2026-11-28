@@ -1,0 +1,61 @@
+# ---------------------------------------------------------------------------
+# jaeger OpenSearch client certificates (wave 0) — ClusterIssuer
+# platform-internal-ca (cert-manager tier). RollingSync waits for them to be
+# Ready (Argo CD's built-in cert-manager health) before the Jaeger releases.
+#
+# | Secret                                  | Subject CN       | OpenSearch role (opensearch tier securityconfig) |
+# |-----------------------------------------|------------------|--------------------------------------------------|
+# | jaeger-collector-opensearch-client-tls  | jaeger-collector | platform_jaeger_write (jaeger-* templates + bulk) |
+# | jaeger-query-opensearch-client-tls      | jaeger-query     | platform_jaeger_read (search jaeger-*)           |
+#
+# Two identities, not one: the UI-facing reader can never write or delete
+# traces, and the ingest path can never read them. Jaeger re-reads the files
+# hourly (tls.reload_interval), so rotation needs no restart.
+# ---------------------------------------------------------------------------
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: jaeger-collector-opensearch-client
+  namespace: jaeger
+spec:
+  secretName: jaeger-collector-opensearch-client-tls
+  commonName: jaeger-collector
+  duration: 2160h # 90d
+  renewBefore: 720h # 30d
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS8
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - client auth
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: jaeger-query-opensearch-client
+  namespace: jaeger
+spec:
+  secretName: jaeger-query-opensearch-client-tls
+  commonName: jaeger-query
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS8
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - client auth
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca

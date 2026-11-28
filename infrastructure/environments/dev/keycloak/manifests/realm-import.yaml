@@ -109,6 +109,10 @@ spec:
           description: Grafana Editor (create/edit dashboards and alert rules).
         - name: grafana-viewer
           description: Grafana Viewer (read-only dashboards).
+        # Jaeger (jaeger tier): oauth2-proxy allowed-groups in front of the Jaeger
+        # UI. Jaeger has no per-trace RBAC, so this role sees EVERY trace.
+        - name: jaeger-viewer
+          description: May sign in to the Jaeger tracing UI (all traces, read-only).
     groups:
       - name: argocd-admins
       # Argo CD read-only (policy.csv). Argo CD reads group NAMES through the
@@ -156,6 +160,9 @@ spec:
       - name: grafana-viewers
         realmRoles:
           - grafana-viewer
+      - name: jaeger-users
+        realmRoles:
+          - jaeger-viewer
     # Operator-created clients have fullScopeAllowed=false, so a role only reaches
     # the token if a scope maps it; without this `groups` is omitted entirely.
     scopeMappings:
@@ -178,6 +185,7 @@ spec:
           - grafana-admin
           - grafana-editor
           - grafana-viewer
+          - jaeger-viewer
     # NOTE (dev/prod): prefer federating real admins from a corporate IdP into
     # the `argocd-admins` group over seeding a static-password user. A seeded
     # break-glass user, if kept, must have its password sourced from AWS Secrets

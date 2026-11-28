@@ -16,7 +16,9 @@
 # NETWORK POLICY: default-deny ingress for the whole namespace, then:
 #   - nodes :9200 (REST)      <- opensearch (Dashboards, config Job, MCP server,
 #                                Data Prepper), opensearch-system (operator),
-#                                agentgateway (in-cluster MCP /_plugins/_ml/mcp)
+#                                agentgateway (in-cluster MCP /_plugins/_ml/mcp),
+#                                jaeger (collector writes / query reads traces,
+#                                mTLS CN=jaeger-collector / CN=jaeger-query)
 #   - nodes :9300 (transport) <- other OpenSearch nodes/bootstrap pod only
 #   - Dashboards :5601        <- kgateway-system (the edge gateway) only
 #   - MCP server :9900        <- agentgateway (route /mcp/opensearch) only
@@ -114,6 +116,7 @@ spec:
                   - opensearch
                   - opensearch-system
                   - agentgateway
+                  - jaeger
       ports:
         - protocol: TCP
           port: 9200

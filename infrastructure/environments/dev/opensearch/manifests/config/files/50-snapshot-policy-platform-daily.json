@@ -28,7 +28,7 @@
     },
     "snapshot_config": {
       "repository": "platform-s3",
-      "indices": "*,-.opendistro_security",
+      "indices": "*,-.opendistro_security,-jaeger-*",
       "ignore_unavailable": "true",
       "include_global_state": "false",
       "partial": "true",

@@ -1,0 +1,62 @@
+# ---------------------------------------------------------------------------
+# kgateway edge -> Jaeger (dev) — OpenTelemetry tracing on the North/South
+# Gateway `distributed-gateway`, shipped BY the jaeger tier INTO
+# `kgateway-system` (its prereq grants Argo CD write on ListenerPolicies ONLY;
+# kgateway itself stays out-of-band, environments/dev/README.md).
+#
+# The edge Envoy starts the trace for browser/API traffic (kagent UI, Keycloak,
+# Argo CD, Grafana, Spark Connect, ...): it creates the root SERVER span,
+# injects W3C `traceparent`, and — spawnUpstreamSpan — a CLIENT span per
+# upstream call, so "time at the edge" vs "time in the backend" is visible.
+#   randomSampling 10   10% of requests (kind: every request)
+#   clientSampling 100  (default) requests carrying x-client-trace-id are
+#                       always traced — force-trace a single request with
+#                       `curl -H 'x-client-trace-id: debug-1' ...`
+# Export: OTLP/gRPC to jaeger-collector (cross-namespace backendRef, allowed by
+# the ReferenceGrant below).
+# Optional, LAST wave: without kgateway's CRDs this element alone fails.
+# ---------------------------------------------------------------------------
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: ListenerPolicy
+metadata:
+  name: jaeger-tracing
+  namespace: kgateway-system
+  labels:
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+  default:
+    httpSettings:
+      tracing:
+        provider:
+          openTelemetry:
+            serviceName: kgateway-edge
+            grpcService:
+              backendRef:
+                group: ""
+                kind: Service
+                name: jaeger-collector
+                namespace: jaeger
+                port: 4317
+        randomSampling: 10
+        spawnUpstreamSpan: true
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: kgateway-tracing-to-jaeger-collector
+  namespace: jaeger
+  labels:
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  from:
+    - group: gateway.kgateway.dev
+      kind: ListenerPolicy
+      namespace: kgateway-system
+  to:
+    - group: ""
+      kind: Service
+      name: jaeger-collector

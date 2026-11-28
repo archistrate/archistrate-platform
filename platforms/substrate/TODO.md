@@ -89,8 +89,11 @@ they block: **go-live** items must be done before dev/prod run real agents.
 - [ ] **CA expiry.** CA pools are valid for one year with no automatic renewal
       (README §7). Add an alert, or a scheduled check of the bootstrap Job's
       pools.
-- [ ] **Observability.** OTLP is off (no collector). Add ServiceMonitors when
-      the monitoring tier exists.
+- [ ] **Observability.** OTLP **traces** now go to the jaeger tier
+      (`otel.traces`, [platforms/jaeger](../jaeger/README.md)); OTLP metrics and
+      logs stay off (Jaeger stores traces only — an OpenTelemetry Collector
+      gateway would be needed to route them). Add ServiceMonitors now that the
+      monitoring tier exists.
 - [ ] **Snapshot durability (EKS).** Enable S3 versioning or replication on the
       snapshot bucket if snapshots must outlive the cluster. Substrate deletes
       unreferenced snapshots itself.

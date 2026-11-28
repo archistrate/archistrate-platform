@@ -47,7 +47,11 @@ Cross-tier prerequisites: `postgres` (CNPG operator), `shared-infra` (ESO),
 this tier's CRDs: they carry `release: kube-prometheus-stack` (the Prometheus
 selectors) and their NetworkPolicies admit scrapes from the `monitoring`
 namespace. Today: Spark PodMonitors + dashboards, the Polaris ServiceMonitor +
-dashboard (all envs). Tiers that sync *before* monitoring (cert-manager) are
+dashboard, the Jaeger ServiceMonitors (Jaeger self-metrics + span RED metrics
+`traces_span_metrics_*`) + `PrometheusRule` `jaeger` (all envs). The jaeger
+tier also ships NetworkPolicy `prometheus-from-jaeger-query` into `monitoring`
+so jaeger-query's Monitor tab can read Prometheus :9090 — the only non-`monitoring`
+client of Prometheus ([platforms/jaeger](../jaeger/README.md)). Tiers that sync *before* monitoring (cert-manager) are
 scraped by monitors this tier owns (`manifests/servicemonitors.yaml`).
 
 **The tier is optional.** No other tier depends on it: their monitors render

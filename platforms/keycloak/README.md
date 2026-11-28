@@ -454,6 +454,27 @@ post-logout field, so `https://grafana.<host>/login` is listed in
 `redirectUris`. Break-glass: Grafana's local `admin`
 (`grafana-admin-credentials`) at `/login?disableAutoLogin=true`.
 
+## Jaeger SSO (product-owned client)
+
+The jaeger tier ([platforms/jaeger](../jaeger/README.md)) owns the `jaeger`
+`KeycloakOIDCClient` (STANDARD)
+([environments/kind/jaeger/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/jaeger/manifests/keycloak-client.yaml)).
+Its secret comes through ESO from the same vault key `jaeger-oauth2-proxy`
+reads (`jaeger-local-vault` `jaeger-oidc-client-secret` → AWS SM
+`devenv-<env>/jaeger` `oidc-client-secret`). The Jaeger UI has no
+authentication of its own, so oauth2-proxy (PKCE, scope `microprofile-jwt`)
+completes the flow and admits only the realm role in `groups`:
+
+| Realm role (group) | Jaeger access |
+| --- | --- |
+| `jaeger-viewer` (`jaeger-users`) | Jaeger UI + query API: search and view **every** trace, Monitor (SPM) tab. Jaeger has no per-trace or admin permissions. |
+| none | denied by oauth2-proxy |
+
+The realm import adds the role, group and `scopeMappings` in every env; kind
+also adds the seeded `platform-admin` to `jaeger-users`. Redirect URI:
+`https://jaeger.<host>/oauth2/callback`. No break-glass user exists (Jaeger has
+none); operators can `kubectl -n jaeger port-forward svc/jaeger-query 16686`.
+
 ## Updating an existing realm
 
 The realm import is **bootstrap only**: the operator's import Job skips a realm

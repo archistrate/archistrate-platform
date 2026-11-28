@@ -90,9 +90,32 @@ config:
   # Duration: seconds with an `s` suffix.
   sessions:
     idleTtl: 259200s
+  # OpenTelemetry TRACES -> the jaeger tier (jaeger-collector, which strips
+  # GenAI content and stores in OpenSearch). Metrics/logs stay off: Jaeger
+  # stores traces only (the controller's metrics are scraped by Prometheus).
+  # SDK sampling stays parent-based AlwaysOn (kagent's guidance): the sampling
+  # decision is made where a trace starts (kgateway edge / agentgateway).
+  telemetry:
+    traces:
+      endpoint: http://jaeger-collector.jaeger.svc.cluster.local:4317
+      protocol: grpc
+    resourceAttributes:
+      deployment.environment.name: dev
   runtimeDefaults:
     cpu: "1"
     memory: 1Gi
+    # Agent runtimes (Substrate actors). kagent compiles this origin into every
+    # agent's egress grants, and actor traffic leaves through atenet-egress, so
+    # use OTLP/HTTP (HTTP/1.1, like the agentgateway MCP grant) rather than gRPC.
+    # captureContent OFF: prompts, completions and tool arguments/results are
+    # never put on spans (the collector also deletes them as a backstop).
+    telemetry:
+      traces:
+        endpoint: http://jaeger-collector.jaeger.svc.cluster.local:4318/v1/traces
+        protocol: http/protobuf
+      resourceAttributes:
+        deployment.environment.name: dev
+      captureContent: false
 
 database:
   postgres:

@@ -35,14 +35,19 @@ objectStore:
 # to the GHCR mirror in kagent values config.harnessImages) must be PUBLIC GHCR
 # packages — golang-adk, kagent-claude-harness, kagent-codex-harness.
 
-# OTLP push is OFF: the platform runs no OpenTelemetry collector, and with no
-# endpoint every component retries localhost:4317 forever (verified on a live
-# install). Prometheus scraping is unaffected and actor lifecycle events go to
-# stdout. To enable, set otel.endpoint (and flip these) in BOTH substrate and
-# substrate-atelet values once an OTLP collector exists.
+# OTLP TRACES -> the jaeger tier (jaeger-collector, gRPC). Set in BOTH
+# substrate and substrate-atelet values. The atenet router/egress (an
+# agentgateway) traces every actor request; parent-based sampling keeps any
+# trace kagent or the gateways already sampled, and samples 100% of the
+# traces substrate starts itself (samplingRatio).
+# Metrics and logs stay OFF: Jaeger stores traces only, Prometheus already
+# scrapes substrate, and with no endpoint the SDK would retry localhost:4317
+# forever (verified on a live install). Actor lifecycle events go to stdout.
 otel:
   traces:
-    enabled: false
+    enabled: true
+    endpoint: http://jaeger-collector.jaeger.svc.cluster.local:4317
+    samplingRatio: 1.0
   metrics:
     enabled: false
   logs:

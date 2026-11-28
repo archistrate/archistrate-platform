@@ -1,0 +1,109 @@
+{{- /*
+Rendered only when the Prometheus Operator CRDs exist (monitoring tier
+deployed). Argo CD passes the destination cluster's API versions to Helm, so
+without the monitoring tier this chart renders no objects and the element stays
+Synced/Healthy; once the CRDs appear, the next refresh adds everything below.
+*/ -}}
+{{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor" }}
+# Jaeger's own collector telemetry (:8888) for both releases, and the span RED
+# metrics (:8889) the collector's span_metrics connector derives from every
+# span it receives — the series behind jaeger-query's Monitor tab
+# (traces_span_metrics_calls_total, traces_span_metrics_duration_*).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: jaeger
+  namespace: {{ .Release.Namespace }}
+  labels:
+    release: {{ .Values.releaseLabel }}
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [jaeger]
+      - key: app.kubernetes.io/instance
+        operator: In
+        values: [jaeger-collector, jaeger-query]
+  endpoints:
+    - port: internal-metrics
+      interval: {{ .Values.interval }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: jaeger-span-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    release: {{ .Values.releaseLabel }}
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jaeger
+      app.kubernetes.io/instance: jaeger-collector
+  endpoints:
+    - port: span-metrics
+      interval: {{ .Values.interval }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: jaeger
+  namespace: {{ .Release.Namespace }}
+  labels:
+    release: {{ .Values.releaseLabel }}
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  groups:
+    - name: jaeger
+      rules:
+        - alert: JaegerCollectorDown
+          expr: absent(up{namespace="{{ .Release.Namespace }}", service="jaeger-collector"} == 1)
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: No jaeger-collector instance is up; traces are being dropped by every producer.
+        - alert: JaegerStorageExportFailing
+          expr: sum(rate(otelcol_exporter_send_failed_spans{namespace="{{ .Release.Namespace }}", exporter="jaeger_storage_exporter"}[5m])) > 0
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: jaeger-collector cannot write spans to OpenSearch (check the OpenSearch tier, the jaeger-collector client cert and role platform_jaeger_write).
+        - alert: JaegerCollectorRefusingSpans
+          expr: sum(rate(otelcol_receiver_refused_spans{namespace="{{ .Release.Namespace }}"}[5m])) > 0
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: jaeger-collector refuses spans (memory_limiter back-pressure); scale the collector or lower sampling.
+---
+# jaeger-query's Monitor tab queries Prometheus. The monitoring tier admits
+# only its own namespace, so the jaeger tier ships this narrow allowance into
+# `monitoring` (Prometheus pods, :9090, from jaeger-query pods only).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-from-jaeger-query
+  namespace: {{ .Values.prometheusNamespace }}
+  labels:
+    app.kubernetes.io/part-of: jaeger-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: jaeger
+              app.kubernetes.io/instance: jaeger-query
+      ports:
+        - protocol: TCP
+          port: 9090
+{{- end }}

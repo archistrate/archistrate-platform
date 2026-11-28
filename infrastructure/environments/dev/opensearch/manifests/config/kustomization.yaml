@@ -17,6 +17,7 @@
 #   30 index template platform-rag        -> rag-*
 #   31 index template security-auditlog   -> security-auditlog-*
 #   40 ISM policy platform-audit-retention (dev: delete after 14d)
+#   41 ISM policy platform-jaeger-retention (dev: delete jaeger-* after 7d; the jaeger tier)
 #   50 snapshot-management policy platform-daily-snapshots -> repository
 #      platform-s3 (S3, registered by the operator: cluster-values.yaml
 #      general.snapshotRepositories; daily, 14d retention)
@@ -48,4 +49,5 @@ configMapGenerator:
       - files/30-index-template-platform-rag.json
       - files/31-index-template-security-auditlog.json
       - files/40-ism-platform-audit-retention.json
+      - files/41-ism-platform-jaeger-retention.json
       - files/50-snapshot-policy-platform-daily.json

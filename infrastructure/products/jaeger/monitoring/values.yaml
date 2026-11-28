@@ -1,0 +1,5 @@
+# Prometheus selector label of the monitoring tier (stack-values.yaml).
+releaseLabel: kube-prometheus-stack
+# Namespace of the monitoring tier's Prometheus (jaeger-query reads it).
+prometheusNamespace: monitoring
+interval: 30s

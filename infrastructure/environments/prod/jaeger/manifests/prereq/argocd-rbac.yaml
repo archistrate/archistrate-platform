@@ -1,0 +1,71 @@
+# ---------------------------------------------------------------------------
+# Argo CD controller RBAC for the jaeger tier.
+# GitOps prerequisite (sync-wave "-2"):
+#   jaeger           full control of namespaced resources (both Jaeger
+#                    releases, oauth2-proxy, Certificates, ExternalSecrets,
+#                    routes, NetworkPolicies, ServiceMonitors, ReferenceGrants)
+#   kgateway-system  ONLY gateway.kgateway.dev ListenerPolicies. kgateway is
+#                    installed out-of-band (environments/prod/README.md), so
+#                    nothing else there is GitOps-managed; the jaeger tier ships
+#                    the edge tracing ListenerPolicy (integrations/kgateway.yaml)
+#                    and must not be able to touch the gateway itself.
+# Reads are covered cluster-wide by the bootstrap chart's ClusterRole. The
+# agentgateway / keycloak / monitoring namespaces the tier also writes into are
+# granted by those tiers' own prereqs.
+# ---------------------------------------------------------------------------
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: jaeger
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: jaeger
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-appcontroller-ns
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-appcontroller-jaeger-tracing
+  namespace: kgateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["gateway.kgateway.dev"]
+    resources: ["listenerpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-appcontroller-jaeger-tracing
+  namespace: kgateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-appcontroller-jaeger-tracing
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd
