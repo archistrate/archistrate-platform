@@ -94,6 +94,7 @@ atenetRouter:
   ingressAllowedSPIFFEIDs:
     - "spiffe://cluster.local/ns/kagent-system/sa/kagent-controller"
     - "spiffe://cluster.local/ns/book-workbench/sa/repo-workbench-webapp"
+# For solo.io book lab
 
 # Kubernetes-Secret egress credential injection (least privilege). The egress
 # gateway injects a credential only if the actor's atespace is granted the
@@ -108,6 +109,10 @@ credentialProvider:
     - atespace: kagent
       allowedNamespaces:
         - kagent
+    # For solo.io book lab
+    - atespace: book-workbench 
+      allowedNamespaces:
+        - workbench-secrets
 
 # OTLP push is OFF: the platform runs no OpenTelemetry collector, and with no
 # endpoint every component retries localhost:4317 forever (verified on a live
