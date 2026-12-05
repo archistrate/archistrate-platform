@@ -266,10 +266,11 @@ Keycloak client + Polaris principal/roles (polaris config payload).
   lakehouse objects are orphaned; delete them with `rc` if needed
   ([platforms/rustfs](../rustfs/README.md)).
 - **Object storage identity (kind).** Drivers and executors (`spark/spark`) and
-  the History Server (`spark/spark-history-server`) mount a projected
-  ServiceAccount token (audience `rustfs-sts`). The AWS SDK default chain
-  (`AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ENDPOINT_URL_STS`) exchanges it for 1h
-  credentials at RustFS STS, the kind analog of the dev/prod Pod Identity. TLS
+  the History Server (`spark/spark-history-server`) are opted in to the rustfs
+  tier's MutatingAdmissionPolicy. It injects a ServiceAccount token (audience
+  `rustfs-sts`) and `AWS_WEB_IDENTITY_TOKEN_FILE` / `AWS_ENDPOINT_URL_STS`,
+  which the AWS SDK default chain exchanges for 1h credentials at RustFS STS,
+  the kind analog of the dev/prod Pod Identity. TLS
   to RustFS uses the platform CA as a JKS (`JAVA_TOOL_OPTIONS`; it trusts only
   the platform CA, so jobs cannot reach public HTTPS endpoints on kind).
 

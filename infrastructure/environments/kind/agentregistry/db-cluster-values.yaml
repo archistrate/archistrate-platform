@@ -59,20 +59,6 @@ cluster:
 
   monitoring:
     enabled: false
-  # Platform chart patch (chart-patches/cloudnative-pg-cluster): mounted at
-  # /projected in the instance pods and inherited by the Barman Cloud sidecar —
-  # the ServiceAccount token for RustFS STS (audience rustfs-sts, rotated by the
-  # kubelet) and the platform CA.
-  projectedVolumeTemplate:
-    sources:
-      - serviceAccountToken:
-          audience: rustfs-sts
-          expirationSeconds: 3600
-          path: rustfs-sts-token
-      - configMap:
-          name: platform-ca-bundle
-          items:
-            - { key: ca.crt, path: platform-ca.crt }
 
   # TLS only: CNPG appends a catch-all `host ... scram-sha-256` AFTER these
   # rules, so plaintext must be rejected explicitly. Its fixed rules (local
@@ -117,20 +103,10 @@ backups:
     inheritFromIAMRole: true
   secret:
     create: false
-  # Web identity (the kind analog of IRSA): the AWS SDK in the Barman Cloud
-  # sidecar exchanges the projected ServiceAccount token (cluster
-  # .projectedVolumeTemplate, /projected) for 1h credentials at RustFS STS.
-  # AWS_ROLE_ARN is required by the SDK; RustFS authorizes by the token's
-  # `sub` (system:serviceaccount:<ns>:agentregistry-db, rustfs/manifests/iam.yaml).
-  instanceSidecarConfiguration:
-    env:
-      - { name: AWS_WEB_IDENTITY_TOKEN_FILE, value: /projected/rustfs-sts-token }
-      - { name: AWS_ROLE_ARN, value: "arn:aws:iam::000000000000:role/agentregistry-db" }
-      - { name: AWS_ROLE_SESSION_NAME, value: agentregistry-db }
-      - { name: AWS_ENDPOINT_URL_STS, value: "https://rustfs-svc.rustfs.svc.cluster.local:9000" }
-      - { name: AWS_CA_BUNDLE, value: /projected/platform-ca.crt }
-      - { name: AWS_REGION, value: us-east-1 }
-      - { name: AWS_DEFAULT_REGION, value: us-east-1 }
+  # Web identity (the kind analog of IRSA) for ServiceAccount
+  # agentregistry/agentregistry-db is injected into the Barman Cloud sidecar by
+  # the rustfs tier's MutatingAdmissionPolicy (rustfs/manifests/prereq/
+  # web-identity.yaml); s3.inheritFromIAMRole uses it. No keys.
   wal:
     compression: gzip
     encryption: ""
@@ -170,17 +146,7 @@ recovery:
     inheritFromIAMRole: true
   secret:
     create: false
-  # Web identity (the kind analog of IRSA): the AWS SDK in the Barman Cloud
-  # sidecar exchanges the projected ServiceAccount token (cluster
-  # .projectedVolumeTemplate, /projected) for 1h credentials at RustFS STS.
-  # AWS_ROLE_ARN is required by the SDK; RustFS authorizes by the token's
-  # `sub` (system:serviceaccount:<ns>:agentregistry-db, rustfs/manifests/iam.yaml).
-  instanceSidecarConfiguration:
-    env:
-      - { name: AWS_WEB_IDENTITY_TOKEN_FILE, value: /projected/rustfs-sts-token }
-      - { name: AWS_ROLE_ARN, value: "arn:aws:iam::000000000000:role/agentregistry-db" }
-      - { name: AWS_ROLE_SESSION_NAME, value: agentregistry-db }
-      - { name: AWS_ENDPOINT_URL_STS, value: "https://rustfs-svc.rustfs.svc.cluster.local:9000" }
-      - { name: AWS_CA_BUNDLE, value: /projected/platform-ca.crt }
-      - { name: AWS_REGION, value: us-east-1 }
-      - { name: AWS_DEFAULT_REGION, value: us-east-1 }
+  # Web identity (the kind analog of IRSA) for ServiceAccount
+  # agentregistry/agentregistry-db is injected into the Barman Cloud sidecar by
+  # the rustfs tier's MutatingAdmissionPolicy (rustfs/manifests/prereq/
+  # web-identity.yaml); s3.inheritFromIAMRole uses it. No keys.

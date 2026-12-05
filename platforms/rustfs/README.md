@@ -22,16 +22,23 @@ they use real S3 buckets (Terraform `modules/platform`) with EKS Pod Identity.
 >   `rustfs-iam` Job.
 > - **Workload identity = STS web identity, the kind analog of IRSA.** RustFS
 >   trusts this cluster's ServiceAccount issuer (hidden OIDC provider `k8s`).
->   A pod mounts a projected ServiceAccount token (audience `rustfs-sts`), and
->   its AWS SDK calls `AssumeRoleWithWebIdentity` on the S3 endpoint for 1h
->   credentials. RustFS maps the token's `sub`
+>   A built-in Kubernetes **MutatingAdmissionPolicy**
+>   ([web-identity.yaml](../../infrastructure/environments/kind/rustfs/manifests/prereq/web-identity.yaml))
+>   plays the role of the EKS Pod Identity webhook. For each ServiceAccount
+>   opted in through ConfigMap `rustfs-web-identity`, it injects a projected
+>   token (audience `rustfs-sts`), the AWS SDK settings and the platform CA into
+>   every container. The SDK's default chain then calls
+>   `AssumeRoleWithWebIdentity` on the S3 endpoint for 1h credentials. Product
+>   charts stay values-only: no chart patches. RustFS maps the token's `sub`
 >   (`system:serviceaccount:<ns>:<sa>`) to the policy of that exact name. A
 >   token for any other audience, or for an unmapped ServiceAccount, is
 >   rejected. No keys exist.
 > - **Static IAM users only where STS cannot work.** Polaris needs `AssumeRole`
 >   to vend table-scoped credentials, and RustFS allows that only for permanent
->   users. The Argo Workflows executor cannot mount a projected token. Each
->   gets a least-privilege user, with its key in its own vault Secret
+>   users, so Polaris is the only static user. For the two models explained,
+>   see
+>   [AUTH.md §4.12](../../infrastructure/AUTH.md#412-workloads--object-storage--static-keys-vs-web-identity).
+>   It gets a least-privilege user, with its key in its own vault Secret
 >   `rustfs-iam-<user>-local-vault`. The consumer's ESO identity may `get`
 >   exactly that Secret
 >   ([consumer-access.yaml](../../infrastructure/environments/kind/rustfs/manifests/consumer-access.yaml)).
@@ -61,13 +68,14 @@ they use real S3 buckets (Terraform `modules/platform`) with EKS Pod Identity.
 
 | Principal | Bucket (prefixes) | Consumer | dev/prod equivalent |
 |---|---|---|---|
-| `sa:<ns>:<cluster>` ×6 | `cnpg-<cluster>` | CNPG Barman Cloud backups of `keycloak-db`, `kagent-db`, `grafana-db`, `polaris-db`, `substrate-db`, `agentregistry-db` (token via `projectedVolumeTemplate`) | (not wired yet: S3 bucket + Pod Identity per cluster) |
-| `sa:ate-system:ate-api-server`, `sa:ate-system:atelet` | `ate-snapshots` | Agent Substrate snapshots (chart patch `objectstore-web-identity`) | `devenv-<env>-substrate-snapshots`, Pod Identity |
+| `sa:<ns>:<cluster>` ×6 | `cnpg-<cluster>` | CNPG Barman Cloud backups of `keycloak-db`, `kagent-db`, `grafana-db`, `polaris-db`, `substrate-db`, `agentregistry-db` (injected by the policy into the Barman Cloud sidecar) | (not wired yet: S3 bucket + Pod Identity per cluster) |
+| `sa:ate-system:ate-api-server`, `sa:ate-system:atelet` | `ate-snapshots` | Agent Substrate snapshots (injected by the policy) | `devenv-<env>-substrate-snapshots`, Pod Identity |
 | `sa:opensearch:opensearch` | `opensearch-snapshots` | OpenSearch repository `platform-s3` (repository-s3 IRSA settings) | `devenv-<env>-opensearch-snapshots`, Pod Identity |
 | `sa:spark:spark` | `lakehouse` | Spark drivers + executors: Delta, event logs, checkpoints (S3A) | `devenv-<env>-spark-lakehouse`, Pod Identity |
 | `sa:spark:spark-history-server` | `lakehouse` (`spark-events/`, read + delete) | Spark History Server | same, Pod Identity |
 | `user:polaris` | `lakehouse` | Polaris: Iceberg metadata + vended table-scoped credentials (`AssumeRole` + session policy) | Polaris pod role → catalog role |
-| `user:argo-workflows` | `argo-workflows-artifacts` | Argo Workflows artifacts + archived logs | `devenv-<env>-argo-workflows-artifacts`, Pod Identity |
+| `sa:argo-workflows-system:argo-workflows` | `argo-workflows-artifacts` | Argo Workflows pods (`init`/`wait` executors): artifacts + archived logs | `devenv-<env>-argo-workflows-artifacts`, Pod Identity (workflow role) |
+| `sa:argo-workflows-system:argo-workflows-server` | `argo-workflows-artifacts` (read-only) | Argo Server: UI artifact + archived-log reads | same, Pod Identity (server role, read-only) |
 
 ## Database backups and restore
 
@@ -82,22 +90,24 @@ restores on command. See
 
 Prefer web identity:
 
-1. Add `sa:<namespace>:<serviceaccount> <bucket> <prefixes|*> <rw|rd>` to
+1. Add `sa:<namespace>:<serviceaccount> <bucket> <prefixes|*> <rw|rd|ro>` to
    `grants.txt` in `manifests/iam.yaml`, and the namespace to the allow-list in
    `manifests/networking.yaml`.
-2. In the workload's pod spec, add a projected `serviceAccountToken` volume
-   (`audience: rustfs-sts`, `expirationSeconds: 3600`) and these variables for
-   the AWS SDK:
-   - `AWS_WEB_IDENTITY_TOKEN_FILE`: the token path
-   - `AWS_ROLE_ARN`: any `arn:aws:iam::000000000000:role/<name>`. The SDK
-     requires one; RustFS authorizes by `sub`.
-   - `AWS_ENDPOINT_URL_STS`: `https://rustfs-svc.rustfs.svc.cluster.local:9000`
-   - `AWS_REGION`: `us-east-1`
-   - The CA: `AWS_CA_BUNDLE`, or for Java the JKS `truststore.jks` in
-     `platform-ca-bundle`.
-
-   Label the namespace `platform.devenv/trust-bundle: "true"`. Configure the
-   S3 client exactly as for AWS, plus the endpoint and path-style access.
+2. Opt the ServiceAccount in: add key `<namespace>_<serviceaccount>` to
+   ConfigMap `rustfs-web-identity` in `manifests/prereq/web-identity.yaml`.
+   That is the cluster side, like annotating a ServiceAccount for IRSA.
+   Nothing changes in the product's chart. The policy injects into every
+   container, never overriding what the pod already sets:
+   - `AWS_WEB_IDENTITY_TOKEN_FILE=/var/run/secrets/rustfs/token`
+   - `AWS_ROLE_ARN` (any value satisfies the SDK; RustFS authorizes by `sub`)
+   - `AWS_ENDPOINT_URL_STS`, `AWS_REGION`, `AWS_DEFAULT_REGION`
+   - `AWS_CA_BUNDLE=/etc/rustfs-ca/ca.crt`
+3. Label the namespace `platform.devenv/trust-bundle: "true"` (the CA). Java
+   clients ignore `AWS_CA_BUNDLE`: point `-Djavax.net.ssl.trustStore` at
+   `/etc/rustfs-ca/truststore.jks` (password `changeit`) or your own mount of
+   it. Configure the S3 client exactly as for AWS, plus the endpoint and
+   path-style access.
+4. Pods admitted before the policy existed have no injection; recreate them.
 
 Static key (only if the client cannot use STS web identity):
 
@@ -132,22 +142,23 @@ key from the vault on its next sync.
 
 ## Not verified live (check on first deploy)
 
-Verified offline (Docker, RustFS 1.0.7, a Kubernetes-shaped test issuer):
-- web-identity STS with the AWS CLI and boto3's default chain;
-- `sub`-named policies and prefix-scoped grants;
-- audience and unmapped-ServiceAccount rejection;
-- `AssumeRole` + session policy for a permanent user (Polaris vending);
-- the `rustfs-iam` Job.
+Verified on a throwaway kind v1.37 cluster with the real kind API-server flag,
+the vendored chart and `rustfs-values.yaml`:
+- RustFS discovers the Kubernetes ServiceAccount issuer;
+- the MutatingAdmissionPolicy injects into containers and restartable init
+  containers (sidecars), keeps pod-set values, and leaves pods that aren't
+  opted in untouched;
+- a stock AWS CLI pod, with only the injected settings, writes and lists its
+  own bucket, is denied another bucket, and a pod that isn't opted in gets no
+  credentials.
+
+Verified in Docker: prefix-scoped grants, audience rejection, Polaris-style
+`AssumeRole` with a session policy, and the `rustfs-iam` Job.
 
 Check on the first deploy:
-- **Discovery:** RustFS discovery of the kind API server issuer
-  (`service-account-jwks-uri`, anonymous discovery binding, cluster CA in
-  `rustfs-oidc-ca`). `deploy-rustfs.sh` must run after RustFS exists to add the
-  cluster CA.
-- **Java and Go SDKs:** `AWS_ENDPOINT_URL_STS` for the Java SDK (Spark,
-  OpenSearch uses `-Daws.stsEndpointOverride`) and the Go SDK (Substrate).
-- **Barman restores:** the CNPG recovery Job pod getting `/projected` (backups
-  run in instance pods, which do).
-- **Polaris vending** through RustFS STS, end to end with Spark.
-- **Console SSO:** RustFS outbound trust for `https://iam.local`, the console
-  OIDC round trip, and the kgateway `BackendTLSPolicy` re-encrypt.
+- the Java SDK (Spark S3A, OpenSearch) and the Go SDK (Substrate) using
+  `AWS_ENDPOINT_URL_STS` / `AWS_CA_BUNDLE`;
+- the Barman sidecar in CNPG instance and recovery pods;
+- Polaris vending end to end with Spark;
+- console SSO: RustFS trust for `https://iam.local`, the OIDC round trip and
+  the kgateway `BackendTLSPolicy`.

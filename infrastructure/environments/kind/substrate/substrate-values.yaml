@@ -57,20 +57,12 @@ postgres:
   schema: substrate
 
 # kind: the platform-shared RustFS (kind-rustfs) over HTTPS, bucket
-# ate-snapshots, with NO keys: the plugin exchanges a projected ServiceAccount
-# token (ate-system/ate-api-server, audience rustfs-sts) for 1h credentials at
-# RustFS STS — the kind analog of the dev/prod Pod Identity. Platform CA and
-# web identity come from chart patches
-# (chart-patches/substrate/0003-objectstore-ca-bundle.patch, 0004-*).
+# ate-snapshots, with NO keys: the rustfs tier's MutatingAdmissionPolicy injects
+# web identity (projected token, AWS_WEB_IDENTITY_TOKEN_FILE,
+# AWS_ENDPOINT_URL_STS) and the platform CA (AWS_CA_BUNDLE) for ServiceAccount
+# ate-system/ate-api-server — the kind analog of the dev/prod Pod Identity, so
+# the chart stays values-only.
 objectStorePlugin:
-  caBundle:
-    configMap: platform-ca-bundle
-    key: ca.crt
-  webIdentity:
-    audience: rustfs-sts
-    roleArn: arn:aws:iam::000000000000:role/substrate-ate-api-server
-    sessionName: ate-api-server
-    stsEndpoint: https://rustfs-svc.rustfs.svc.cluster.local:9000
   extraEnv:
     - name: AWS_REGION
       value: us-east-1

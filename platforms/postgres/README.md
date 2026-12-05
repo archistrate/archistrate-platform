@@ -143,11 +143,11 @@ instance pods of every cluster that enables it. Every app-owned cluster
 archives WAL **continuously**, and takes a base backup when it is created
 (`ScheduledBackup immediate`) and daily at 03:00 UTC, kept for 7 days. Backups
 go to its own bucket `cnpg-<cluster>` in the kind S3 stand-in
-([RustFS](../rustfs/README.md)) over HTTPS, with **no keys**: the Barman
-sidecar inherits the instance pod's `/projected` mount (a ServiceAccount token
-with audience `rustfs-sts`, via the `projectedVolumeTemplate` chart patch) and
-its AWS SDK exchanges it for 1h credentials at RustFS STS
-(`s3.inheritFromIAMRole: true`). RustFS allows the token of
+([RustFS](../rustfs/README.md)) over HTTPS, with **no keys**. The rustfs tier's
+built-in MutatingAdmissionPolicy injects a ServiceAccount token (audience
+`rustfs-sts`) and the AWS SDK settings into the Barman sidecar, as the EKS Pod
+Identity webhook would. Its AWS SDK exchanges them for 1h credentials at
+RustFS STS (`s3.inheritFromIAMRole: true`). The cluster chart is unmodified. RustFS allows the token of
 `system:serviceaccount:<ns>:<cluster>` on that bucket only, the same model as
 IRSA / Pod Identity in dev/prod.
 Settings: `backups:` / `recovery:` in each `<tier>/db-cluster-values.yaml`.

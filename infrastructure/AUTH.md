@@ -26,6 +26,8 @@ your own user, M2M clients, agents), see [IDENTITIES.md](IDENTITIES.md).
 | **JWKS validation** | A resource server verifies a JWT's signature locally with Keycloak's public keys (`/protocol/openid-connect/certs`) and checks `iss` — no call to Keycloak per request. |
 | **`groups` claim** | Two sources: Argo CD's client has a **group-membership mapper** (group names). Product clients can't declare mappers, so they request the built-in **`microprofile-jwt`** scope, whose `groups` claim carries **realm roles** (made visible via `scopeMappings`). |
 | **Split-horizon `iam.local`** | Tokens carry `iss = https://iam.local/realms/platform` (Keycloak's public URL). On the host `/etc/hosts` → kgateway; in-cluster a CoreDNS rewrite → kgateway Service ([kind/scripts/deploy-kgateway.sh](../kind/scripts/deploy-kgateway.sh)). JWKS fetches use the in-cluster `keycloak-service:8080` directly. |
+| **Static key** | A long-lived access key + secret key (an IAM user's credentials). It must be stored and distributed (vault → ESO → Secret) and works for whoever holds it until someone rotates it. See §4.12. |
+| **Web identity** (IRSA / Pod Identity) | No stored secret: the pod presents its short-lived, kubelet-rotated Kubernetes ServiceAccount token to STS (`AssumeRoleWithWebIdentity`) and gets **1h temporary** credentials scoped to that ServiceAccount. EKS Pod Identity in dev/prod; RustFS STS + an admission policy on kind. See §4.12. |
 
 ---
 
@@ -188,7 +190,7 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Agent Registry** MCP (read-only) | Keycloak principals → `/mcp/agentregistry`; kagent agents → `/mcp/actors/agentregistry` → server `:31313` | Keycloak JWT / **Substrate Actor JWT** (issuer `https://idp.ate-system.svc`, `aud agentregistry`) | Caller's token (agents: injected by `atenet-egress`) | Route CEL `agentregistry-user` / `sub` starts with `actor/kagent/`; backend `mcp.authorization` pins the read-only tool/prompt list; **NetworkPolicy** :31313 from `agentgateway` only | — |
 | **Agent Registry** → Postgres | server → CNPG `agentregistry-db` | SCRAM-SHA-256 over TLS (`hostssl` only; server cert not verified — the chart can't mount the CA) | CNPG-generated `agentregistry-db-app` (`uri`) | DB owner `agentregistry`; **NetworkPolicy** `agentregistry-db` | — |
 | **RustFS** console (kind) | Human → kgateway → RustFS console `:9001` (HTTPS re-encrypt, BackendTLSPolicy) | OIDC auth code **in RustFS** (PKCE, `client_secret_post`), STS session | `rustfs-oidc` via ESO (`rustfs-oidc-local-vault`) | `groups` claim values = RustFS IAM policy names (`rustfs-admin` / `rustfs-viewer`); **NetworkPolicy** :9001 only from `kgateway-system` | `rustfs` (STANDARD, `microprofile-jwt`) |
-| **RustFS** S3 API (kind S3 stand-in) | CNPG Barman sidecars, Substrate, OpenSearch, Spark, History Server → `rustfs-svc.rustfs.svc:9000` (HTTPS, platform CA); Polaris + Argo Workflows (static) | **STS web identity** (kind analog of IRSA): projected ServiceAccount token (aud `rustfs-sts`) → `AssumeRoleWithWebIdentity`, verified against the cluster issuer → 1h SigV4 credentials. Polaris / Argo: least-privilege static IAM user (SigV4) | none for web identity; static users: per-user vault Secret → consumer ESO (`get` on that one Secret) | policy named after the token `sub` (`system:serviceaccount:<ns>:<sa>`) = own bucket / prefixes (`rustfs/manifests/iam.yaml`); Polaris vends table-scoped `AssumeRole` credentials; **NetworkPolicy** :9000 consumer-namespace allow-list | — |
+| **RustFS** S3 API (kind S3 stand-in) | CNPG Barman sidecars, Substrate, OpenSearch, Spark, History Server, Argo Workflows; Polaris (static) → `rustfs-svc.rustfs.svc:9000` (HTTPS, platform CA) | **STS web identity** (kind analog of IRSA): token + AWS SDK settings injected by a built-in MutatingAdmissionPolicy for opted-in ServiceAccounts (aud `rustfs-sts`) → `AssumeRoleWithWebIdentity`, verified against the cluster issuer → 1h SigV4 credentials. Polaris: least-privilege static IAM user (SigV4) | none for web identity; static users: per-user vault Secret → consumer ESO (`get` on that one Secret) | policy named after the token `sub` (`system:serviceaccount:<ns>:<sa>`) = own bucket / prefixes (`rustfs/manifests/iam.yaml`); Polaris vends table-scoped `AssumeRole` credentials; **NetworkPolicy** :9000 consumer-namespace allow-list | — |
 | **Alertmanager** → SNS (dev/prod) | in-cluster Alertmanager → SNS `devenv-<env>-alerts` | SigV4, **EKS Pod Identity** (`monitoring/kube-prometheus-stack-alertmanager`) | Terraform `pod-identity-role` `devenv-<env>-alertmanager` | IAM: `sns:Publish` + KMS on that topic only | — |
 | **Spark Connect** (gRPC) | User / notebook / agent → kgateway (`spark-connect.<host>:443`) → Spark Connect `:15002` | **Keycloak JWT** (`Authorization: Bearer`, gRPC metadata) validated **at kgateway** (`GatewayExtension` JWT provider, Strict, in-cluster JWKS, public `iss`); users obtain it with the **device flow** | User's token (`scripts/spark/spark-connect-token.sh`) | `TrafficPolicy` CEL RBAC: `'spark-connect-user' in …jwt_authn.payload.groups`; **NetworkPolicy** :15002 only from `kgateway-system`. The server's own catalog/Kafka identity is `spark` (no end-user propagation) | `spark-connect` (public, DEVICE — enabled by `sync-keycloak-realm.sh`) |
 | **Spark jobs** → Polaris | Driver (Iceberg REST client / Polaris Spark client) → `polaris:8181/api/catalog` | **OAuth2 client credentials** against Keycloak (`oauth2-server-uri`, scope `microprofile-jwt`); Polaris validates the JWT (mixed auth, JWKS) | `spark-platform-credentials/polaris-credential` (`spark:<secret>`, ESO) injected as `-Dspark.sql.catalog.lakehouse.credential` via `SPARK_SUBMIT_OPTS` — never in the SparkApplication; redacted in the Spark UI | Polaris principal = `preferred_username` (`service-account-spark`, pre-created by the config Job); `groups` `polaris-lakehouse-writer` → `PRINCIPAL_ROLE:lakehouse-writer` → catalog role `content-writer` (`CATALOG_MANAGE_CONTENT`) | `spark` (SERVICE_ACCOUNT; realm role via annotation + `sync-keycloak-realm.sh`) |
@@ -900,7 +902,8 @@ Data Prepper (§4.7) with the same `spark` client secret
 executors). On EKS, drivers and executors both run as SA `spark`
 (`spark.kubernetes.authenticate.executor.serviceAccountName`) so S3A gets the
 Pod Identity role; Iceberg uses Polaris-vended credentials instead
-(`X-Iceberg-Access-Delegation: vended-credentials`).
+(`X-Iceberg-Access-Delegation: vended-credentials`). On kind the same S3A code
+path uses web identity against RustFS (§4.12).
 
 ---
 
@@ -948,6 +951,49 @@ stored in Git or a vault.
 - **Trace content.** W3C `traceparent` carries only ids and a sampled flag;
   `baggage` is NOT propagated (kagent default `OTEL_PROPAGATORS=tracecontext`).
   Tokens never appear on spans (agentgateway/kgateway record no auth headers).
+
+### 4.12 Workloads → object storage — static keys vs web identity
+
+How a pod proves who it is to S3 (AWS S3 in dev/prod, the
+[RustFS](../platforms/rustfs/README.md) stand-in on kind). **Prefer web
+identity; a static key is the exception.**
+
+| | Static key | Web identity |
+| --- | --- | --- |
+| What the pod holds | Access key + secret key (an IAM user) | A Kubernetes ServiceAccount token (audience `rustfs-sts` on kind) |
+| Where it comes from | Generated once, stored in a vault, copied in by ESO | Written into the pod by the kubelet, no secret stored |
+| Lifetime | Until someone rotates it by hand | Token about 1h, rotated automatically; S3 credentials 1h |
+| If it leaks | Usable by anyone until rotated | Expires within the hour |
+| Scope | The IAM user's policy | The ServiceAccount's grant (RustFS: policy named after the token `sub`, `system:serviceaccount:<ns>:<sa>`) |
+
+**Web-identity flow.** The pod's AWS SDK reads `AWS_WEB_IDENTITY_TOKEN_FILE`
+and `AWS_ROLE_ARN` and calls STS `AssumeRoleWithWebIdentity`. STS verifies the
+token's signature, issuer and audience against the cluster's ServiceAccount
+issuer, then returns 1h credentials. The application code is the same as for
+static keys (the SDK default credential chain); only where the credentials
+come from changes.
+- **dev/prod:** EKS Pod Identity injects everything for ServiceAccounts that
+  have an IAM role (Terraform `pod-identity-role`).
+- **kind:** the built-in Kubernetes `MutatingAdmissionPolicy`
+  [rustfs-web-identity](environments/kind/rustfs/manifests/prereq/web-identity.yaml)
+  plays that webhook. It injects the token, the AWS SDK settings
+  (`AWS_ENDPOINT_URL_STS` → RustFS) and the platform CA into pods whose
+  ServiceAccount is opted in (`<ns>_<sa>` in ConfigMap `rustfs-web-identity`).
+  RustFS grants the bucket via an `sa:` line in
+  [iam.yaml](environments/kind/rustfs/manifests/iam.yaml). Product charts are
+  never patched for this.
+
+**Who uses which on kind**
+
+| Consumer | Model | Why |
+| --- | --- | --- |
+| CNPG Barman backups (every app-owned DB), Agent Substrate, OpenSearch snapshots, Spark drivers/executors, Spark History Server, Argo Workflows (artifacts, archived logs) | Web identity | Default. (OpenSearch uses repository-s3's own IRSA keystore settings instead of the policy.) Argo: workflow pods read/write, `argo-server` read-only, as in dev/prod; a template under another ServiceAccount needs its own opt-in. |
+| Polaris (lakehouse catalog) | **Static key** (`user:polaris`) | Polaris vends per-table credentials by calling STS `AssumeRole` with a narrowing session policy. AWS lets a Pod Identity role do that (role chaining); RustFS allows `AssumeRole` only for a **permanent** user (verified), so on kind Polaris needs one. dev/prod: Pod Identity. |
+
+A static key on kind is still least-privilege: one IAM user per consumer, its
+own bucket only. The key lives in its own vault Secret
+(`rustfs-iam-<user>-local-vault`), and only that consumer's ESO identity may
+read it ([consumer-access.yaml](environments/kind/rustfs/manifests/consumer-access.yaml)).
 
 ## 5. Platform & infrastructure auth
 
@@ -1016,7 +1062,8 @@ agentgateway, Argo Workflows) when there is no shared vault entry to keep in syn
 | --- | --- | --- |
 | Argo CD controller | Namespace-scoped install (`createClusterRoles: false`); per-product `Role` in each prereq bundle; narrow bootstrap `ClusterRole` for CRDs/webhooks/namespaces/PVs | `environments/<env>/<product>/manifests/prereq/argocd-rbac.yaml`, [bootstrap/templates/cluster-rbac.yaml](bootstrap/templates/cluster-rbac.yaml) |
 | Argo CD projects | AppProject `<env>` (destination allow-list); scoped `keycloak-tenant` with empty `clusterResourceWhitelist` | [environments/kind/bootstrap/values.yaml](environments/kind/bootstrap/values.yaml) |
-| SA issuer discovery (kind) | `system:service-account-issuer-discovery` bound to `system:unauthenticated` so OpenSearch can fetch the SA JWKS (public keys only) | [kind/opensearch/manifests/security/k8s-issuer-discovery.yaml](environments/kind/opensearch/manifests/security/k8s-issuer-discovery.yaml) |
+| SA issuer discovery (kind) | `system:service-account-issuer-discovery` bound to `system:unauthenticated` so OpenSearch and RustFS STS can fetch the SA JWKS (public keys only); stable `service-account-jwks-uri` set in kind-config | [kind/opensearch/manifests/security/k8s-issuer-discovery.yaml](environments/kind/opensearch/manifests/security/k8s-issuer-discovery.yaml), [kind/rustfs/manifests/prereq/k8s-issuer-discovery.yaml](environments/kind/rustfs/manifests/prereq/k8s-issuer-discovery.yaml) |
+| Object-storage workloads (kind) | Web identity to RustFS STS, injected by the `rustfs-web-identity` MutatingAdmissionPolicy for opted-in ServiceAccounts, the kind analog of the EKS Pod Identity row below (§4.12) | [kind/rustfs/manifests/prereq/web-identity.yaml](environments/kind/rustfs/manifests/prereq/web-identity.yaml) |
 | AWS controllers & workloads | EKS Pod Identity, one IAM role per ServiceAccount (ESO, EBS CSI, LB controller, cluster-autoscaler, external-dns, `argo-workflows`, `argo-workflows-server`, `opensearch`, `spark`, `spark-history-server`, `polaris` → assumes `<prefix>-polaris-lakehouse-catalog`) | [terraform/modules/platform/main.tf](terraform/modules/platform/main.tf) |
 | Image pulls | Node-level (kind kubelet `config.json` → GHCR; EKS node role → ECR). No `imagePullSecrets`. | `kind/scripts/deploy-kind.sh`, Terraform node groups |
 | CI → AWS | GitHub Actions OIDC (`id-token: write`) → `vars.AWS_TERRAFORM_ROLE_ARN` | [.github/workflows/terraform-plan.yml](../.github/workflows/terraform-plan.yml) |
@@ -1205,7 +1252,7 @@ exercising JWT validation without Keycloak. Not used in dev/prod.
 6b. **Secrets for a JVM engine without env substitution?** inject `-D` system
    properties via `SPARK_SUBMIT_OPTS`/`JAVA_OPTS` built from Secret env vars with
    Kubernetes `$(VAR)` expansion; never put them in a CR (§4.8).
-7. **Cloud access?** EKS Pod Identity role in Terraform — no static keys.
+7. **Cloud access?** EKS Pod Identity role in Terraform — no static keys. On kind: an `sa:` grant + the `rustfs-web-identity` opt-in (§4.12).
 7a. **Internal TLS?** issue from `ClusterIssuer platform-internal-ca`; clients trust
    ConfigMap `platform-ca-bundle` (namespace label `platform.devenv/trust-bundle`).
    Prefer mTLS client certs or Kubernetes SA JWTs over shared passwords for

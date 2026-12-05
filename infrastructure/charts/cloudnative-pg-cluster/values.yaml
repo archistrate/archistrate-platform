@@ -452,10 +452,6 @@ cluster:
 
   # -- Configure the metadata of the generated service account
   serviceAccountTemplate: {}
-  # -- Platform patch: Cluster.spec.projectedVolumeTemplate (mounted at /projected
-  # in the instance pods; CNPG-I plugin sidecars inherit the mount). See
-  # https://cloudnative-pg.io/documentation/current/cloudnative-pg.v1/#postgresql-cnpg-io-v1-ClusterSpec
-  projectedVolumeTemplate: {}
 
   # -- Configure the Pod Security Context.
   # See: https://cloudnative-pg.io/documentation/preview/security/

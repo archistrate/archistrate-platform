@@ -1,0 +1,172 @@
+# ---------------------------------------------------------------------------
+# Workload identity for RustFS (kind) — the kind analog of the EKS Pod
+# Identity / IRSA admission webhook, done with the BUILT-IN Kubernetes
+# MutatingAdmissionPolicy (admissionregistration.k8s.io/v1, GA in 1.36; CEL,
+# evaluated inside the API server — no webhook, no extra component).
+#
+# On EKS, a webhook injects the ServiceAccount token + AWS SDK settings into
+# every pod whose ServiceAccount has an IAM role, so charts need nothing. This
+# does the same on kind, so every product chart stays values-only (no chart
+# patches). A pod is opted in when its "<namespace>_<serviceaccount>" is a key
+# of ConfigMap rustfs-web-identity (the kind analog of annotating the SA with
+# a role). For each container and init container (incl. CNPG-I plugin
+# sidecars) it adds, without overriding anything the pod already sets:
+#   volume rustfs-sts   projected ServiceAccount token, audience rustfs-sts,
+#                       1h, kubelet-rotated -> /var/run/secrets/rustfs/token
+#   volume rustfs-ca    platform CA (trust-manager ConfigMap
+#                       platform-ca-bundle: ca.crt, truststore.jks)
+#                       -> /etc/rustfs-ca/
+#   env AWS_WEB_IDENTITY_TOKEN_FILE, AWS_ROLE_ARN, AWS_ENDPOINT_URL_STS,
+#       AWS_REGION, AWS_DEFAULT_REGION, AWS_CA_BUNDLE
+# The AWS SDK default credential chain (every SDK, Barman/boto3, S3A, Go) then
+# calls STS AssumeRoleWithWebIdentity on RustFS for 1h credentials. RustFS
+# authorizes by the token's `sub` against the IAM grants in iam.yaml; the
+# role ARN only satisfies the SDK. Opt-in here (cluster side) and the grant in
+# iam.yaml (IAM side) are separate on purpose, as IRSA's SA annotation and IAM
+# trust policy are.
+#
+# Java clients ignore AWS_CA_BUNDLE: they point -Djavax.net.ssl.trustStore at
+# truststore.jks of platform-ca-bundle themselves (Spark), or build their own
+# (OpenSearch). OpenSearch is NOT opted in here: repository-s3 takes its web
+# identity settings from its keystore (opensearch/manifests/rustfs-credentials).
+#
+# Safety: a missing ConfigMap injects nothing (parameterNotFoundAction: Allow),
+# so this can never block pod creation cluster-wide; CEL errors fail closed for
+# opted-in pods only. Ordering: a pod admitted before this tier's prereq wave
+# syncs gets no injection — recreate it (e.g. a CNPG instance) if so.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rustfs-web-identity
+  namespace: rustfs
+  labels:
+    app.kubernetes.io/part-of: rustfs-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  # "<namespace>_<serviceaccount>": what the identity is for. Each also needs
+  # an `sa:` grant in iam.yaml.
+  keycloak_keycloak-db: CNPG Barman Cloud backups (cnpg-keycloak-db)
+  kagent-system_kagent-db: CNPG Barman Cloud backups (cnpg-kagent-db)
+  monitoring_grafana-db: CNPG Barman Cloud backups (cnpg-grafana-db)
+  polaris_polaris-db: CNPG Barman Cloud backups (cnpg-polaris-db)
+  ate-system_substrate-db: CNPG Barman Cloud backups (cnpg-substrate-db)
+  agentregistry_agentregistry-db: CNPG Barman Cloud backups (cnpg-agentregistry-db)
+  ate-system_ate-api-server: Agent Substrate snapshots (ate-snapshots)
+  ate-system_atelet: Agent Substrate snapshots (ate-snapshots)
+  spark_spark: Spark drivers + executors (lakehouse)
+  spark_spark-history-server: Spark History Server (lakehouse spark-events/)
+  argo-workflows-system_argo-workflows: Argo Workflows pods (init/wait executors; artifacts + archived logs)
+  argo-workflows-system_argo-workflows-server: Argo Server (UI artifact + archived-log reads)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: rustfs-web-identity
+  labels:
+    app.kubernetes.io/part-of: rustfs-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  variables:
+    - name: key
+      expression: >-
+        request.namespace + "_" + object.spec.?serviceAccountName.orValue("default")
+    - name: enabled
+      expression: >-
+        params != null && has(params.data) && variables.key in params.data
+    - name: env
+      expression: >-
+        [
+          {"name": "AWS_WEB_IDENTITY_TOKEN_FILE", "value": "/var/run/secrets/rustfs/token"},
+          {"name": "AWS_ROLE_ARN", "value": "arn:aws:iam::000000000000:role/rustfs/" + request.namespace + "/" + object.spec.?serviceAccountName.orValue("default")},
+          {"name": "AWS_ENDPOINT_URL_STS", "value": "https://rustfs-svc.rustfs.svc.cluster.local:9000"},
+          {"name": "AWS_REGION", "value": "us-east-1"},
+          {"name": "AWS_DEFAULT_REGION", "value": "us-east-1"},
+          {"name": "AWS_CA_BUNDLE", "value": "/etc/rustfs-ca/ca.crt"}
+        ]
+    - name: mounts
+      expression: >-
+        [
+          {"name": "rustfs-sts", "mountPath": "/var/run/secrets/rustfs"},
+          {"name": "rustfs-ca", "mountPath": "/etc/rustfs-ca"}
+        ]
+  mutations:
+    # Volumes: JSON Patch (projected sources are an atomic list, which an
+    # apply configuration may not set). Only volumes the pod lacks.
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          !variables.enabled ? [] :
+          (has(object.spec.volumes) ? [] :
+            [JSONPatch{op: "add", path: "/spec/volumes", value: []}]) +
+          (has(object.spec.volumes) && object.spec.volumes.exists(x, x.name == "rustfs-sts") ? [] :
+            [JSONPatch{op: "add", path: "/spec/volumes/-", value: Object.spec.volumes{
+              name: "rustfs-sts",
+              projected: Object.spec.volumes.projected{
+                sources: [Object.spec.volumes.projected.sources{
+                  serviceAccountToken: Object.spec.volumes.projected.sources.serviceAccountToken{
+                    audience: "rustfs-sts", expirationSeconds: 3600, path: "token"
+                  }
+                }]
+              }
+            }}]) +
+          (has(object.spec.volumes) && object.spec.volumes.exists(x, x.name == "rustfs-ca") ? [] :
+            [JSONPatch{op: "add", path: "/spec/volumes/-", value: Object.spec.volumes{
+              name: "rustfs-ca",
+              configMap: Object.spec.volumes.configMap{name: "platform-ca-bundle", optional: true}
+            }}])
+    # Env + mounts per container: merged by name / mountPath, never overriding
+    # what the pod already sets.
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          !variables.enabled ? Object{} : Object{
+            spec: Object.spec{
+              containers: object.spec.containers.map(c, Object.spec.containers{
+                name: c.name,
+                env: variables.env
+                  .filter(e, !c.?env.orValue([]).exists(x, x.name == e.name))
+                  .map(e, Object.spec.containers.env{name: e.name, value: e.value}),
+                volumeMounts: variables.mounts
+                  .filter(m, !c.?volumeMounts.orValue([]).exists(x, x.mountPath == m.mountPath))
+                  .map(m, Object.spec.containers.volumeMounts{name: m.name, mountPath: m.mountPath, readOnly: true})
+              }),
+              initContainers: object.spec.?initContainers.orValue([]).map(c, Object.spec.initContainers{
+                name: c.name,
+                env: variables.env
+                  .filter(e, !c.?env.orValue([]).exists(x, x.name == e.name))
+                  .map(e, Object.spec.initContainers.env{name: e.name, value: e.value}),
+                volumeMounts: variables.mounts
+                  .filter(m, !c.?volumeMounts.orValue([]).exists(x, x.mountPath == m.mountPath))
+                  .map(m, Object.spec.initContainers.volumeMounts{name: m.name, mountPath: m.mountPath, readOnly: true})
+              })
+            }
+          }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: rustfs-web-identity
+  labels:
+    app.kubernetes.io/part-of: rustfs-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  policyName: rustfs-web-identity
+  paramRef:
+    name: rustfs-web-identity
+    namespace: rustfs
+    parameterNotFoundAction: Allow

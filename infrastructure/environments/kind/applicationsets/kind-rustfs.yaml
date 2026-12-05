@@ -7,7 +7,10 @@
 # survives cluster recreates. dev/prod have no rustfs tier (real S3).
 #
 #   wave -2  prereq           namespace rustfs, Argo CD RBAC, StorageClass +
-#                             static PV + pre-bound PVC rustfs-data (worker3)
+#                             static PV + pre-bound PVC rustfs-data (worker3),
+#                             ServiceAccount issuer discovery, and the
+#                             workload-identity MutatingAdmissionPolicy +
+#                             opt-in ConfigMap rustfs-web-identity
 #   wave  0  certificates     rustfs-tls (platform-internal-ca) — HTTPS S3 API
 #   wave  0  secrets          ExternalSecrets rustfs-root-credentials,
 #                             rustfs-iam-users, rustfs-oidc (local mock vault)

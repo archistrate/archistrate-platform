@@ -373,10 +373,25 @@ kubectl -n argo-workflows-system logs deploy/argo-workflows-server | grep -i sso
 ## Artifact repository (S3)
 
 kind stores artifacts and archived logs in the platform-shared
-[RustFS](../rustfs/README.md) over HTTPS: bucket `argo-workflows-artifacts`, as
-least-privilege IAM user `argo-workflows` (keys `argo-workflows-artifacts-s3`
-via ESO, CA `caSecret: platform-ca-bundle`). dev and prod store artifacts in S3
-using **EKS Pod Identity** — no static keys:
+[RustFS](../rustfs/README.md) over HTTPS (bucket `argo-workflows-artifacts`, CA
+`caSecret: platform-ca-bundle`) with **STS web identity**, the kind analog of
+Pod Identity, so there are no keys. Same values as dev/prod
+(`useStaticCredentials: false`, `useSDKCreds: true`), plus the RustFS endpoint
+and CA:
+
+- ServiceAccounts `argo-workflows` (workflow pods: the `init`/`wait`
+  executors load and save artifacts, read/write) and `argo-workflows-server`
+  (the UI reads artifacts and archived logs, read-only) are opted in to the
+  `rustfs-web-identity` admission policy, which injects the token and AWS SDK
+  settings. Their grants are `sa:` lines in RustFS `iam.yaml`.
+- A WorkflowTemplate that runs under **another** ServiceAccount gets no S3
+  access until that ServiceAccount is opted in and granted too, just as with
+  Pod Identity.
+- Pods created before the policy existed have no injection; resubmit the
+  workflow or restart `argo-workflows-server`.
+
+See [AUTH.md §4.12](../../infrastructure/AUTH.md#412-workloads--object-storage--static-keys-vs-web-identity).
+dev and prod store artifacts in S3 using **EKS Pod Identity** — no static keys:
 
 ```yaml
 useStaticCredentials: false

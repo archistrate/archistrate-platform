@@ -56,19 +56,6 @@ spec:
             valuesRef: values
             type: path
             path: infrastructure/environments/kind/argo-workflows/manifests/prereq
-          # RustFS (kind S3) IAM user keys via ESO — artifact repository keys
-          # (manifests/rustfs-credentials.yaml; grant in kind-rustfs consumer-access).
-          - name: kind-argo-workflows-rustfs-credentials
-            namespace: argo-workflows-system
-            wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
-            targetRevision: main
-            project: kind
-            server: https://kubernetes.default.svc
-            valuesRef: values
-            type: path
-            path: infrastructure/environments/kind/argo-workflows/manifests
-            directoryInclude: rustfs-credentials.yaml
           - name: kind-argo-workflows-argo-workflows
             namespace: argo-workflows-system
             wave: "1"

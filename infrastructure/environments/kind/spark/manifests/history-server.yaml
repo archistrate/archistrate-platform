@@ -18,9 +18,9 @@
 # :18080 only from oauth2-proxy and :4180 only from kgateway.
 #
 # Stateless (the event logs are the state): kind runs 1 replica; dev/prod 2.
-# Object storage identity: kind = web identity for spark/spark-history-server
-# (projected token -> RustFS STS; read+delete on spark-events/ only), dev/prod =
-# Pod Identity with the same scope.
+# Object storage identity: kind = web identity for spark/spark-history-server,
+# injected by the rustfs tier's MutatingAdmissionPolicy (read+delete on
+# spark-events/ only); dev/prod = Pod Identity with the same scope.
 # ---------------------------------------------------------------------------
 apiVersion: v1
 kind: ServiceAccount
@@ -68,11 +68,6 @@ spec:
               value: "true"
             - name: SPARK_DAEMON_MEMORY
               value: 512m
-            - { name: AWS_WEB_IDENTITY_TOKEN_FILE, value: /var/run/secrets/rustfs/token }
-            - { name: AWS_ROLE_ARN, value: "arn:aws:iam::000000000000:role/spark-history-server" }
-            - { name: AWS_ROLE_SESSION_NAME, value: spark-history-server }
-            - { name: AWS_ENDPOINT_URL_STS, value: "https://rustfs-svc.rustfs.svc.cluster.local:9000" }
-            - { name: AWS_REGION, value: us-east-1 }
             - name: SPARK_HISTORY_OPTS
               value: >-
                 -Dspark.history.fs.logDirectory=s3a://lakehouse/spark-events/
@@ -111,15 +106,9 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
           volumeMounts:
-            - { name: rustfs-sts, mountPath: /var/run/secrets/rustfs, readOnly: true }
             - { name: platform-ca, mountPath: /etc/spark/platform-ca, readOnly: true }
             - { name: store, mountPath: /var/spark-history }
       volumes:
-        # Projected ServiceAccount token for RustFS STS (kubelet-rotated).
-        - name: rustfs-sts
-          projected:
-            sources:
-              - serviceAccountToken: { audience: rustfs-sts, expirationSeconds: 3600, path: token }
         # Platform CA as a JKS (trust-manager) for HTTPS to RustFS.
         - name: platform-ca
           configMap:

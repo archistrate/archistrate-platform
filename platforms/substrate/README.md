@@ -148,9 +148,9 @@ re-publishes it on every sync, so a CA added to the pool reaches them.
 upstream's own kind install bundles (Apache-2.0, S3 API), deployed once for the
 whole platform by the `kind-rustfs` tier instead of the chart's
 `rustfs.enabled`. Substrate is configured exactly as it is for external S3:
-only the endpoint, path-style addressing, the platform CA (the
-`objectstore-ca-bundle` chart patches, `AWS_CA_BUNDLE`) and ESO-sourced static
-keys differ. The store survives `kind` recreates, and so does `substrate-db`:
+only the endpoint and path-style addressing differ. The platform CA and web
+identity (no keys) are injected into the object-store plugin sidecars by the
+rustfs tier's MutatingAdmissionPolicy, so the charts stay values-only. The store survives `kind` recreates, and so does `substrate-db`:
 it is backed up continuously to RustFS and restored on bootstrap
 (`scripts/bootstrap/cnpg-backups.sh`), so actor/tag metadata and the snapshots
 it references stay consistent.

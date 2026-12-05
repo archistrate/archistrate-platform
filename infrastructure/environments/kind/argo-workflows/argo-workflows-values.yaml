@@ -215,6 +215,16 @@ server:
 # `argo-workflows` (keys via ESO: manifests/rustfs-credentials.yaml). dev/prod:
 # S3 with Pod Identity (useSDKCreds, no keys).
 useStaticCredentials: true
+# Artifacts (and archived logs) -> RustFS via STS web identity, the kind analog
+# of dev/prod's EKS Pod Identity: no keys. The rustfs-web-identity admission
+# policy injects the ServiceAccount token + AWS SDK settings into pods of the
+# opted-in ServiceAccounts argo-workflows (workflow pods: init/wait executors,
+# read/write) and argo-workflows-server (UI artifact + archived-log reads,
+# read-only); grants in rustfs/manifests/iam.yaml. useSDKCreds makes the
+# executor/server use the AWS default credential chain, exactly as dev/prod.
+# A WorkflowTemplate that runs under ANOTHER ServiceAccount needs its own
+# opt-in + grant (same rule as Pod Identity).
+useStaticCredentials: false
 artifactRepository:
   # -- Archive the main container logs as an artifact
   archiveLogs: false
@@ -228,11 +238,6 @@ artifactRepository:
     caSecret:
       name: platform-ca-bundle
       key: ca.crt
-    accessKeySecret:
-      name: argo-workflows-artifacts-s3
-      key: AWS_ACCESS_KEY_ID
-    secretKeySecret:
-      name: argo-workflows-artifacts-s3
-      key: AWS_SECRET_ACCESS_KEY
+    useSDKCreds: true
   gcs: {}
   azure: {}

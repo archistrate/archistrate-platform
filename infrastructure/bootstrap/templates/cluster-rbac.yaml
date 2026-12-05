@@ -67,9 +67,11 @@ rules:
   - apiGroups: ["ate.dev"]
     resources: ["sandboxconfigs", "csidriverconfigs"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # CEL admission policies (substrate's SandboxConfig validation).
+  # CEL admission policies (substrate's SandboxConfig validation; kind: the
+  # rustfs tier's workload-identity MutatingAdmissionPolicy).
   - apiGroups: ["admissionregistration.k8s.io"]
-    resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
+    resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings",
+                "mutatingadmissionpolicies", "mutatingadmissionpolicybindings"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

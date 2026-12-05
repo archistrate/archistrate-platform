@@ -487,7 +487,10 @@ product README.
 chart installs. If one is broader than the product needs (substrate's
 credential provider could `get` every Secret cluster-wide), fix it with a
 reviewed chart patch (`chart-patches/<chart>/NNNN-*.patch`, header explaining
-why and when to drop it) that derives namespaced Roles from the same values
+why and when to drop it). Patches are for genuine chart defects that hold in
+every environment. Never use one to emulate an environment feature (kind
+stand-ins for EKS webhooks, CA or credential injection): put that in the
+platform instead, e.g. an admission policy, as the rustfs tier does that derives namespaced Roles from the same values
 the product uses for its own check. Platform NetworkPolicies in a namespace
 the product default-denies must select **only platform pods**, never the
 product's components, so they can never open a path the product closes.
@@ -538,10 +541,10 @@ producer allow-list (see "Patterns from the Jaeger onboarding").
 platform-shared **RustFS** tier (`kind-rustfs`, HTTPS S3 API, Apache-2.0; see
 [platforms/rustfs/README.md](../platforms/rustfs/README.md) "Onboarding a
 consumer"). Grant the workload's ServiceAccount its bucket
-(`sa:<ns>:<sa> <bucket> ...`) and give the pod a projected token (audience
-`rustfs-sts`) plus `AWS_WEB_IDENTITY_TOKEN_FILE` / `AWS_ROLE_ARN` /
-`AWS_ENDPOINT_URL_STS`. This is STS web identity, the kind analog of the
-dev/prod Pod Identity: no keys. Configure the product exactly as for external
+(`sa:<ns>:<sa> <bucket> ...`) and opt it in (`<ns>_<sa>` in ConfigMap
+`rustfs-web-identity`). A built-in MutatingAdmissionPolicy then injects the
+token and AWS SDK settings, as the EKS Pod Identity webhook does in dev/prod:
+STS web identity, no keys, and no chart changes. Configure the product exactly as for external
 S3; only the endpoint, path-style addressing, the platform CA and the STS
 endpoint differ. A static `user:` key is a last resort for clients that cannot
 use web identity. The store is NOT wiped on recreate. An app-owned
@@ -1516,6 +1519,6 @@ Legacy app-of-apps path (only if you use it):
 | `x509: certificate signed by unknown authority` between platform components | Client does not trust the platform CA | Label the namespace `platform.devenv/trust-bundle: "true"` and mount ConfigMap `platform-ca-bundle` |
 | Webhook "connection refused" on first sync of a CR | The operator's webhook cert/pod is not ready yet | Transient — Argo CD sync retry absorbs it; keep CRs at a later wave than their operator |
 | Config Job reports "update" on every run | Server adds defaults the payload omits | Declare the defaults in the payload (e.g. ISM action `retry`) |
-| Workflow node `Error` "artifact storage is not configured" (main step succeeded) | `archiveLogs: true` without a working artifact repository | Check `artifactRepository` (kind: RustFS keys `argo-workflows-artifacts-s3`, CA `platform-ca-bundle`) |
+| Workflow node `Error` "artifact storage is not configured" (main step succeeded) | `archiveLogs: true` without a working artifact repository | Check `artifactRepository` (kind: RustFS web identity: ServiceAccount opted in to `rustfs-web-identity` + `sa:` grant, CA `platform-ca-bundle`) |
 | `CreateContainerConfigError` "image has non-numeric user … cannot verify user is non-root" | Image `USER` is a name, pod sets `runAsNonRoot` | Pin `runAsUser`/`runAsGroup` to the image's numeric IDs |
 | SparkApplication stuck `ScheduledToRestart` / `SchedulingFailure` 422 "Duplicate value" | Pod template declares a port the operator/Spark already adds (`spark-connect`) | Remove it from the template; read `status.previousAttemptSummary` for the message |

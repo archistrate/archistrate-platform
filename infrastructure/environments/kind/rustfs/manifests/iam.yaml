@@ -5,10 +5,11 @@
 # (infrastructure/terraform/modules/platform). grants.txt, one line per
 # principal: "<principal> <bucket> <prefixes|*> <access>"
 #   sa:<namespace>:<serviceaccount>
-#       WEB IDENTITY — the kind analog of EKS IRSA / Pod Identity. The pod
-#       mounts a projected ServiceAccount token (audience rustfs-sts) and its
-#       AWS SDK calls STS AssumeRoleWithWebIdentity on RustFS for 1h
-#       credentials. RustFS trusts the cluster's ServiceAccount issuer
+#       WEB IDENTITY — the kind analog of EKS IRSA / Pod Identity. Opt the
+#       ServiceAccount in via ConfigMap rustfs-web-identity (prereq/
+#       web-identity.yaml): a built-in MutatingAdmissionPolicy injects a
+#       projected token (audience rustfs-sts) + AWS SDK settings, and the SDK
+#       calls STS AssumeRoleWithWebIdentity on RustFS for 1h credentials. RustFS trusts the cluster's ServiceAccount issuer
 #       (rustfs-values.yaml, provider `k8s`) and maps the token's `sub`
 #       (system:serviceaccount:<ns>:<sa>) to the policy OF THE SAME NAME
 #       generated here. No keys exist anywhere.
@@ -16,10 +17,11 @@
 #       Static least-privilege IAM user (secret key from vault Secret
 #       rustfs-iam-<name>-local-vault) — ONLY for clients that cannot use web
 #       identity: Polaris (RustFS lets only permanent users call AssumeRole,
-#       which Polaris needs to vend table-scoped credentials) and the Argo
-#       Workflows executor (cannot mount a projected token).
+#       which Polaris needs to vend table-scoped credentials).
 #   prefixes  `*` = whole bucket, else comma-separated key prefixes ("a/,b/").
-#   access    rw = list/get/put/delete (+multipart); rd = list/get/delete.
+#   access    rw = list/get/put/delete (+multipart); rd = list/get/delete
+#             (readers that also clean up, e.g. the History Server cleaner);
+#             ro = list/get only.
 # dirs.txt: "<bucket> <prefix>..." zero-byte directory markers (S3A treats
 # them as directories; the Spark History Server needs its log dir to exist).
 #
@@ -58,8 +60,10 @@ data:
     sa:spark:spark                   lakehouse                 *  rw
     sa:spark:spark-history-server    lakehouse  spark-events/     rd
     user:polaris                     lakehouse                 *  rw
-    # Argo Workflows artifacts + archived logs.
-    user:argo-workflows              argo-workflows-artifacts  *  rw
+    # Argo Workflows artifacts + archived logs: workflow pods (init/wait
+    # executors) write; the server only reads (UI), as in dev/prod.
+    sa:argo-workflows-system:argo-workflows        argo-workflows-artifacts  *  rw
+    sa:argo-workflows-system:argo-workflows-server argo-workflows-artifacts  *  ro
   dirs.txt: |
     lakehouse warehouse/ delta/ spark-events/ checkpoints/
   # Console administrators (Keycloak realm role rustfs-admin): the built-in
@@ -139,9 +143,10 @@ spec:
                 rc admin policy create root "$name" "$f"
               done
 
-              # One policy per principal: <bucket> [prefixes] with rw|rd access.
+              # One policy per principal: <bucket> [prefixes] with rw|rd|ro access.
               policy_json() {  # <bucket> <prefixes> <access>
-                b="$1"; p="$2"; obj='"s3:GetObject", "s3:DeleteObject"'
+                b="$1"; p="$2"; obj='"s3:GetObject"'
+                [ "$3" != ro ] && obj="$obj"', "s3:DeleteObject"'
                 [ "$3" = rw ] && obj="$obj"', "s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"'
                 if [ "$p" = "*" ]; then
                   list="{ \"Effect\": \"Allow\", \"Action\": [\"s3:ListBucket\", \"s3:GetBucketLocation\", \"s3:ListBucketMultipartUploads\"], \"Resource\": [\"arn:aws:s3:::$b\"] }"

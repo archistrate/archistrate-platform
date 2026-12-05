@@ -54,20 +54,6 @@ cluster:
 
   monitoring:
     enabled: false
-  # Platform chart patch (chart-patches/cloudnative-pg-cluster): mounted at
-  # /projected in the instance pods and inherited by the Barman Cloud sidecar —
-  # the ServiceAccount token for RustFS STS (audience rustfs-sts, rotated by the
-  # kubelet) and the platform CA.
-  projectedVolumeTemplate:
-    sources:
-      - serviceAccountToken:
-          audience: rustfs-sts
-          expirationSeconds: 3600
-          path: rustfs-sts-token
-      - configMap:
-          name: platform-ca-bundle
-          items:
-            - { key: ca.crt, path: platform-ca.crt }
 
   postgresql:
     pg_hba:
@@ -83,9 +69,11 @@ cluster:
 # --- Continuous backup: Barman Cloud plugin -> RustFS (kind S3) ------------
 # WAL archiving + a base backup at creation (ScheduledBackup immediate) and
 # daily, to bucket cnpg-polaris-db — least privilege, that bucket only, with NO
-# keys: 1h STS credentials for the cluster's ServiceAccount (web identity, see
-# instanceSidecarConfiguration). TLS verified against the platform CA (Secret
-# platform-ca-bundle, trust-manager).
+# keys: s3.inheritFromIAMRole lets the AWS SDK default chain in the Barman
+# sidecar use web identity, injected for ServiceAccount <ns>/polaris-db by the rustfs
+# tier's MutatingAdmissionPolicy (rustfs/manifests/prereq/web-identity.yaml),
+# exactly as EKS Pod Identity would. TLS verified against the platform CA
+# (Secret platform-ca-bundle, trust-manager).
 # NOT set here, on purpose: the archive folder (plugin parameter serverName)
 # and, when restoring, `mode: recovery` + `recovery.clusterName`. Both are per
 # cluster LIFETIME, so scripts/bootstrap/cnpg-backups.sh sets them as helm
@@ -111,20 +99,6 @@ backups:
     inheritFromIAMRole: true
   secret:
     create: false
-  # Web identity (the kind analog of IRSA): the AWS SDK in the Barman Cloud
-  # sidecar exchanges the projected ServiceAccount token (cluster
-  # .projectedVolumeTemplate, /projected) for 1h credentials at RustFS STS.
-  # AWS_ROLE_ARN is required by the SDK; RustFS authorizes by the token's
-  # `sub` (system:serviceaccount:<ns>:polaris-db, rustfs/manifests/iam.yaml).
-  instanceSidecarConfiguration:
-    env:
-      - { name: AWS_WEB_IDENTITY_TOKEN_FILE, value: /projected/rustfs-sts-token }
-      - { name: AWS_ROLE_ARN, value: "arn:aws:iam::000000000000:role/polaris-db" }
-      - { name: AWS_ROLE_SESSION_NAME, value: polaris-db }
-      - { name: AWS_ENDPOINT_URL_STS, value: "https://rustfs-svc.rustfs.svc.cluster.local:9000" }
-      - { name: AWS_CA_BUNDLE, value: /projected/platform-ca.crt }
-      - { name: AWS_REGION, value: us-east-1 }
-      - { name: AWS_DEFAULT_REGION, value: us-east-1 }
   wal:
     compression: gzip
     encryption: ""
@@ -164,17 +138,3 @@ recovery:
     inheritFromIAMRole: true
   secret:
     create: false
-  # Web identity (the kind analog of IRSA): the AWS SDK in the Barman Cloud
-  # sidecar exchanges the projected ServiceAccount token (cluster
-  # .projectedVolumeTemplate, /projected) for 1h credentials at RustFS STS.
-  # AWS_ROLE_ARN is required by the SDK; RustFS authorizes by the token's
-  # `sub` (system:serviceaccount:<ns>:polaris-db, rustfs/manifests/iam.yaml).
-  instanceSidecarConfiguration:
-    env:
-      - { name: AWS_WEB_IDENTITY_TOKEN_FILE, value: /projected/rustfs-sts-token }
-      - { name: AWS_ROLE_ARN, value: "arn:aws:iam::000000000000:role/polaris-db" }
-      - { name: AWS_ROLE_SESSION_NAME, value: polaris-db }
-      - { name: AWS_ENDPOINT_URL_STS, value: "https://rustfs-svc.rustfs.svc.cluster.local:9000" }
-      - { name: AWS_CA_BUNDLE, value: /projected/platform-ca.crt }
-      - { name: AWS_REGION, value: us-east-1 }
-      - { name: AWS_DEFAULT_REGION, value: us-east-1 }
