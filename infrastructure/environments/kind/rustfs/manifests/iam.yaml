@@ -46,6 +46,7 @@ data:
     sa:monitoring:grafana-db         cnpg-grafana-db           *  rw
     sa:polaris:polaris-db            cnpg-polaris-db           *  rw
     sa:ate-system:substrate-db       cnpg-substrate-db         *  rw
+    sa:agentregistry:agentregistry-db cnpg-agentregistry-db   *  rw
     # Agent Substrate actor snapshots (object-store plugin sidecars).
     sa:ate-system:ate-api-server     ate-snapshots             *  rw
     sa:ate-system:atelet             ate-snapshots             *  rw

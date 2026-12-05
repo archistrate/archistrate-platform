@@ -1,0 +1,86 @@
+# ---------------------------------------------------------------------------
+# agentregistry-owned Keycloak OIDC clients (dev) + the confidential
+# client's secret. Delivered by the agentregistry ApplicationSet
+# (dev-agentregistry-keycloak-client) into `keycloak`, the only place the
+# Keycloak operator reconciles clients.
+#
+#   agentregistry      CONFIDENTIAL, STANDARD flow — browser SSO through
+#                      agentregistry-oauth2-proxy at
+#                      https://agentregistry.dev.example.com. Its secret comes from the
+#                      SAME AWS Secrets Manager property oauth2-proxy reads
+#                      (devenv-dev/agentregistry oidc-client-secret) through
+#                      the shared `aws-secrets-manager` ClusterSecretStore.
+#   agentregistry-cli  PUBLIC, DEVICE flow — `arctl` users obtain a token with
+#                      scripts/agentregistry/agentregistry-token.sh
+#                      https://iam.dev.example.com/realms/platform.
+#                      scripts/bootstrap/sync-keycloak-realm.sh dev enables
+#                      the device grant (the operator ignores DEVICE).
+#
+# AUTHZ: realm roles agentregistry-user (read) / agentregistry-publisher
+# (write) in the `groups` claim of the built-in `microprofile-jwt` scope,
+# enforced by oauth2-proxy and agentgateway — the server authorizes nothing.
+# ---------------------------------------------------------------------------
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agentregistry-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: agentregistry-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: devenv-dev/agentregistry
+        property: oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: agentregistry
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Agent Registry
+    enabled: true
+    appUrl: "https://agentregistry.dev.example.com"
+    auth:
+      method: client-secret
+      secretRef:
+        name: agentregistry-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      - "https://agentregistry.dev.example.com/oauth2/callback"
+    webOrigins:
+      - "https://agentregistry.dev.example.com"
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # Public client (no `auth`): CLI device-authorization login, e.g.
+  #   export ARCTL_API_TOKEN=$(scripts/agentregistry/agentregistry-token.sh)
+  name: agentregistry-cli
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Agent Registry CLI (arctl)
+    enabled: true
+    loginFlows:
+      - DEVICE

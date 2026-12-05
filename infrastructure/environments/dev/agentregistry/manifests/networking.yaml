@@ -1,0 +1,191 @@
+# ---------------------------------------------------------------------------
+# agentregistry networking (dev) — UI route + NetworkPolicies.
+#
+# EXPOSURE: https://agentregistry.dev.example.com (shared kgateway, TLS terminated at the
+# gateway; hostname on the kgateway listener certificate + Route53)
+# -> agentregistry-oauth2-proxy (Keycloak SSO) -> UI, and /v0 via agentgateway
+# (oauth2-proxy.yaml). The registry MCP server is East/West only
+# (agentgateway /mcp/agentregistry, /mcp/actors/agentregistry) and NEVER
+# published at the edge.
+#
+# NETWORK POLICY (agentregistry namespace): default-deny ingress, then:
+#   - agentregistry :8080 (UI, /v0 API, /metrics) <- agentregistry-oauth2-proxy
+#                                                    (UI pages), agentgateway
+#                                                    (API), Prometheus pods in
+#                                                    `monitoring` (/metrics)
+#   - agentregistry :31313 (registry MCP)          <- agentgateway only
+#   - agentregistry-oauth2-proxy :4180             <- kgateway-system (edge)
+#   - agentregistry-db :5432                       <- the server, CNPG peers,
+#                                                    cnpg-system (+ :8000)
+# The server has NO authentication: these policies are what make the
+# oauth2-proxy and agentgateway checks impossible to bypass. Prometheus is
+# admitted by POD (not namespace) because /metrics shares the API's port.
+# Wave 2: after every backend Service exists.
+# ---------------------------------------------------------------------------
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agentregistry
+  namespace: agentregistry
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - agentregistry.dev.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: agentregistry-oauth2-proxy
+          port: 4180
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agentregistry-http-to-https
+  namespace: agentregistry
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - agentregistry.dev.example.com
+  rules:
+    # Explicit default match — the CRD defaults it when omitted, causing a permanent Argo CD diff.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agentregistry-server
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agentregistry
+      app.kubernetes.io/component: server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agentregistry-oauth2-proxy
+      ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agentgateway
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 31313
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agentregistry-oauth2-proxy
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agentregistry-oauth2-proxy
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kgateway-system
+      ports:
+        - protocol: TCP
+          port: 4180
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agentregistry-db
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: agentregistry-db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agentregistry
+              app.kubernetes.io/component: server
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: agentregistry-db
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000

@@ -61,7 +61,7 @@ they use real S3 buckets (Terraform `modules/platform`) with EKS Pod Identity.
 
 | Principal | Bucket (prefixes) | Consumer | dev/prod equivalent |
 |---|---|---|---|
-| `sa:<ns>:<cluster>` ×5 | `cnpg-<cluster>` | CNPG Barman Cloud backups of `keycloak-db`, `kagent-db`, `grafana-db`, `polaris-db`, `substrate-db` (token via `projectedVolumeTemplate`) | (not wired yet: S3 bucket + Pod Identity per cluster) |
+| `sa:<ns>:<cluster>` ×6 | `cnpg-<cluster>` | CNPG Barman Cloud backups of `keycloak-db`, `kagent-db`, `grafana-db`, `polaris-db`, `substrate-db`, `agentregistry-db` (token via `projectedVolumeTemplate`) | (not wired yet: S3 bucket + Pod Identity per cluster) |
 | `sa:ate-system:ate-api-server`, `sa:ate-system:atelet` | `ate-snapshots` | Agent Substrate snapshots (chart patch `objectstore-web-identity`) | `devenv-<env>-substrate-snapshots`, Pod Identity |
 | `sa:opensearch:opensearch` | `opensearch-snapshots` | OpenSearch repository `platform-s3` (repository-s3 IRSA settings) | `devenv-<env>-opensearch-snapshots`, Pod Identity |
 | `sa:spark:spark` | `lakehouse` | Spark drivers + executors: Delta, event logs, checkpoints (S3A) | `devenv-<env>-spark-lakehouse`, Pod Identity |

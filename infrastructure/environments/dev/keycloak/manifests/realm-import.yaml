@@ -4,7 +4,8 @@
 # Creates the `platform` realm with the bootstrap `argocd` OIDC client and the
 # realm-level identity products authorize on: groups `argocd-admins`,
 # `argo-workflows-admins`, `agentgateway-ui-users`, `kagent-users`,
-# `grafana-admins`/`-editors`/`-viewers` and their
+# `grafana-admins`/`-editors`/`-viewers`, `jaeger-users`,
+# `agentregistry-users`/`-admins` and their
 # realm roles (exposed via the microprofile-jwt `groups` claim). Product OIDC
 # clients are NOT here — each product ships its own KeycloakOIDCClient.
 # No seeded users: map real users into the groups (e.g. via a federated IdP).
@@ -113,6 +114,15 @@ spec:
         # UI. Jaeger has no per-trace RBAC, so this role sees EVERY trace.
         - name: jaeger-viewer
           description: May sign in to the Jaeger tracing UI (all traces, read-only).
+        # Agent Registry (agentregistry tier): the OSS server has NO authn/authz,
+        # so these are enforced in front of it — oauth2-proxy admits
+        # agentregistry-user (UI); agentgateway allows reads (GET/HEAD) and the
+        # registry MCP server to agentregistry-user and every other method
+        # (publish, edit, delete, deploy) only to agentregistry-publisher.
+        - name: agentregistry-user
+          description: May browse the Agent Registry catalog (UI, read API, registry MCP server).
+        - name: agentregistry-publisher
+          description: May publish, edit and delete Agent Registry artifacts (mutating API).
     groups:
       - name: argocd-admins
       # Argo CD read-only (policy.csv). Argo CD reads group NAMES through the
@@ -163,6 +173,13 @@ spec:
       - name: jaeger-users
         realmRoles:
           - jaeger-viewer
+      - name: agentregistry-users
+        realmRoles:
+          - agentregistry-user
+      - name: agentregistry-admins
+        realmRoles:
+          - agentregistry-user
+          - agentregistry-publisher
     # Operator-created clients have fullScopeAllowed=false, so a role only reaches
     # the token if a scope maps it; without this `groups` is omitted entirely.
     scopeMappings:
@@ -186,6 +203,8 @@ spec:
           - grafana-editor
           - grafana-viewer
           - jaeger-viewer
+          - agentregistry-user
+          - agentregistry-publisher
     # NOTE (dev/prod): prefer federating real admins from a corporate IdP into
     # the `argocd-admins` group over seeding a static-password user. A seeded
     # break-glass user, if kept, must have its password sourced from AWS Secrets

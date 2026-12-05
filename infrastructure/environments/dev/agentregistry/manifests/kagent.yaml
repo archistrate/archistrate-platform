@@ -1,0 +1,123 @@
+# ---------------------------------------------------------------------------
+# Agent Registry for kagent: the registry MCP server + a sample catalog
+# assistant agent — wave 3. Delivered by the agentregistry tier into `kagent`
+# (the namespace where kagent resolves an Agent's RemoteMCPServers), like
+# product-owned Keycloak clients land in `keycloak`: removing the
+# agentregistry tier removes them too.
+#
+#   Agent agentregistry-catalog-agent (its OWN identity: each executing actor
+#   gets a Substrate Actor JWT, sub actor/kagent/<actor>, aud agentregistry)
+#     -> RemoteMCPServer agentregistry (spec.actorJwt)
+#     -> substrate egress gateway (ate-system/atenet-egress): mints, injects and
+#        refreshes `Authorization: Bearer <actor JWT>`; the runtime only holds
+#        an inert placeholder
+#     -> agentgateway /mcp/actors/agentregistry (Strict substrate-issuer JWT,
+#        audience agentregistry, atespace kagent; read-only tool allow-list —
+#        agentregistry/manifests/agentgateway.yaml)
+#     -> agentregistry :31313 (registry MCP server)
+#
+# ONE ACTOR-JWT SETTING PER ORIGIN AND AGENT: substrate injects one token per
+# (origin, header), and kagent rejects an Agent whose RemoteMCPServers on the
+# SAME origin (agentgateway:8080) ask for different actorJwt settings. This
+# server uses audience `agentregistry`; the opensearch tier's servers use
+# `opensearch`. An Agent that needs both must use servers with IDENTICAL
+# actorJwt (e.g. audiences [agentregistry, opensearch] on every one of them,
+# accepted by both routes) — keep them on separate Agents otherwise.
+#
+# actorJwt disables controller-side tool discovery (no actor at that point):
+# the runtime discovers tools with its own identity, so this server shows no
+# tool catalog in the UI.
+#
+# Requires: dev-substrate.yaml (actor identity, egress gateway, substrate-ca-
+# bundle), dev-kagent.yaml (CRDs, Harness, default-model-config) and
+# dev-agentgateway.yaml. No Keycloak client or secret is involved.
+# ---------------------------------------------------------------------------
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: agentregistry
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  description: >-
+    Agent Registry MCP server via agentgateway: read-only discovery of the
+    platform's curated catalog — MCP servers, agents, skills, prompts, models,
+    plugins, deployments and runtimes (list/get), plus registry health/version.
+  url: http://agentgateway.agentgateway.svc.cluster.local:8080/mcp/actors/agentregistry
+  protocol: STREAMABLE_HTTP
+  timeout: 60s
+  # Per-agent identity: substrate mints a short-lived Actor JWT for the
+  # executing actor (validated by agentgateway).
+  actorJwt:
+    audiences: [agentregistry]
+    expirationSeconds: 900
+---
+# kagent 1.0 Agent = a template (WHAT it does) + a platform Harness (WHERE/HOW it
+# runs: the kagent tier's `kagent` Harness on its substrate WorkerPool).
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: agentregistry-catalog-agent
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  harnessRef:
+    name: kagent
+  template:
+    inline:
+      description: >-
+        Catalog assistant: finds approved MCP servers, agents, skills and
+        prompts in the platform's Agent Registry and explains how to use them.
+      modelConfig:
+        name: default-model-config
+      promptTemplate:
+        dataSources:
+          - name: kagent-builtin-prompts
+            alias: builtin
+      systemPrompt: |
+        You are the platform's Agent Registry catalog assistant. You help people
+        discover the curated, approved building blocks for AI work: MCP servers,
+        agents, skills, prompts, models and plugins, and where they are deployed.
+
+        {{include "builtin/safety-guardrails"}}
+
+        How to look things up:
+        1. Use list_* tools (list_servers, list_agents, list_skills,
+           list_prompts, list_models, list_plugins) to search the catalog; pass a
+           search term when the user names a topic.
+        2. Use the matching get_* tool for the full record of one entry
+           (versions, packages, transports, required environment variables).
+        3. Use list_deployments / list_runtimes only to say where something
+           already runs.
+
+        How to answer:
+        - Answer ONLY from registry results; name each entry exactly as it is
+          registered, with its version. If nothing matches, say so — never
+          invent servers, versions or configuration.
+        - You can only read the catalog. Publishing, editing and deploying are
+          done by people with the agentregistry-publisher role in the Agent
+          Registry UI (https://agentregistry.dev.example.com) or with `arctl`.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: agentregistry
+            tools:
+              - list_servers
+              - get_server
+              - list_agents
+              - get_agent
+              - list_skills
+              - get_skill
+              - list_prompts
+              - get_prompt
+              - list_models
+              - get_model
+              - list_plugins
+              - get_plugin
+              - list_deployments
+              - get_deployment
+              - list_runtimes
+              - get_runtime

@@ -22,7 +22,8 @@
 # (ESO), keycloak (client CR), agentgateway (its mirrored v1.7.0 image is the
 # router/egress dataplane), and Kubernetes >= 1.37 (PodCertificateRequest +
 # ClusterTrustBundle GA). Consumer: kagent (keep both files in
-# applicationSets.include).
+# applicationSets.include). Relying party: prod-agentregistry.yaml (its
+# /mcp/actors/agentregistry route trusts the actor JWT issuer).
 # ---------------------------------------------------------------------------
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet

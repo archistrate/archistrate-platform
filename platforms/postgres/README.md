@@ -138,7 +138,8 @@ Open-source CNPG backup is the **Barman Cloud plugin** (CNPG-I; the in-tree
 `barmanObjectStore` is deprecated). It runs next to the operator in
 `cnpg-system` (`kind-postgres-barman-cloud`) and injects a sidecar into the
 instance pods of every cluster that enables it. Every app-owned cluster
-(`keycloak-db`, `kagent-db`, `grafana-db`, `polaris-db`, `substrate-db`)
+(`keycloak-db`, `kagent-db`, `grafana-db`, `polaris-db`, `substrate-db`,
+`agentregistry-db`)
 archives WAL **continuously**, and takes a base backup when it is created
 (`ScheduledBackup immediate`) and daily at 03:00 UTC, kept for 7 days. Backups
 go to its own bucket `cnpg-<cluster>` in the kind S3 stand-in

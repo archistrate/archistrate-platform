@@ -566,6 +566,36 @@ not a single version — always move it as a set:
    UI (`https://jaeger.<host>`), `jaeger-span-<today>` exists with ISM policy
    `platform-jaeger-retention`, and the Monitor tab shows RED metrics.
 
+## Special case — Agent Registry (no-auth server + gateway-enforced access)
+
+1. Bump the `agentregistry` pin in `registry.yaml` and re-vendor
+   (`scripts/staging/mirror-charts.sh agentregistry`). Review the chart diff
+   for new RBAC, Services, ports or env defaults: the values disable RBAC and
+   the ServiceAccount token, and the NetworkPolicies admit only ports 8080 and
+   31313.
+2. Bump `images/agentregistry/images.yaml` **and** `image.tag` in the three
+   `<env>/agentregistry/agentregistry-values.yaml` together (the chart's
+   appVersion is `v<chart version>`).
+3. **Authentication.** Read the release notes for anything that turns on
+   server-side authn/authz (upstream has an `AuthnProvider` hook) or adds
+   **unauthenticated** endpoints outside `/v0` (oauth2-proxy sends every
+   non-`/v0` path straight to the server; e.g. the MCP Registry compatibility
+   API `/v0.1`, kept off with `AGENT_REGISTRY_MCP_REGISTRY_COMPAT_ENABLED`).
+   Any new mutating path outside `/v0` must be routed through agentgateway
+   before upgrading.
+4. **MCP tool allow-list.** List the new server's tools/prompts (port-forward
+   `svc/agentregistry 31313`, `tools/list` + `prompts/list`) and update
+   `agentregistry-mcp-tools` in every env's `manifests/agentgateway.yaml` and
+   the sample Agent's `tools` (`manifests/kagent.yaml`). Only read-only tools
+   belong there.
+5. **kagent deploy runtime.** Check whether the release can deploy into kagent
+   1.0 (`api.kagent.dev/v1alpha3` / its gRPC control plane). Until it can, keep
+   `rbac.enabled: false` (platforms/agentregistry/README.md §8).
+6. Schema migrations run at server start (advisory-locked across replicas):
+   back up `agentregistry-db` first on kind
+   (`scripts/bootstrap/cnpg-backups.sh backup agentregistry-db`). Verify after
+   sync with the matrix in platforms/agentregistry/README.md §9.
+
 ## Special case — Argo CD itself (the GitOps engine)
 
 Argo CD is **not** a normal product: it is the engine that reconciles everything

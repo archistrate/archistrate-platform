@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# Agent Registry storage (dev / EKS, cluster-scoped, wave -2): ONE dedicated
+# StorageClass for the app-owned CNPG database (agentregistry-db) — dynamic gp3
+# via the AWS EBS CSI addon, Retain + encrypted. No static PVs.
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: agentregistry-db-gp3-retain
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Retained gp3 storage for the Agent Registry CNPG database"
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+  encrypted: "true"

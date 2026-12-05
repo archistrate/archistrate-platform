@@ -146,6 +146,10 @@ locals {
     # jaeger product (images/jaeger/images.yaml; oauth2-proxy is listed above).
     # No IAM: traces live in the in-cluster OpenSearch (mTLS), not an AWS API.
     "jaeger",
+    # agentregistry product (images/agentregistry/images.yaml; oauth2-proxy and
+    # postgresql are listed above). No IAM: it calls no AWS API (its database is
+    # an in-cluster CNPG cluster).
+    "agentregistry-server",
   ]
 
   # Amazon Managed Grafana access: IAM Identity Center group IDs per role.

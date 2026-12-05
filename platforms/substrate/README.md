@@ -189,7 +189,7 @@ asset is not fetched from the internet as a fallback (only `gs://` URLs are).
 | **kagent controller** | Pod certificate (`controller.substrateClientCertificate.enabled`) | `spiffe://cluster.local/ns/kagent-system/sa/kagent-controller` | **Bootstrap owner** (creates atespaces) + `atenetRouter.ingressAllowedSPIFFEIDs` |
 | Break-glass admin | `kubectl -n ate-system create token substrate-admin --audience api.ate-system.svc` | `system:serviceaccount:ate-system:substrate-admin` | Bootstrap owner (global `owner`) |
 | **People (Keycloak)** | `scripts/substrate/substrate-token.sh` → ID token from client `substrate` (aud=`substrate`) | the token's `sub` | Access policies (`user:<sub>`) |
-| **kagent agents (actors)** | Actor JWT minted per actor by ate-idp-server keys; injected by the egress gateway (`RemoteMCPServer.spec.actorJwt`) | `actor/<atespace>/<actor>` (iss `https://idp.ate-system.svc`) | Relying parties: agentgateway `/mcp/actors/*` + OpenSearch (§4.1) |
+| **kagent agents (actors)** | Actor JWT minted per actor by ate-idp-server keys; injected by the egress gateway (`RemoteMCPServer.spec.actorJwt`) | `actor/<atespace>/<actor>` (iss `https://idp.ate-system.svc`) | Relying parties: agentgateway `/mcp/actors/*` (opensearch, agentregistry) + OpenSearch (§4.1) |
 
 - **Keycloak integration.** ate-api-server trusts the `platform` realm as the
   JWT provider `keycloak`. On kind, the issuer `https://iam.local` uses the

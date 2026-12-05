@@ -133,7 +133,8 @@ fi
 if [[ "$ENVIRONMENT" == "kind" ]] && [[ -f "$APPLICATIONSETS_DIR/kind-rustfs.yaml" ]] && is_active "kind-rustfs.yaml"; then
   DB_APPS=()
   for pair in keycloak:kind-keycloak-db kagent:kind-kagent-db monitoring:kind-monitoring-grafana-db \
-              polaris:kind-polaris-db substrate:kind-substrate-db; do
+              polaris:kind-polaris-db substrate:kind-substrate-db \
+              agentregistry:kind-agentregistry-db; do
     asfile="${ENVIRONMENT}-${pair%%:*}.yaml"
     if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile"; then DB_APPS+=("${pair#*:}"); fi
   done
@@ -161,7 +162,7 @@ fi
 # can't block. Local env (OPENAI_API_KEY, KUBECONFIG) is inherited by the child.
 # A seeder hiccup (e.g. namespace not yet reconciled) warns but never aborts the
 # handover — re-run that product's seeder once its namespace exists.
-for product in rustfs substrate kagent kafka opensearch polaris spark monitoring jaeger; do
+for product in rustfs substrate kagent kafka opensearch polaris spark monitoring jaeger agentregistry; do
   asfile="${ENVIRONMENT}-${product}.yaml"
   seeder="$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh"
   if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile" && [[ -f "$seeder" ]]; then

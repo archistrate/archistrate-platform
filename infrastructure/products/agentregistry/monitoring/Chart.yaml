@@ -1,0 +1,10 @@
+apiVersion: v2
+name: agentregistry-monitoring
+description: >-
+  Prometheus integration for the agentregistry tier: a ServiceMonitor for the
+  server's /metrics (agent_registry_* OpenTelemetry metrics) and a
+  PrometheusRule alert. Renders NOTHING when the cluster lacks
+  monitoring.coreos.com/v1 ServiceMonitor, so the agentregistry tier works with
+  or without the monitoring tier.
+type: application
+version: 0.1.0

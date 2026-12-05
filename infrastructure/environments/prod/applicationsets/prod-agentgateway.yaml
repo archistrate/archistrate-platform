@@ -19,6 +19,10 @@
 #        devenv-prod/kagent, client API keys from devenv-prod/opensearch). Wave 2
 #        (last) on purpose: a missing AWS SM key can never block the core gateway.
 #
+# Consumers that serve THROUGH this Gateway (removing it breaks them):
+# prod-agentregistry.yaml (the UI's /v0 API calls + registry MCP routes), plus
+# the kagent controller API and the opensearch MCP routes.
+#
 # Single privileged `prod` project: agentgateway legitimately creates cluster-
 # scoped resources (its CRDs, the controller ClusterRole, the GatewayClass).
 # ---------------------------------------------------------------------------

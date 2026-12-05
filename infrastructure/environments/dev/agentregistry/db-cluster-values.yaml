@@ -1,0 +1,71 @@
+# ---------------------------------------------------------------------------
+# Agent Registry database — CloudNativePG CLUSTER chart values (dev / EKS).
+#
+# Chart: infrastructure/charts/cloudnative-pg-cluster (the shared cnpg/cluster
+# chart), deployed as an APP-OWNED cluster in the `agentregistry` namespace —
+# the postgres "shared operator, app-owned instances" model (cnpg-system
+# operator). Delivered by dev-agentregistry as `dev-agentregistry-db` at
+# wave 0, BEFORE the server (wave 1). Replaces the chart's bundled dev/eval
+# Postgres (database.postgres.type: external in agentregistry-values.yaml).
+#
+# The server keeps ALL registry state here and runs its own schema migrations
+# at startup as the database owner (serialized across replicas with a Postgres
+# advisory lock). CNPG generates:
+#   agentregistry-db-app  username/password/uri/... -> the server reads key
+#                         `uri` as AGENT_REGISTRY_DATABASE_URL.
+# TLS is enforced server-side (pg_hba below); the NetworkPolicy
+# agentregistry-db (networking.yaml) limits who can reach :5432.
+#
+# dev: 2 instances (1 primary + replicas) on dynamic gp3, spread across
+# nodes/AZs by anti-affinity.
+# ---------------------------------------------------------------------------
+fullnameOverride: agentregistry-db
+
+type: postgresql
+
+version:
+  postgresql: "18"
+
+mode: standalone
+
+cluster:
+  instances: 2
+
+  imageName: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/postgresql:18.4"
+  imagePullPolicy: IfNotPresent
+
+  storage:
+    size: 10Gi
+    # Dynamic gp3, Retain (manifests/prereq/storage.yaml).
+    storageClass: "agentregistry-db-gp3-retain"
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+  affinity:
+    topologyKey: kubernetes.io/hostname
+
+  enablePDB: true
+
+  monitoring:
+    enabled: false
+
+  # TLS only: CNPG appends a catch-all `host ... scram-sha-256` AFTER these
+  # rules, so plaintext must be rejected explicitly. Its fixed rules (local
+  # socket, replication over hostssl + cert) come first and are unaffected.
+  postgresql:
+    pg_hba:
+      - hostssl   all all all scram-sha-256
+      - hostnossl all all all reject
+
+  initdb:
+    database: agentregistry
+    owner: agentregistry
+
+backups:
+  enabled: false

@@ -183,6 +183,10 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Jaeger** (UI/API) | Human → kgateway → oauth2-proxy → jaeger-query `:16686` | OIDC auth code at **oauth2-proxy** (PKCE) | `jaeger-oauth2-proxy` via ESO (`jaeger-local-vault` → AWS SM `devenv-<env>/jaeger` `oidc-client-secret`/`cookie-secret`) | Proxy `allowed-groups: jaeger-viewer` (group `jaeger-users`); Jaeger has **no per-trace RBAC** (all traces); **NetworkPolicy**: :16686 only from the proxy, :4180 only from `kgateway-system` | `jaeger` (STANDARD, `microprofile-jwt`) |
 | **Jaeger** OTLP ingest | kgateway edge, agentgateway, kagent controller + agents (via `atenet-egress`), substrate → `jaeger-collector:4317/4318` | **None** (OTLP carries no platform identity) | — | **NetworkPolicy** producer allow-list (`kagent-system`, `kagent`, `ate-system`, `agentgateway`, `kgateway-system`); in-cluster only, never routed at the edge | — |
 | **Jaeger** → OpenSearch | jaeger-collector (write) / jaeger-query (read) → `opensearch:9200` | **mTLS client certs** `CN=jaeger-collector` / `CN=jaeger-query` (clientcert authc), reloaded hourly | cert-manager `jaeger-{collector,query}-opensearch-client-tls` | `roles_mapping.yml` → `platform_jaeger_write` (jaeger-* templates + bulk) / `platform_jaeger_read` (search jaeger-*) | — |
+| **Agent Registry** (UI) | Human → kgateway → agentregistry-oauth2-proxy → agentregistry `:8080` (UI pages; `/v0` goes through agentgateway, next row) | OIDC auth code at **oauth2-proxy** (PKCE); the OSS server has **no authentication** | `agentregistry-oauth2-proxy` via ESO (`agentregistry-local-vault` → AWS SM `devenv-<env>/agentregistry` `oidc-client-secret`/`cookie-secret`) | Proxy `allowed-groups: agentregistry-user`; **NetworkPolicy**: server :8080 only from the proxy, agentgateway and Prometheus pods | `agentregistry` (STANDARD) |
+| **Agent Registry** REST API (`/v0`) | UI (user's ID token, forwarded by oauth2-proxy), `arctl` (device-flow token, edge), in-cluster clients (`agentgateway…:8080/agentregistry`) → agentgateway → server | **Keycloak JWT at agentgateway** (Gateway-wide `keycloak-jwt`, Strict); edge bearers are also verified by oauth2-proxy (`azp` `agentregistry`/`agentregistry-cli`) | Caller's token | agentgateway CEL per HTTP method: `GET`/`HEAD`/`OPTIONS` → `agentregistry-user`, anything else → `agentregistry-publisher`. The server authorizes nothing | `agentregistry-cli` (DEVICE, public) |
+| **Agent Registry** MCP (read-only) | Keycloak principals → `/mcp/agentregistry`; kagent agents → `/mcp/actors/agentregistry` → server `:31313` | Keycloak JWT / **Substrate Actor JWT** (issuer `https://idp.ate-system.svc`, `aud agentregistry`) | Caller's token (agents: injected by `atenet-egress`) | Route CEL `agentregistry-user` / `sub` starts with `actor/kagent/`; backend `mcp.authorization` pins the read-only tool/prompt list; **NetworkPolicy** :31313 from `agentgateway` only | — |
+| **Agent Registry** → Postgres | server → CNPG `agentregistry-db` | SCRAM-SHA-256 over TLS (`hostssl` only; server cert not verified — the chart can't mount the CA) | CNPG-generated `agentregistry-db-app` (`uri`) | DB owner `agentregistry`; **NetworkPolicy** `agentregistry-db` | — |
 | **RustFS** console (kind) | Human → kgateway → RustFS console `:9001` (HTTPS re-encrypt, BackendTLSPolicy) | OIDC auth code **in RustFS** (PKCE, `client_secret_post`), STS session | `rustfs-oidc` via ESO (`rustfs-oidc-local-vault`) | `groups` claim values = RustFS IAM policy names (`rustfs-admin` / `rustfs-viewer`); **NetworkPolicy** :9001 only from `kgateway-system` | `rustfs` (STANDARD, `microprofile-jwt`) |
 | **RustFS** S3 API (kind S3 stand-in) | CNPG Barman sidecars, Substrate, OpenSearch, Spark, History Server → `rustfs-svc.rustfs.svc:9000` (HTTPS, platform CA); Polaris + Argo Workflows (static) | **STS web identity** (kind analog of IRSA): projected ServiceAccount token (aud `rustfs-sts`) → `AssumeRoleWithWebIdentity`, verified against the cluster issuer → 1h SigV4 credentials. Polaris / Argo: least-privilege static IAM user (SigV4) | none for web identity; static users: per-user vault Secret → consumer ESO (`get` on that one Secret) | policy named after the token `sub` (`system:serviceaccount:<ns>:<sa>`) = own bucket / prefixes (`rustfs/manifests/iam.yaml`); Polaris vends table-scoped `AssumeRole` credentials; **NetworkPolicy** :9000 consumer-namespace allow-list | — |
 | **Alertmanager** → SNS (dev/prod) | in-cluster Alertmanager → SNS `devenv-<env>-alerts` | SigV4, **EKS Pod Identity** (`monitoring/kube-prometheus-stack-alertmanager`) | Terraform `pod-identity-role` `devenv-<env>-alertmanager` | IAM: `sns:Publish` + KMS on that topic only | — |
@@ -584,6 +588,51 @@ not more realm roles. Files:
 [keycloak-client.yaml](environments/kind/jaeger/manifests/keycloak-client.yaml),
 [networking.yaml](environments/kind/jaeger/manifests/networking.yaml).
 
+### 3.10 oauth2-proxy + agentgateway in front of an app with no auth — Agent Registry
+
+The Agent Registry OSS server has **no authentication and no authorization**
+(upstream leaves an `AuthnProvider`/authorizer hook for integrators), and its
+REST API can publish, edit, delete and deploy catalog entries. So the platform
+splits enforcement across two gateways and makes NetworkPolicy the guarantee
+that nothing goes around them:
+
+- **UI**: `agentregistry-oauth2-proxy` (client `agentregistry`, PKCE, scope
+  `microprofile-jwt`) admits `agentregistry-user`. It serves UI pages from the
+  server and sends **`/v0` to agentgateway** with the session's ID token
+  (`pass-authorization-header`, cookie refreshed before Keycloak's 5-minute
+  expiry) and the edge `Host` — the §3.4 shape, but here because the app
+  checks nothing at all.
+- **API**: agentgateway's Gateway-wide `keycloak-jwt` (Strict) authenticates,
+  and the route policy `agentregistry-api` authorizes **per HTTP method**:
+  reads for `agentregistry-user`, everything else for
+  `agentregistry-publisher` (group `agentregistry-admins`). The same policy
+  covers the in-cluster route `/agentregistry/v0` for CI/automation.
+- **CLI**: `arctl` sends `ARCTL_API_TOKEN` as a bearer. People get it from the
+  public client `agentregistry-cli` with the device flow
+  (`scripts/agentregistry/agentregistry-token.sh`). oauth2-proxy accepts it
+  (`skip-jwt-bearer-tokens`, `oidc-audience-claim: aud,azp`,
+  `oidc-extra-audience: agentregistry-cli` — Keycloak puts the client in `azp`,
+  `aud` is absent) and forwards it; agentgateway verifies it again.
+- **MCP**: the registry MCP server is read-only and reached only through
+  agentgateway, per [IDENTITIES.md §7.5](IDENTITIES.md#75-recipe-expose-an-mcp-server-with-tool-level-access):
+  `/mcp/agentregistry` for Keycloak principals (`agentregistry-user`) and
+  `/mcp/actors/agentregistry` for kagent agents (Substrate actor JWT, audience
+  `agentregistry`, atespace `kagent`). A backend `mcp.authorization` allow-list
+  pins today's read-only tools so an upstream write tool is never exposed
+  silently.
+
+Verified on a throwaway cluster with real Keycloak tokens: no token → 401;
+`limited-user` → 403 (API and MCP); `agentregistry-user` → `GET` 200 but
+`POST`/`DELETE` 403; `agentregistry-publisher` → `POST /v0/apply` 200 and
+`DELETE` 204; MCP `tools/list` returns exactly the 18 allowed tools; direct
+connections to the server's :12121/:31313 from another namespace time out.
+Files:
+[kind/agentregistry/manifests/oauth2-proxy.yaml](environments/kind/agentregistry/manifests/oauth2-proxy.yaml),
+[agentgateway.yaml](environments/kind/agentregistry/manifests/agentgateway.yaml),
+[keycloak-client.yaml](environments/kind/agentregistry/manifests/keycloak-client.yaml),
+[networking.yaml](environments/kind/agentregistry/manifests/networking.yaml);
+design in [platforms/agentregistry](../platforms/agentregistry/README.md).
+
 ## 4. Machine-to-machine (M2M) patterns
 
 ### 4.1 Kafka — client credentials + SASL/OAUTHBEARER
@@ -736,6 +785,7 @@ sequenceDiagram
 | Routes + authz | `HTTPRoute opensearch-mcp-actors` (`/mcp/actors/opensearch{,-ml}`), `AgentgatewayBackend substrate-idp` (TLS, SNI/SAN `idp.ate-system.svc`), `AgentgatewayPolicy opensearch-mcp-actors` (route-level JWT **replaces** the Gateway's Keycloak policy; CEL atespace check). Keycloak callers keep `/mcp/opensearch{,-ml}` | [kind/opensearch/manifests/agentgateway-mcp.yaml](environments/kind/opensearch/manifests/agentgateway-mcp.yaml) |
 | OpenSearch | `openid_substrate_actor_auth_domain` (order 4); `platform_rag_read` users `actor/kagent/*`; keys from `http://agentgateway…:8080/substrate-idp/openid/v1/jwks` (route `substrate-idp-jwks`; agentgateway does the TLS), so no CA file and no startup ordering | [kind/opensearch/manifests/security/securityconfig.yaml](environments/kind/opensearch/manifests/security/securityconfig.yaml), [cluster-values.yaml](environments/kind/opensearch/cluster-values.yaml) |
 | MCP server | no own credentials; `OPENSEARCH_DYNAMIC_CONNECTION=false` so callers can't redirect the forwarded token | [kind/opensearch/manifests/mcp-server.yaml](environments/kind/opensearch/manifests/mcp-server.yaml) |
+| Other actor-JWT servers | `RemoteMCPServer agentregistry` (`/mcp/actors/agentregistry`, `actorJwt.audiences: [agentregistry]`, same route/policy shape; the identical-settings rule applies per Agent, so keep it and the `opensearch`-audience servers on separate Agents or give all of them both audiences) | [kind/agentregistry/manifests/kagent.yaml](environments/kind/agentregistry/manifests/kagent.yaml), [agentgateway.yaml](environments/kind/agentregistry/manifests/agentgateway.yaml) |
 
 The trust boundary is the **atespace**: any actor in atespace `kagent` (the
 Agents in namespace `kagent`) is authorized. Each request, though, carries a
@@ -932,6 +982,7 @@ sequenceDiagram
 | `substrate-db` | SCRAM-SHA-256 over TLS; owner + read/write logins that `SET ROLE` (substrate contract) | `substrate-postgres-owner/-readwrite` (ESO); logins created by the `substrate-db-setup` Job with `substrate-db-superuser` | **NetworkPolicy** `substrate-db` (ate-api-server, db-setup Job, CNPG peers, `cnpg-system`) inside substrate's default-deny `ate-system` |
 | Argo Workflows DB | CNPG app owner `argo_workflows`, superuser disabled | CNPG-generated | — |
 | `polaris-db` | SCRAM-SHA-256 | CNPG-generated `polaris-db-app` (JDBC URI) | **NetworkPolicy** `polaris-db` (server, bootstrap Job, CNPG peers, `cnpg-system`) |
+| `agentregistry-db` | SCRAM-SHA-256 over TLS (`hostssl` only, plaintext rejected; the client does not verify the server cert) | CNPG-generated `agentregistry-db-app` (`uri`) | **NetworkPolicy** `agentregistry-db` (server, CNPG peers, `cnpg-system`) |
 
 ### 5.3 External Secrets — how secrets reach the cluster
 
@@ -994,6 +1045,7 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `default-deny-ingress` + `monitoring-intra-namespace` + `grafana` + `grafana-db` (`monitoring`) | Prometheus, Alertmanager, Grafana :3000, DB :5432 | every non-DB pod from `monitoring`; Grafana :3000 also from `kgateway-system`; DB from Grafana, CNPG peers, `cnpg-system` |
 | `prometheus-from-jaeger-query` (`monitoring`, shipped by the jaeger tier) | Prometheus :9090 | jaeger-query pods only (Monitor tab) |
 | `default-deny-ingress` + `jaeger-collector` + `jaeger-query` + `jaeger-oauth2-proxy` (`jaeger`) | OTLP :4317/:4318, UI :16686, proxy :4180, metrics :8888/:8889 | OTLP from `kagent-system`, `kagent`, `ate-system`, `agentgateway`, `kgateway-system`; UI from the proxy only; proxy from `kgateway-system`; metrics from `monitoring` |
+| `default-deny-ingress` + `agentregistry-server` + `agentregistry-oauth2-proxy` + `agentregistry-db` (`agentregistry`) | Server :8080 (UI, API, metrics) / :31313 (MCP), proxy :4180, DB :5432 | :8080 from the proxy, `agentgateway` and Prometheus pods in `monitoring`; :31313 from `agentgateway` only; proxy from `kgateway-system`; DB as §5.2. The server has no auth, so these policies are what make the gateways mandatory |
 
 Enforcement: kind's kindnet enforces NetworkPolicy; on EKS the VPC CNI needs
 `enableNetworkPolicy` ([terraform/modules/eks-addons/main.tf](terraform/modules/eks-addons/main.tf)).
@@ -1096,6 +1148,11 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
   `opensearch-user` (`readall`) can also read the `jaeger-*` indices through
   Dashboards — narrow `readall` to exclude `jaeger-*` if trace access must be
   limited to `jaeger-users`.
+- Agent Registry: all access control is at oauth2-proxy and agentgateway (the
+  OSS server has none) and is coarse — any `agentregistry-publisher` may change
+  any catalog entry. Per-entry/namespace rules need upstream's authorizer hook
+  (enterprise) or more CEL on the request path. Its database TLS is not
+  verified (sslmode `prefer` over `hostssl`).
 - OpenSearch: Keycloak-JWT domain and Dashboards SSO not yet verified on the full
   kind cluster; Dashboards in-cluster hop is HTTP (NetworkPolicy-restricted);
   operator uses basic `admin` (mTLS `operatorClientCert` possible); end-user

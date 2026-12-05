@@ -1,0 +1,25 @@
+# ---------------------------------------------------------------------------
+# Image tracking — agentregistry product (Agent Registry: catalog of MCP
+# servers, agents, skills and prompts; UI + REST API + registry MCP server).
+#
+# Image inventory (ADDING-A-PRODUCT step 3):
+# | Image                 | Used by                                     | Mirror decision |
+# |-----------------------|---------------------------------------------|-----------------|
+# | agentregistry-server  | agentregistry Deployment (chart)            | mirror          |
+# | oauth2-proxy          | agentregistry-oauth2-proxy (Keycloak SSO)   | reused (images/kagent, v7.15.6) |
+# | postgresql            | agentregistry-db CNPG Cluster               | reused (images/cloudnative-pg-cluster) |
+# | postgres (bundled)    | chart's dev/eval Postgres StatefulSet       | NOT mirrored: database.postgres.type=external |
+# | agent / MCP server    | workloads the server deploys through a      | NOT mirrored: no Runtime is registered and |
+# | images                | registered Runtime (Docker / Kubernetes)    | the server has no Kubernetes API access |
+#
+# TAG RULE: the chart's appVersion (registry.yaml `agentregistry`) and this tag
+# move together; the values files pin `image.tag` explicitly — see
+# UPGRADING.md "Agent Registry".
+# ---------------------------------------------------------------------------
+images:
+  - name: agentregistry-server
+    role: server
+    source: "ghcr.io/agentregistry-dev/agentregistry/server"
+    tag: "v0.4.0"
+    # Mirrored to: <registry.target>/images/agentregistry-server:<tag>
+    digest: ""

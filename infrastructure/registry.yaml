@@ -188,6 +188,17 @@ charts:
     upstreamRepo: "https://charts.rustfs.com"
     upstreamName: "rustfs"
     version: "1.0.7"
+  # agentregistry product — Agent Registry, the curated catalog of MCP servers,
+  # agents, skills and prompts (UI + REST API + a read-only registry MCP
+  # server). No operator, no CRDs: one stateless server Deployment backed by an
+  # app-owned CloudNativePG database in the `agentregistry` namespace (the
+  # chart's bundled Postgres is off). The OSS server has NO authentication, so
+  # Keycloak is enforced in front of it (oauth2-proxy at the edge, agentgateway
+  # JWT policies East/West).
+  - name: agentregistry
+    upstreamRepo: "oci://ghcr.io/agentregistry-dev/agentregistry/charts"
+    upstreamName: "agentregistry"
+    version: "0.4.0"
 
 # ---------------------------------------------------------------------------
 # NOTE — Keycloak has NO Helm chart. The Keycloak Operator ships as a single

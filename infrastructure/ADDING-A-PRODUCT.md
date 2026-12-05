@@ -83,6 +83,16 @@ exact file, a template, and the gotchas.
   "Patterns from the Jaeger onboarding" below and
   [platforms/jaeger/README.md](../platforms/jaeger/README.md).
 
+- `agentregistry` — **Agent Registry**, a service with **no authentication
+  at all** (UI + REST API + read-only MCP server): Keycloak is enforced in
+  front of it by oauth2-proxy (UI) and agentgateway (per-HTTP-method realm
+  roles on the API, Keycloak or Substrate actor JWTs on MCP), NetworkPolicies
+  make those the only way in, an app-owned CNPG database replaces the chart's
+  bundled Postgres, and an upstream integration aimed at an API kagent 1.0 no
+  longer serves is switched off (no RBAC, no SA token) instead of granted. See
+  "Patterns from the Agent Registry onboarding" below and
+  [platforms/agentregistry/README.md](../platforms/agentregistry/README.md).
+
 Related docs: [AUTH.md](AUTH.md) (authentication/authorization across all
 products — update it when you add one), [bootstrap/README.md](bootstrap/README.md) (the ApplicationSet
 bootstrap chart — PRIMARY path), [UPGRADING.md](UPGRADING.md)
@@ -583,6 +593,49 @@ policies need a `ReferenceGrant` in your namespace.
 when it starts (backend version detection), so a hard storage dependency is a
 cross-tier prerequisite (`applicationSets.include`), not an optional element;
 Argo CD's retry absorbs the ordering.
+
+## Patterns from the Agent Registry onboarding
+
+Details: [platforms/agentregistry/README.md](../platforms/agentregistry/README.md).
+
+**An app with no authentication.** Put oauth2-proxy in front of the UI and send
+the API prefix through agentgateway with the user's token
+(`pass-authorization-header`, cookie refreshed before the 5-minute token
+expiry), so a route policy can authorize **per HTTP method**
+(`request.method in ['GET','HEAD','OPTIONS'] && '<reader>' in jwt.groups`,
+otherwise `'<writer>' in jwt.groups`). oauth2-proxy can't rewrite paths, so
+match its requests on agentgateway by **hostname** (it passes the edge `Host`
+through) and give in-cluster clients a separate prefix route with
+`ReplacePrefixMatch`. A `default-deny` NetworkPolicy plus per-port allow rules
+is what makes the gateways mandatory; when `/metrics` shares the API port,
+admit Prometheus **pods** (`app.kubernetes.io/name: prometheus`), not the whole
+`monitoring` namespace.
+
+**CLI tokens through oauth2-proxy.** Keycloak access tokens from a public
+device-flow client carry the client in `azp` and no `aud`, so
+`skip-jwt-bearer-tokens` alone rejects them ("audience claims [aud] do not
+exist"). Set `oidc-audience-claim: aud,azp` and `oidc-extra-audience: <cli
+client>`; `allowed-group` still applies to bearer tokens, and
+`bearer-token-login-fallback: false` returns 403 instead of an HTML redirect
+(verified with Keycloak 26.7.3 + oauth2-proxy v7.15.6).
+
+**Pin an MCP tool allow-list even for a read-only server.** A backend
+`mcp.authorization` listing today's tools (`has(mcp.tool) && mcp.tool.name in
+[...]`, and `has(mcp.prompt) && ...` for prompts) means an upgrade that adds a
+write tool exposes nothing until the list is reviewed.
+
+**Actor-JWT settings are per Agent and origin.** kagent rejects an Agent whose
+RemoteMCPServers on the same origin (all of agentgateway:8080) request
+different `actorJwt` settings. Give each server its own audience and keep
+servers with different audiences on different Agents, or give all of them the
+same audience list (each route still checks its own audience).
+
+**Switch off an upstream integration the platform can't serve.** If a chart's
+RBAC exists for a feature that targets APIs the cluster doesn't serve
+(agentregistry 0.4.0 deploys kagent `v1alpha2` CRDs; kagent 1.0 serves
+`api.kagent.dev/v1alpha3`), disable the RBAC and the ServiceAccount token
+rather than granting it cluster-wide, check the binary only builds a client
+when the feature is configured, and record the follow-up.
 
 ## Platform-built images (`build:` in images.yaml)
 

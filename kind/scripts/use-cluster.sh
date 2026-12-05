@@ -54,6 +54,7 @@ HOSTNAMES=(
     spark-connect.local
     grafana.local
     jaeger.local
+    agentregistry.local
     kafka.local
     kafka-broker-0.local
     kafka-broker-1.local

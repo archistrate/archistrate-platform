@@ -125,6 +125,7 @@ spec:
                   - monitoring
                   - polaris
                   - ate-system
+                  - agentregistry
                   - argo-workflows-system
                   - opensearch
                   - spark

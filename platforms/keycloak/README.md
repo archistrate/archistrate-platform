@@ -475,6 +475,40 @@ also adds the seeded `platform-admin` to `jaeger-users`. Redirect URI:
 `https://jaeger.<host>/oauth2/callback`. No break-glass user exists (Jaeger has
 none); operators can `kubectl -n jaeger port-forward svc/jaeger-query 16686`.
 
+## Agent Registry SSO + CLI (product-owned clients)
+
+The agentregistry tier ([platforms/agentregistry](../agentregistry/README.md))
+owns two `KeycloakOIDCClient`s
+([environments/kind/agentregistry/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/agentregistry/manifests/keycloak-client.yaml)):
+
+- `agentregistry` — confidential, STANDARD flow, for
+  `agentregistry-oauth2-proxy` in front of the UI. Its secret comes through ESO
+  from the same vault key the proxy reads (`agentregistry-local-vault`
+  `agentregistry-oidc-client-secret` → AWS SM `devenv-<env>/agentregistry`
+  `oidc-client-secret`). Redirect URI:
+  `https://agentregistry.<host>/oauth2/callback`.
+- `agentregistry-cli` — public, DEVICE flow, for `arctl`
+  (`scripts/agentregistry/agentregistry-token.sh`).
+  `scripts/bootstrap/sync-keycloak-realm.sh` enables the device grant (the
+  operator ignores `DEVICE`).
+
+The Agent Registry server has no authentication or authorization of its own.
+oauth2-proxy and agentgateway enforce the realm roles from the
+`microprofile-jwt` `groups` claim:
+
+| Realm role (group) | Agent Registry access |
+| --- | --- |
+| `agentregistry-user` (`agentregistry-users`, also in `agentregistry-admins`) | sign in to the UI; read API (`GET`/`HEAD`/`OPTIONS` `/v0`); registry MCP server (`/mcp/agentregistry`) |
+| `agentregistry-publisher` (`agentregistry-admins`) | every other API call: publish/apply, edit, delete, deploy |
+| none | denied by oauth2-proxy (UI, edge API) and agentgateway (API, MCP) |
+
+The realm import adds the roles, groups and `scopeMappings` in every env; kind
+also adds the seeded `platform-admin` to `agentregistry-admins`. kagent agents
+need no Keycloak identity: they reach the registry MCP server with Substrate
+actor JWTs. No break-glass user exists (the server has none); operators can
+`kubectl -n agentregistry port-forward svc/agentregistry 12121` (bypasses every
+check — use sparingly).
+
 ## RustFS console SSO (product-owned client, kind only)
 
 The rustfs tier ([platforms/rustfs](../rustfs/README.md)), the kind stand-in

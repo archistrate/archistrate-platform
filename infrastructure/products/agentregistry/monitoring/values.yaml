@@ -1,0 +1,3 @@
+# Prometheus selector label of the monitoring tier (stack-values.yaml).
+releaseLabel: kube-prometheus-stack
+interval: 30s

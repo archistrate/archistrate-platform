@@ -1,0 +1,38 @@
+# ---------------------------------------------------------------------------
+# Argo CD controller RBAC for the agentregistry namespace.
+# GitOps prerequisite (sync-wave "-2"): grants the Argo CD
+# application-controller ServiceAccount (argocd namespace) full control of
+# namespaced resources in `agentregistry` (server, oauth2-proxy, CNPG Cluster
+# CR, ExternalSecrets, routes, agentgateway policies). Cluster-scoped kinds
+# (StorageClass, PV) are covered by the bootstrap chart's ClusterRole. The
+# kagent integration lands in `kagent`, the Keycloak client in `keycloak`:
+# both tiers' prereqs already grant the controller there.
+# ---------------------------------------------------------------------------
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: agentregistry
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: agentregistry
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-appcontroller-ns
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd

@@ -19,7 +19,7 @@ a cluster rebootstrap.
 | `platform-admin` | human, **kind test user** | `platform` realm | realm import ([kind realm-import.yaml](environments/kind/keycloak/manifests/realm-import.yaml)) | One SSO identity that is admin in every product. Password `change-me-platform-admin`. |
 | `limited-user` | human, **kind test user** | `platform` realm | realm import | Least privilege (only group `agentgateway-ui-users`). Use it to confirm that other products deny or downgrade access. Password `change-me-limited-user`. |
 | Your own users | human | `platform` realm | **you**, with the untracked [local script](#5-the-local-identities-script) | Personal SSO accounts, never in Git. |
-| Product clients (`argo-workflows`, `grafana`, `jaeger`, `kagent`, `rustfs`, `spark`, `kafka-app`, …) | machine / SSO client | `platform` realm | each product's `KeycloakOIDCClient` (Argo CD) | Registered applications. Service-account roles come from the annotation `platform.devenv/service-account-realm-roles` + [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh). |
+| Product clients (`agentregistry`, `argo-workflows`, `grafana`, `jaeger`, `kagent`, `rustfs`, `spark`, `kafka-app`, …) | machine / SSO client | `platform` realm | each product's `KeycloakOIDCClient` (Argo CD) | Registered applications. Service-account roles come from the annotation `platform.devenv/service-account-realm-roles` + [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh). |
 | Your own M2M clients | machine | `platform` realm | Git (`KeycloakOIDCClient`) **or** the local script | Client-credentials identities for workloads or laptop tools. See §6. |
 | kagent agents (Substrate actors) | workload | Agent Substrate | Substrate, automatically per actor | Actor JWTs (`sub=actor/<atespace>/<actor>`). No Keycloak identity. See §7. |
 | MCP servers | workload | the product's namespace | nothing, by default | Usually **no identity of their own**: they forward the caller's token. A server whose backend can't validate tokens gets its own least-privilege credential. See §7.7. |
@@ -76,6 +76,7 @@ product only checks a different group or role in the token.
 | Spark History Server (`https://spark.local`) | `spark-users` or `lakehouse-admins` | denied by oauth2-proxy | — |
 | Grafana (`https://grafana.local`) | `grafana-admins` (server admin), `grafana-editors` (edit dashboards/alerts) or `grafana-viewers` (read-only) | login **refused** (`role_attribute_strict`) | — |
 | Jaeger (`https://jaeger.local`) | `jaeger-users` (read **all** traces — Jaeger has no per-trace RBAC) | denied by oauth2-proxy | — |
+| Agent Registry (`https://agentregistry.local`, `arctl`) | `agentregistry-users` (browse, read API, registry MCP) or `agentregistry-admins` (also publish, edit, delete) | denied by oauth2-proxy / agentgateway 403 | `arctl` token via `scripts/agentregistry/agentregistry-token.sh` (device flow) |
 | RustFS console (`https://rustfs.local`, kind only) | `rustfs-admins` (all buckets, IAM, config) · `rustfs-viewers` (list only, no object reads) | signs in, every request denied | — |
 | Spark Connect (`spark-connect.local`, gRPC) | `spark-users` or `lakehouse-admins` | `PERMISSION_DENIED` | token via `scripts/spark/spark-connect-token.sh` (device flow) |
 | Polaris (`https://polaris.local/api/...`) | `lakehouse-admins` (admin) or `spark-users` (reader) | 403 | **plus** a Polaris principal named after the username (`polaris.json` or `polaris_principal`) |
@@ -268,6 +269,7 @@ Request `scope=microprofile-jwt` or the `groups` claim (the roles) is absent.
 | Polaris | principal `service-account-<clientId>` **and** a `polaris-lakehouse-*` realm role | `polaris.json` (Git) or `polaris_principal` + realm role |
 | Kafka (`kafka-oauth.local:443`, SASL/OAUTHBEARER) | a `KafkaUser` **named after the clientId** with its ACLs; the topic must exist | Git ([kafka-user.yaml](environments/kind/kafka/manifests/cluster/kafka-user.yaml)) for workload clients; `kafka_user` for personal clients. Product KafkaUsers are created at bootstrap by `kind-kafka-cluster` |
 | kagent controller API | `kagent-user` | realm role |
+| Agent Registry API (`agentgateway…:8080/agentregistry/v0`, `arctl`) | `agentregistry-user` for reads, `agentregistry-publisher` for any other method | realm role |
 
 ---
 
@@ -536,7 +538,10 @@ The OpenSearch tier is the reference implementation:
 [agentgateway-mcp.yaml](environments/kind/opensearch/manifests/agentgateway-mcp.yaml)
 (gateway objects) and
 [kagent-rag.yaml](environments/kind/opensearch/manifests/kagent-rag.yaml)
-(kagent objects). Ship all of these from the **product's** tier, in every
+(kagent objects). The agentregistry tier is a second, read-only example
+(no token forwarded, tool allow-list pinned to the read tools):
+[agentgateway.yaml](environments/kind/agentregistry/manifests/agentgateway.yaml)
+and [kagent.yaml](environments/kind/agentregistry/manifests/kagent.yaml). Ship all of these from the **product's** tier, in every
 environment (`environments/<env>/<product>/manifests/`):
 
 | # | Object | Where | Purpose |

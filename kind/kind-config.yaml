@@ -82,7 +82,8 @@ nodes:
 # the SAME worker its PV targets, otherwise the pod cannot bind + schedule.
 #
 # Placement (kept in sync with the PVs in each product's storage.yaml):
-#   worker  (worker-id=1): kafka-0, jetstream-0, opensearch-nodes-0, polaris-db-1, substrate-db-1
+#   worker  (worker-id=1): kafka-0, jetstream-0, opensearch-nodes-0, polaris-db-1, substrate-db-1,
+#                          agentregistry-db-1
 #   worker2 (worker-id=2): kafka-1, jetstream-1, keycloak-db-1, kagent-db-1, opensearch-nodes-1, substrate-db-2
 #   worker3 (worker-id=3): kafka-2, jetstream-2, keycloak-db-2, kagent-db-2, opensearch-nodes-2, shared RustFS
 # The lakehouse is NOT a host dir: it is bucket `lakehouse` in the shared RustFS.
@@ -132,6 +133,9 @@ nodes:
     hostPath:
   # Agent Substrate DB (CNPG substrate-db instance-1) local PV (substrate/manifests/prereq/storage.yaml).
   - containerPath: /opt/substrate-db-data/instance-1
+    hostPath:
+  # Agent Registry DB (CNPG agentregistry-db instance-1) local PV (agentregistry/manifests/prereq/storage.yaml).
+  - containerPath: /opt/agentregistry-db-data/instance-1
     hostPath:
   # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json; see control-plane note).
   - containerPath: /var/lib/kubelet/config.json

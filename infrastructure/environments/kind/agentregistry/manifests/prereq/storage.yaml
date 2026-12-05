@@ -1,0 +1,47 @@
+# ---------------------------------------------------------------------------
+# Agent Registry kind storage (cluster-scoped, wave -2).
+#
+# agentregistry-db — ONE static local PV (kind runs a single CNPG instance)
+# for the app-owned registry database, pinned to the first worker
+# (worker-id=1). Host path bind-mounted by kind/scripts/deploy-kind-argocd.sh
+# (/opt/agentregistry-db-data/instance-1, kind/kind-config.yaml). CNPG creates
+# the PVC; it binds by StorageClass + capacity + node (WaitForFirstConsumer).
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: agentregistry-db-local-path
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Retained local storage for the kind Agent Registry CNPG database"
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: agentregistry-db-pv-1
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+    app: agentregistry-db
+    instance: "1"
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: agentregistry-db-local-path
+  volumeMode: Filesystem
+  local:
+    path: /opt/agentregistry-db-data/instance-1
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [distributed-cluster-worker]

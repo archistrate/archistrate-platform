@@ -1,0 +1,270 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — agentregistry tier (kind). EXPLICIT / static.
+#
+# Agent Registry (agentregistry.dev): the platform's curated catalog of MCP
+# servers, agents, skills and prompts — web UI, REST API (/v0, `arctl`) and a
+# read-only registry MCP server. No operator, no CRDs: one stateless server
+# backed by an APP-OWNED CloudNativePG database in `agentregistry` (the
+# postgres "shared operator, app-owned instances" model). The catalog is
+# CENTRAL (one registry for the platform), curated by agentregistry-publisher.
+# The OSS server has NO authentication: Keycloak is enforced in front of it by
+# oauth2-proxy (UI) and agentgateway (API, MCP), and NetworkPolicies make them
+# the only way in.
+#
+#   wave -2  prereq           namespace agentregistry (trust-bundle labels),
+#                             Argo CD RBAC, agentregistry-db local PV +
+#                             StorageClass
+#   wave  0  secrets          ExternalSecret agentregistry-oauth2-proxy
+#   wave  0  keycloak-client  KeycloakOIDCClients `agentregistry` (SSO) and
+#                             `agentregistry-cli` (public, device flow) in
+#                             `keycloak`
+#   wave  0  db               cloudnative-pg-cluster chart -> Cluster
+#                             agentregistry-db (TLS only; Barman -> RustFS)
+#   wave  1  server           agentregistry chart (external DB, no Kubernetes
+#                             API access, no RBAC)
+#   wave  1  oauth2-proxy     Keycloak sign-in (realm role agentregistry-user);
+#                             /v0 -> agentgateway
+#   wave  2  networking       https://agentregistry.local route + NetworkPolicies
+#   wave  3  agentgateway     /v0 API (GET: agentregistry-user, else
+#                             agentregistry-publisher), /mcp/agentregistry
+#                             (Keycloak) and /mcp/actors/agentregistry
+#                             (Substrate actor JWT) + read-only tool allow-list
+#   wave  3  kagent           RemoteMCPServer agentregistry (actorJwt) + sample
+#                             Agent agentregistry-catalog-agent, in `kagent`
+#   wave  3  monitoring       ServiceMonitor + alert (only if the monitoring
+#                             tier's CRDs exist)
+#
+# CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
+#   - kind-postgres.yaml       CloudNativePG operator + Barman Cloud plugin
+#   - kind-rustfs.yaml         bucket cnpg-agentregistry-db + STS grant (backups)
+#   - kind-cert-manager.yaml   platform-ca-bundle (Barman -> RustFS TLS)
+#   - kind-shared-infra.yaml   External Secrets Operator
+#   - kind-keycloak.yaml       realm `platform` (agentregistry-user/-publisher
+#                             roles, agentregistry-users/-admins groups)
+#   - kind-agentgateway.yaml   East/West Gateway + keycloak-jwt (the /v0 API is
+#                             served THROUGH it — without it the UI loads but
+#                             every API call fails)
+# Optional: kind-kagent.yaml + kind-substrate.yaml (wave-3 kagent element and
+# the actor route's substrate-ca-bundle), kind-monitoring.yaml. kgateway is
+# out-of-band (kind/scripts/deploy-kgateway.sh, agentregistry.local SAN).
+# Host prerequisite: /opt/agentregistry-db-data/instance-1 (kind/kind-config.yaml,
+# filled by kind/scripts/deploy-kind-argocd.sh — requires a kind (re)create).
+# Local secrets + /etc/hosts: scripts/bootstrap/deploy-agentregistry.sh
+# (auto-run by scripts/argocd/deploy-applicationsets.sh). Realm roles/groups and
+# the CLI client's device grant reach an EXISTING realm via
+# scripts/bootstrap/sync-keycloak-realm.sh kind.
+#
+# Branch: each element's `targetRevision` is `main`. To track a pushed branch,
+# either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
+# via ARGOCD_TARGET_REVISION=<branch>.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-agentregistry
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: agentregistry
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+  # scripts/bootstrap/cnpg-backups.sh sets per-cluster-LIFETIME helm values
+  # on the database Application (Barman archive serverName; `mode: recovery`
+  # when restoring). Keep them when the ApplicationSet regenerates it.
+  ignoreApplicationDifferences:
+    - name: kind-agentregistry-db
+      jsonPointers:
+        - /spec/sources/0/helm/valuesObject
+  generators:
+    - list:
+        elements:
+          - name: kind-agentregistry-prereq
+            namespace: agentregistry
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentregistry/manifests/prereq
+          - name: kind-agentregistry-secrets
+            namespace: agentregistry
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentregistry/manifests
+            directoryInclude: external-secrets.yaml
+          # Product-owned Keycloak clients (agentregistry + public agentregistry-cli)
+          # and the confidential client's ESO secret, in `keycloak`.
+          - name: kind-agentregistry-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentregistry/manifests
+            directoryInclude: keycloak-client.yaml
+          - name: kind-agentregistry-db
+            namespace: agentregistry
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/cloudnative-pg-cluster
+            releaseName: agentregistry-db
+            valuesFile: infrastructure/environments/kind/agentregistry/db-cluster-values.yaml
+          - name: kind-agentregistry-server
+            namespace: agentregistry
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/agentregistry
+            releaseName: agentregistry
+            valuesFile: infrastructure/environments/kind/agentregistry/agentregistry-values.yaml
+          - name: kind-agentregistry-oauth2-proxy
+            namespace: agentregistry
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentregistry/manifests
+            directoryInclude: oauth2-proxy.yaml
+          # Routes + NetworkPolicies: every backend Service must exist first.
+          - name: kind-agentregistry-networking
+            namespace: agentregistry
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentregistry/manifests
+            directoryInclude: networking.yaml
+          # OPTIONAL cross-tier integrations, LAST and one per element: a missing
+          # agentgateway / kagent / monitoring tier degrades only its element.
+          # REST API + registry MCP routes and policies on the East/West agentgateway
+          # (Keycloak JWT + realm roles; Substrate actor JWT for kagent agents).
+          - name: kind-agentregistry-agentgateway
+            namespace: agentregistry
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentregistry/manifests
+            directoryInclude: agentgateway.yaml
+          # RemoteMCPServer + sample catalog Agent, delivered into `kagent`.
+          - name: kind-agentregistry-kagent
+            namespace: kagent
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/agentregistry/manifests
+            directoryInclude: kagent.yaml
+          # ServiceMonitor + alert — rendered only if the monitoring tier's CRDs
+          # exist (Capabilities guard).
+          - name: kind-agentregistry-monitoring
+            namespace: agentregistry
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/products/agentregistry/monitoring
+            releaseName: agentregistry-monitoring
+  template:
+    metadata:
+      name: kind-agentregistry-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: agentregistry
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

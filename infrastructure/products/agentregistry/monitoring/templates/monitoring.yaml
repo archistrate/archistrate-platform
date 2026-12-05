@@ -1,0 +1,46 @@
+{{- /*
+Rendered only when the Prometheus Operator CRDs exist (monitoring tier
+deployed). Argo CD passes the destination cluster's API versions to Helm, so
+without the monitoring tier this chart renders no objects and the element stays
+Synced/Healthy; once the CRDs appear, the next refresh adds everything below.
+The server's NetworkPolicy (manifests/networking.yaml) admits the Prometheus
+pods on :8080.
+*/ -}}
+{{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor" }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: agentregistry
+  namespace: {{ .Release.Namespace }}
+  labels:
+    release: {{ .Values.releaseLabel }}
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agentregistry
+      app.kubernetes.io/instance: agentregistry
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.interval }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: agentregistry
+  namespace: {{ .Release.Namespace }}
+  labels:
+    release: {{ .Values.releaseLabel }}
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  groups:
+    - name: agentregistry
+      rules:
+        - alert: AgentRegistryDown
+          expr: absent(up{namespace="{{ .Release.Namespace }}", service="agentregistry"} == 1)
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: No Agent Registry server is up; the catalog UI, API and registry MCP server are unavailable.
+{{- end }}

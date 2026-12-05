@@ -82,6 +82,7 @@ Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
    | `devenv-dev/polaris` | `root-client-secret` (Polaris root principal, realm POLARIS), `token-broker-private.pem` + `token-broker-public.pem` (RSA pair signing Polaris tokens — PEM with newlines; generate with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`) |
    | `devenv-dev/spark` | `spark-oidc-client-secret` (Keycloak `spark` client = Polaris credential + Kafka SASL password), `spark-history-oidc-client-secret`, `spark-history-cookie-secret` (16/24/32 bytes) |
    | `devenv-dev/jaeger` | `oidc-client-secret` (Keycloak `jaeger` client — feeds both the client and `jaeger-oauth2-proxy`), `cookie-secret` (oauth2-proxy, 16/24/32 bytes) |
+   | `devenv-dev/agentregistry` | `oidc-client-secret` (Keycloak `agentregistry` client — feeds both the client and `agentregistry-oauth2-proxy`), `cookie-secret` (oauth2-proxy, 16/24/32 bytes) |
 
    Example:
    ```bash
@@ -178,6 +179,16 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
   dev` on an existing realm (`jaeger-viewer` / `jaeger-users`). Sampling is 10%
   at the trace roots (kgateway, agentgateway, substrate); retention 7 days (ISM
   `platform-jaeger-retention`).
+
+- **Agent Registry** ([platforms/agentregistry](../../../platforms/agentregistry/README.md)):
+  seed AWS SM `devenv-dev/agentregistry`, route `agentregistry.dev.example.com`
+  (listener certificate + Route53), mirror `agentregistry-server:v0.4.0` into
+  ECR (Terraform creates the repo), and keep `dev-agentgateway.yaml` in the
+  include list (the UI's `/v0` API calls are served through agentgateway). Run
+  `scripts/bootstrap/sync-keycloak-realm.sh dev` on an existing realm
+  (`agentregistry-user`/`-publisher`, `agentregistry-users`/`-admins`, and the
+  `agentregistry-cli` device grant). No backups are configured for
+  `agentregistry-db` yet (same as the other dev/prod CNPG databases).
 
 - `*.dev.example.com` → your real domain; the ECR account id `111122223333` →
   your account; `us-east-1` → your region (also `s3.client.default.region` in

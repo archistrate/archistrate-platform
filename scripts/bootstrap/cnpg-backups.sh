@@ -50,6 +50,7 @@ kind-kagent-db|kagent-system|kagent-db
 kind-monitoring-grafana-db|monitoring|grafana-db
 kind-polaris-db|polaris|polaris-db
 kind-substrate-db|ate-system|substrate-db
+kind-agentregistry-db|agentregistry|agentregistry-db
 "
 
 die() { echo "Error: $*" >&2; exit 1; }

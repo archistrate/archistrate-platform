@@ -1,0 +1,308 @@
+# ---------------------------------------------------------------------------
+# Agent Registry behind the agentgateway East/West Gateway — wave 3.
+# Product-owned routes: they live in `agentregistry` and attach to the shared
+# Gateway agentgateway/agentgateway (listener allowedRoutes: All). The server
+# has NO authentication of its own, so these policies ARE its access control;
+# networking.yaml makes agentgateway the only way to its API and MCP ports.
+# Recipe: infrastructure/IDENTITIES.md §7.5 (steps 1-8).
+#
+# 1. REST API (/v0) — who may read and who may change the catalog.
+#      agentregistry-api           Host agentregistry.local, /v0/...  (edge:
+#                                  agentregistry-oauth2-proxy forwards the
+#                                  user's token, oauth2-proxy.yaml)
+#      agentregistry-api-internal  /agentregistry/v0/... -> /v0/...  (in-cluster
+#                                  clients, e.g. a CI job running
+#                                  `arctl --registry-url http://agentgateway.
+#                                  agentgateway.svc.cluster.local:8080/agentregistry`)
+#    AuthN: the Gateway-wide keycloak-jwt (Strict). AuthZ (agentregistry-api):
+#      GET/HEAD/OPTIONS  realm role agentregistry-user
+#      anything else     realm role agentregistry-publisher (publish, apply,
+#                        edit, delete, deploy)
+#    Realm roles arrive in `groups` via the microprofile-jwt scope.
+#
+# 2. Registry MCP server (read-only tools over the catalog), two routes because
+#    each trusts a different issuer and jwtAuthentication.mcp (OAuth discovery)
+#    allows exactly one provider:
+#      /mcp/agentregistry         Keycloak principals (people, M2M clients)
+#                                 with realm role agentregistry-user
+#      /mcp/actors/agentregistry  kagent agents: Substrate Actor JWT (issuer
+#                                 https://idp.ate-system.svc, audience
+#                                 `agentregistry`, atespace `kagent`), minted
+#                                 and injected by substrate's egress gateway
+#                                 (RemoteMCPServer spec.actorJwt, kagent.yaml)
+#    agentregistry-mcp-tools pins the tool/prompt allow-list to today's
+#    read-only set, so a future upstream write tool is never exposed silently.
+#    No token is forwarded to the MCP server (it validates nothing).
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agentregistry-api
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      namespace: agentgateway
+      sectionName: http
+  # oauth2-proxy passes the edge Host header through (pass-host-header).
+  hostnames:
+    - agentregistry.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v0
+      timeouts:
+        request: 60s
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: agentregistry
+          port: 12121
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agentregistry-api-internal
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      namespace: agentgateway
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /agentregistry/v0
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /v0
+      timeouts:
+        request: 60s
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: agentregistry
+          port: 12121
+          weight: 1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agentregistry-api
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: agentregistry-api
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: agentregistry-api-internal
+  traffic:
+    authorization:
+      action: Allow
+      policy:
+        # Any matching expression allows the request (OR).
+        matchExpressions:
+          - "request.method in ['GET', 'HEAD', 'OPTIONS'] && 'agentregistry-user' in jwt.groups"
+          - "'agentregistry-publisher' in jwt.groups"
+---
+# ===========================================================================
+# Registry MCP server (:31313, Streamable HTTP; handler mounted at every path).
+# ===========================================================================
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: agentregistry-mcp
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  mcp:
+    targets:
+      - name: agentregistry
+        static:
+          host: agentregistry.agentregistry.svc.cluster.local
+          port: 31313
+          path: /mcp
+          protocol: StreamableHTTP
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agentregistry-mcp-tools
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  targetRefs:
+    - group: agentgateway.dev
+      kind: AgentgatewayBackend
+      name: agentregistry-mcp
+  backend:
+    mcp:
+      authorization:
+        action: Allow
+        policy:
+          # agentregistry v0.4.0 tools/list + prompts/list (all read-only).
+          # Re-check on every upgrade (UPGRADING.md "Agent Registry").
+          matchExpressions:
+            - >-
+              has(mcp.tool) && mcp.tool.name in [
+              'list_agents', 'get_agent', 'list_servers', 'get_server',
+              'list_skills', 'get_skill', 'list_prompts', 'get_prompt',
+              'list_models', 'get_model', 'list_plugins', 'get_plugin',
+              'list_deployments', 'get_deployment', 'list_runtimes', 'get_runtime',
+              'registry_health', 'registry_version']
+            - "has(mcp.prompt) && mcp.prompt.name in ['search_registry', 'registry_overview']"
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agentregistry-mcp
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      namespace: agentgateway
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mcp/agentregistry
+      timeouts:
+        request: 120s
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: agentregistry-mcp
+          weight: 1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agentregistry-mcp-access
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: agentregistry-mcp
+  traffic:
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - "'agentregistry-user' in jwt.groups"
+---
+# JWKS of substrate's actor-identity issuer, verified with the
+# substrate-ca-bundle ConfigMap trust-manager copies into this namespace
+# (label platform.devenv/substrate-trust-bundle, prereq/namespaces.yaml).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: substrate-idp
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  static:
+    host: idp.ate-system.svc.cluster.local
+    port: 443
+  policies:
+    tls:
+      sni: idp.ate-system.svc
+      verifySubjectAltNames:
+        - idp.ate-system.svc
+      caCertificateRefs:
+        - kind: ConfigMap
+          name: substrate-ca-bundle
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agentregistry-mcp-actors
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      namespace: agentgateway
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mcp/actors/agentregistry
+      timeouts:
+        request: 120s
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: agentregistry-mcp
+          weight: 1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agentregistry-mcp-actors
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: agentregistry-mcp-actors
+  traffic:
+    # Replaces (not merges with) the Gateway-wide keycloak-jwt for this route.
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: https://idp.ate-system.svc
+          # Must equal RemoteMCPServer spec.actorJwt.audiences (kagent.yaml).
+          audiences:
+            - agentregistry
+          validation:
+            requiredClaims: ["exp", "sub", "aud"]
+          jwks:
+            remote:
+              backendRef:
+                group: agentgateway.dev
+                kind: AgentgatewayBackend
+                name: substrate-idp
+              jwksPath: openid/v1/jwks
+              cacheDuration: 5m
+    authorization:
+      action: Allow
+      policy:
+        # Actors of the `kagent` atespace only (sub actor/<atespace>/<actor>);
+        # worker-for-actor/... tokens share the signing keys and are rejected.
+        matchExpressions:
+          - "jwt.sub.startsWith('actor/kagent/')"

@@ -59,6 +59,7 @@ mkdir -p \
     "$LOCAL_MOUNT/grafana-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-2" \
+    "$LOCAL_MOUNT/agentregistry-db-data/instance-1" \
     "$LOCAL_MOUNT/rustfs-data"
 # Let the non-root pod UIDs create their data inside these mounts. Done here —
 # before any pod starts and while you still own these freshly-created dirs (so
@@ -82,6 +83,7 @@ chmod 777 \
     "$LOCAL_MOUNT/grafana-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-2" \
+    "$LOCAL_MOUNT/agentregistry-db-data/instance-1" \
     "$LOCAL_MOUNT/rustfs-data"
 
 # Wipe persisted local data that cannot survive a from-scratch recreate. The pods
@@ -93,7 +95,8 @@ chmod 777 \
 #     mismatches persisted metadata -> "Invalid cluster.id".
 #   * Argo Events JetStream persists NATS peer/cluster identity a fresh EventBus
 #     mismatches -> NATS CrashLoop.
-#   * CNPG databases (keycloak, kagent, polaris, grafana, substrate): a fresh
+#   * CNPG databases (keycloak, kagent, polaris, grafana, substrate,
+#     agentregistry): a fresh
 #     Cluster cannot reuse another cluster's PGDATA. Their DATA is not lost:
 #     every cluster continuously archives to RustFS (Barman Cloud plugin), and
 #     scripts/argocd/deploy-applicationsets.sh restores each one from its newest
@@ -118,7 +121,8 @@ docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c "
          /data/opensearch-data/node-0/* /data/opensearch-data/node-1/* /data/opensearch-data/node-2/* \
          /data/polaris-db-data/instance-1/* \
          /data/grafana-db-data/instance-1/* \
-         /data/substrate-db-data/instance-1/* /data/substrate-db-data/instance-2/*" 2>/dev/null || true
+         /data/substrate-db-data/instance-1/* /data/substrate-db-data/instance-2/* \
+         /data/agentregistry-db-data/instance-1/*" 2>/dev/null || true
 
 # --- Host kernel prerequisite: vm.max_map_count (OpenSearch) ----------------
 # kind nodes share the HOST kernel and vm.max_map_count is not namespaced, so
@@ -177,6 +181,7 @@ fill_mount /opt/polaris-db-data/instance-1 "$LOCAL_MOUNT/polaris-db-data/instanc
 fill_mount /opt/grafana-db-data/instance-1 "$LOCAL_MOUNT/grafana-db-data/instance-1"
 fill_mount /opt/substrate-db-data/instance-1 "$LOCAL_MOUNT/substrate-db-data/instance-1"
 fill_mount /opt/substrate-db-data/instance-2 "$LOCAL_MOUNT/substrate-db-data/instance-2"
+fill_mount /opt/agentregistry-db-data/instance-1 "$LOCAL_MOUNT/agentregistry-db-data/instance-1"
 fill_mount /opt/rustfs-data "$LOCAL_MOUNT/rustfs-data"
 
 # --- Node-level GHCR auth (kubelet config.json) -----------------------------

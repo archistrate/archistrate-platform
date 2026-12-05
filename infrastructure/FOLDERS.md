@@ -177,6 +177,14 @@ infrastructure/
                               #   (edge ListenerPolicy) + ReferenceGrants
           certificates.yaml  external-secrets.yaml  keycloak-client.yaml
           oauth2-proxy.yaml  networking.yaml
+      agentregistry/          # Agent Registry (no operator -> single namespace `agentregistry`):
+                              #   server + oauth2-proxy + app-owned CNPG DB
+        agentregistry-values.yaml  db-cluster-values.yaml
+        manifests/
+          prereq/             # namespace (trust-bundle labels), Argo CD RBAC, DB StorageClass/PV
+          external-secrets.yaml  keycloak-client.yaml  oauth2-proxy.yaml  networking.yaml
+          agentgateway.yaml   # /v0 API + registry MCP routes/policies on the East/West gateway
+          kagent.yaml         # RemoteMCPServer (actor JWT) + sample Agent, delivered into `kagent`
       spark/                  # Spark operator (spark-system) + platform data plane (spark)
         operator-values.yaml
         manifests/
@@ -219,6 +227,7 @@ charts/
   argo-workflows/
   cert-manager/
   cloudnative-pg-operator/
+  agentregistry/            # Agent Registry server (bundled Postgres disabled)
   cloudnative-pg-cluster/
   external-secrets/
   kagent/
@@ -259,6 +268,7 @@ images/
   agentgateway/
   argo-cd/
   argo-events/
+  agentregistry/            # Agent Registry server (mirrored)
   argo-workflows/
   cert-manager/
   cloudnative-pg-operator/
@@ -355,6 +365,8 @@ products/
   jaeger/
     monitoring/             # tiny Helm chart: ServiceMonitors, PrometheusRule, Prometheus ingress
                             #   for the Monitor tab — rendered only when the CRDs exist
+  agentregistry/
+    monitoring/             # tiny Helm chart: ServiceMonitor + alert, rendered only when the CRDs exist
   postgres/
 ```
 

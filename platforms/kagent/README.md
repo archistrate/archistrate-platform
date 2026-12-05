@@ -285,14 +285,19 @@ spec:
   runtime holds only a placeholder, and no secret or shared service account
   exists.
 - The relying route must trust substrate's issuer. The opensearch tier's
-  `/mcp/actors/*` route (`opensearch-mcp-actors`) accepts only substrate tokens
-  for the `kagent` atespace. See
+  `/mcp/actors/*` route (`opensearch-mcp-actors`) and the agentregistry tier's
+  (`agentregistry-mcp-actors`, audience `agentregistry`,
+  [platforms/agentregistry §7](../agentregistry/README.md#7-kagent-and-agent-substrate))
+  accept only substrate tokens for the `kagent` atespace. See
   [platforms/substrate §4.1](../substrate/README.md#41-per-agent-identity-actor-jwts-for-downstream-services).
 - `actorJwt` disables controller-side tool discovery: the runtime discovers
   tools with its own identity, so these servers show no catalog in the UI.
-- All actorJwt RemoteMCPServers on the same origin (`agentgateway:8080`) must
-  use **identical** `actorJwt` settings, because substrate injects one token
-  per origin and header.
+- All actorJwt RemoteMCPServers **one Agent uses** on the same origin
+  (`agentgateway:8080`) must use **identical** `actorJwt` settings, because
+  substrate injects one token per origin and header (kagent checks each
+  Agent's egress grant). Servers with different audiences (`opensearch`,
+  `agentregistry`) therefore belong to different Agents, or all get the same
+  audience list.
 - It replaces the 0.x-era `kagent-agentgateway-egress` proxy (a shared
   `service-account-kagent` Keycloak identity), which has been removed. The
   `kagent` Keycloak client is browser-SSO only (STANDARD).

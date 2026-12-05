@@ -1,0 +1,123 @@
+# ---------------------------------------------------------------------------
+# agentregistry-owned Keycloak OIDC clients (+ the confidential client's
+# ESO-sourced secret).
+#
+# The agentregistry tier owns its OWN client registrations (not the shared
+# realm import), delivered by the agentregistry ApplicationSet
+# (kind-agentregistry-keycloak-client) into the `keycloak` namespace — the only
+# place the Keycloak operator reconciles clients (keycloakCRName +
+# namespace-local auth.secretRef).
+#
+#   agentregistry      CONFIDENTIAL, STANDARD flow — browser SSO through
+#                      agentregistry-oauth2-proxy (https://agentregistry.local).
+#                      Its secret comes from the SAME vault entry oauth2-proxy
+#                      reads (agentregistry-local-vault/
+#                      agentregistry-oidc-client-secret in `agentregistry`),
+#                      via a keycloak-namespace SecretStore whose SA is granted
+#                      read on that vault by external-secrets.yaml.
+#   agentregistry-cli  PUBLIC, DEVICE flow — `arctl` users obtain a Keycloak
+#                      access token (scope microprofile-jwt) with
+#                      scripts/agentregistry/agentregistry-token.sh and pass it
+#                      as ARCTL_API_TOKEN. oauth2-proxy accepts it as a bearer
+#                      token (azp = agentregistry-cli) and agentgateway checks
+#                      it again. scripts/bootstrap/sync-keycloak-realm.sh
+#                      enables the device grant (the operator ignores DEVICE).
+#
+# AUTHZ (realm roles in the `groups` claim of the built-in microprofile-jwt
+# scope; keycloak/manifests/realm-import.yaml):
+#   agentregistry-user       sign in, browse, read API, registry MCP server
+#                            (group agentregistry-users; also in -admins)
+#   agentregistry-publisher  publish / edit / delete / deploy (any non-GET API
+#                            call; group agentregistry-admins)
+# The server itself authorizes nothing: oauth2-proxy and agentgateway enforce
+# these (oauth2-proxy.yaml, agentgateway.yaml).
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets-agentregistry-keycloak
+  namespace: keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: agentregistry-keycloak-local
+  namespace: keycloak
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: agentregistry
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: external-secrets-agentregistry-keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agentregistry-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: agentregistry-keycloak-local
+    kind: SecretStore
+  target:
+    name: agentregistry-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: agentregistry-local-vault
+        property: agentregistry-oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (the CRD has no clientId field).
+  name: agentregistry
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Agent Registry
+    enabled: true
+    appUrl: "https://agentregistry.local"
+    auth:
+      method: client-secret
+      secretRef:
+        name: agentregistry-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      - "https://agentregistry.local/oauth2/callback"
+    webOrigins:
+      - "https://agentregistry.local"
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # Public client (no `auth`): CLI device-authorization login, e.g.
+  #   export ARCTL_API_TOKEN=$(scripts/agentregistry/agentregistry-token.sh)
+  name: agentregistry-cli
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: Agent Registry CLI (arctl)
+    enabled: true
+    loginFlows:
+      - DEVICE

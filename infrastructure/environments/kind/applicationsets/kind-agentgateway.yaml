@@ -31,6 +31,10 @@
 # tiers ship the reader RoleBindings) — keep kind-kagent.yaml and
 # kind-opensearch.yaml in applicationSets.include, or drop these two elements.
 #
+# Consumers that serve THROUGH this Gateway (removing it breaks them):
+# kind-agentregistry.yaml (the UI's /v0 API calls + registry MCP routes), plus
+# the kagent controller API and the opensearch MCP routes.
+#
 # Single privileged `kind` project: agentgateway legitimately creates cluster-
 # scoped resources (its CRDs, the controller ClusterRole/ClusterRoleBinding, the
 # GatewayClass), so it is NOT given a scoped tenant project like keycloak.

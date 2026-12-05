@@ -1,0 +1,154 @@
+# ---------------------------------------------------------------------------
+# agentregistry-oauth2-proxy (kind) — Keycloak sign-in in front of the Agent
+# Registry UI and REST API (the OSS server has no authentication of its own).
+#
+# Request path (browser):
+#   browser -> kgateway `distributed-gateway` (TLS, https://agentregistry.local)
+#     -> agentregistry-oauth2-proxy :4180 (Keycloak OIDC, client `agentregistry`;
+#        only realm role agentregistry-user may sign in)
+#     -> /v0/...  agentgateway East/West (Host agentregistry.local): Keycloak JWT
+#                 (Gateway-wide keycloak-jwt, Strict) + realm-role authz per
+#                 HTTP method (agentgateway.yaml) -> agentregistry :12121
+#     -> else     agentregistry :12121 (UI pages/assets and the server's
+#                 read-only /health, /ping, /metrics, /docs; every mutating
+#                 endpoint lives under /v0, and /logging is localhost-only)
+# oauth2-proxy forwards the session's Keycloak ID token as
+# `Authorization: Bearer` (pass-authorization-header), so agentgateway
+# authorizes the USER on every API call; the cookie is refreshed before
+# Keycloak's 5m token expiry because agentgateway rejects expired JWTs.
+#
+# Request path (CLI): `arctl --registry-url https://agentregistry.local` with
+# ARCTL_API_TOKEN = a Keycloak access token from the public client
+# agentregistry-cli (scripts/agentregistry/agentregistry-token.sh). oauth2-proxy
+# verifies it (skip-jwt-bearer-tokens; issuer, signature, azp, realm role) and
+# forwards it unchanged; agentgateway verifies it again.
+#
+# NetworkPolicy (networking.yaml) admits :4180 only from kgateway-system and
+# the server's :8080 only from this proxy, agentgateway and Prometheus.
+# kind: 1 replica; dev/prod: 2 + PDB.
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentregistry-oauth2-proxy
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/name: agentregistry-oauth2-proxy
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agentregistry-oauth2-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agentregistry-oauth2-proxy
+        app.kubernetes.io/part-of: agentregistry-platform
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: oauth2-proxy
+          # Mirrored oauth2-proxy (images/kagent/images.yaml).
+          image: ghcr.io/senglehardt/images/oauth2-proxy:v7.15.6
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: OAUTH2_PROXY_PROVIDER
+              value: oidc
+            # Resolved in-cluster via the CoreDNS iam.local rewrite (deploy-kgateway.sh).
+            - name: OAUTH2_PROXY_OIDC_ISSUER_URL
+              value: https://iam.local/realms/platform
+            - name: OAUTH2_PROXY_REDIRECT_URL
+              value: https://agentregistry.local/oauth2/callback
+            # Longest prefix wins: the REST API goes through agentgateway.
+            - name: OAUTH2_PROXY_UPSTREAMS
+              value: http://agentregistry:12121/,http://agentgateway.agentgateway.svc.cluster.local:8080/v0/
+            - name: OAUTH2_PROXY_HTTP_ADDRESS
+              value: 0.0.0.0:4180
+            - name: OAUTH2_PROXY_EMAIL_DOMAINS
+              value: "*"
+            # microprofile-jwt carries realm roles in the `groups` claim.
+            - name: OAUTH2_PROXY_SCOPE
+              value: openid profile email microprofile-jwt
+            - name: OAUTH2_PROXY_OIDC_GROUPS_CLAIM
+              value: groups
+            - name: OAUTH2_PROXY_ALLOWED_GROUPS
+              value: agentregistry-user
+            # Forward the session's (or the bearer's) token to agentgateway.
+            - name: OAUTH2_PROXY_PASS_AUTHORIZATION_HEADER
+              value: "true"
+            - name: OAUTH2_PROXY_COOKIE_REFRESH
+              value: 4m
+            # arctl: accept Keycloak bearer tokens of this client or the public
+            # CLI client (Keycloak puts the client in `azp`, not `aud`).
+            - name: OAUTH2_PROXY_SKIP_JWT_BEARER_TOKENS
+              value: "true"
+            - name: OAUTH2_PROXY_OIDC_AUDIENCE_CLAIMS
+              value: aud,azp
+            - name: OAUTH2_PROXY_OIDC_EXTRA_AUDIENCES
+              value: agentregistry-cli
+            # An invalid bearer gets 403, not an HTML login redirect.
+            - name: OAUTH2_PROXY_BEARER_TOKEN_LOGIN_FALLBACK
+              value: "false"
+            - name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD
+              value: S256
+            - name: OAUTH2_PROXY_COOKIE_SECURE
+              value: "true"
+            - name: OAUTH2_PROXY_COOKIE_NAME
+              value: _agentregistry_oauth2_proxy
+            - name: OAUTH2_PROXY_REVERSE_PROXY
+              value: "true"
+            - name: OAUTH2_PROXY_SKIP_PROVIDER_BUTTON
+              value: "true"
+            - name: OAUTH2_PROXY_SILENCE_PING_LOGGING
+              value: "true"
+            - name: OAUTH2_PROXY_UPSTREAM_TIMEOUT
+              value: 60s
+            # KIND ONLY: iam.local uses the self-signed kgateway dev cert.
+            - name: OAUTH2_PROXY_SSL_INSECURE_SKIP_VERIFY
+              value: "true"
+            - name: OAUTH2_PROXY_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: agentregistry-oauth2-proxy, key: client-id } }
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: agentregistry-oauth2-proxy, key: client-secret } }
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom: { secretKeyRef: { name: agentregistry-oauth2-proxy, key: cookie-secret } }
+          ports:
+            - name: http
+              containerPort: 4180
+              protocol: TCP
+          readinessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentregistry-oauth2-proxy
+  namespace: agentregistry
+  labels:
+    app.kubernetes.io/name: agentregistry-oauth2-proxy
+    app.kubernetes.io/part-of: agentregistry-platform
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: agentregistry-oauth2-proxy
+  ports:
+    - name: http
+      protocol: TCP
+      port: 4180
+      targetPort: http

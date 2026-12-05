@@ -1,0 +1,83 @@
+# ---------------------------------------------------------------------------
+# Agent Registry server — chart values (kind).
+#
+# Chart: infrastructure/charts/agentregistry (vendored from
+# oci://ghcr.io/agentregistry-dev/agentregistry/charts, registry.yaml).
+# Delivered by kind-agentregistry as `kind-agentregistry-server` at wave 1,
+# after its database (wave 0). One stateless Deployment serving:
+#   :8080  (Service port 12121, `http`)  embedded web UI, REST API /v0/...,
+#          /health, /ping, /metrics
+#   :31313 (Service port 31313, `mcp`)   read-only registry MCP server
+#          (Streamable HTTP; list/get/search tools over the catalog)
+#
+# AUTHENTICATION: the OSS server has NONE (pluggable AuthnProvider only for
+# integrators) and authorizes nothing. It is therefore NEVER reachable
+# directly — NetworkPolicies (manifests/networking.yaml) admit only:
+#   * agentregistry-oauth2-proxy (UI pages/assets; Keycloak SSO),
+#   * agentgateway (REST API and MCP; Keycloak or Substrate actor JWT + realm
+#     role / atespace authorization, manifests/agentgateway.yaml),
+#   * Prometheus (/metrics).
+#
+# KUBERNETES API: none. agentregistry 0.4.0 deploys agents/MCP servers by
+# writing kagent `kagent.dev/v1alpha2` + kmcp CRDs, which kagent 1.0 (api.kagent
+# .dev/v1alpha3, Substrate) no longer serves. So no Runtime is registered, the
+# chart's RBAC (by default CLUSTER-WIDE create/delete on Secrets, Deployments,
+# Services, ConfigMaps) is disabled, and no ServiceAccount token is mounted.
+# Revisit when upstream supports kagent 1.0 (platforms/agentregistry/README.md).
+# ---------------------------------------------------------------------------
+fullnameOverride: agentregistry
+
+image:
+  # GHCR mirror (images/agentregistry/images.yaml); tag pinned explicitly.
+  registry: ghcr.io
+  repository: senglehardt/images
+  name: agentregistry-server
+  tag: "v0.4.0"
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+config:
+  serverAddress: ":8080"
+  agentRegistryMcpPort: "31313"
+
+extraEnvVars:
+  - name: AGENT_REGISTRY_LOG_LEVEL
+    value: info
+  # Read-only MCP Registry v0.1 compatibility API (/v0.1/servers): anonymous
+  # and cross-namespace upstream; keep it off until a client needs it.
+  - name: AGENT_REGISTRY_MCP_REGISTRY_COMPAT_ENABLED
+    value: "false"
+  # Only the Docker (local arctl) and Kubernetes runtimes exist; neither is
+  # usable here (see header). "kubernetes" is the chart default.
+  - name: AGENT_REGISTRY_PLATFORM_MODE
+    value: kubernetes
+
+# No Kubernetes API access (see header).
+rbac:
+  enabled: false
+serviceAccount:
+  create: true
+  automountServiceAccountToken: false
+automountServiceAccountToken: false
+
+database:
+  postgres:
+    type: external
+    external:
+      # CNPG-generated (db-cluster-values.yaml): postgresql://agentregistry:...@
+      # agentregistry-db-rw.agentregistry:5432/agentregistry
+      secretRef:
+        name: agentregistry-db-app
+        key: uri
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+podLabels:
+  app.kubernetes.io/part-of: agentregistry-platform
