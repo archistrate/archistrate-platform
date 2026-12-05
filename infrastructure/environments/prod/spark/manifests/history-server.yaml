@@ -4,7 +4,7 @@
 # The Spark UI of EVERY platform application (finished AND running: rolling
 # event logs are replayed incrementally) — the canonical Spark dashboard. Apps
 # write event logs to spark.eventLog.dir (platform defaults:
-# file:///lakehouse/spark-events on kind, s3a://<bucket>/spark-events on EKS);
+# s3a://lakehouse/spark-events on kind (shared RustFS), s3a://<bucket>/spark-events on EKS);
 # this Deployment replays them. Running drivers' own UIs are NOT published at
 # the edge (one route per ephemeral driver would bypass SSO); use the History
 # Server, or `kubectl -n spark port-forward <driver-pod> 4040` for live debug.

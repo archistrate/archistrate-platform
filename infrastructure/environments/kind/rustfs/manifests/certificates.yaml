@@ -1,0 +1,37 @@
+# ---------------------------------------------------------------------------
+# RustFS server certificate (kind) — HTTPS on the S3 API (:9000) and console
+# (:9001), like AWS S3's HTTPS-only endpoints. Issued by the platform internal
+# CA (cert-manager tier, ClusterIssuer platform-internal-ca); clients verify it
+# with the trust-manager bundle platform-ca-bundle (ConfigMap, or the Secret of
+# the same name for clients that need a Secret, e.g. the Barman ObjectStore).
+# The chart mounts tls.crt/tls.key as /opt/tls/rustfs_{cert,key}.pem and hot-
+# reloads renewals (RUSTFS_TLS_RELOAD_INTERVAL).
+# ---------------------------------------------------------------------------
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: rustfs-tls
+  namespace: rustfs
+spec:
+  secretName: rustfs-tls
+  commonName: rustfs-svc.rustfs.svc.cluster.local
+  dnsNames:
+    - rustfs-svc
+    - rustfs-svc.rustfs
+    - rustfs-svc.rustfs.svc
+    - rustfs-svc.rustfs.svc.cluster.local
+  duration: 2160h # 90d
+  renewBefore: 720h # 30d
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS8
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca

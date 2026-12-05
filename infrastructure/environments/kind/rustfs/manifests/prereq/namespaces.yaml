@@ -1,0 +1,20 @@
+# ---------------------------------------------------------------------------
+# rustfs — GitOps prerequisite bundle (Argo CD sync-wave "-2"; namespaces
+# "-3"). Applied by the kind-rustfs ApplicationSet's prereq element first:
+#   rustfs  the platform-shared S3-compatible object store (RustFS, standalone)
+#           and its IAM provisioning Job. No operator and no CRDs, so there is
+#           no rustfs-system namespace.
+# kind only: dev/prod use AWS S3 (Terraform buckets + Pod Identity) instead.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rustfs
+  labels:
+    kubernetes.io/metadata.name: rustfs
+    app.kubernetes.io/part-of: rustfs-platform
+    # trust-manager writes platform-ca-bundle here (rustfs-iam Job, kgateway
+    # BackendTLSPolicy for the console).
+    platform.devenv/trust-bundle: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

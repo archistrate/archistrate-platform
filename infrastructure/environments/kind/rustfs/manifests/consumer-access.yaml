@@ -1,0 +1,87 @@
+# ---------------------------------------------------------------------------
+# Consumer access to the RustFS IAM vault (kind) — the analog of the
+# per-workload IAM role trust in dev/prod (Terraform Pod Identity).
+#
+# ONLY the static IAM users (iam.yaml `user:` lines) — every other consumer
+# uses web identity and has no key at all. Each such tier runs its own ESO
+# ServiceAccount `external-secrets-rustfs`
+# + SecretStore `rustfs-iam` (its <tier>/manifests/rustfs-credentials.yaml).
+# Here, in `rustfs`, that identity is granted `get` on EXACTLY its IAM user's
+# vault Secret (resourceNames) — never the root keys or another user's key.
+# Keycloak's ESO identity gets the console client secret the same way.
+# ---------------------------------------------------------------------------
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rustfs-iam-polaris-reader
+  namespace: rustfs
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+    resourceNames: ["rustfs-iam-polaris-local-vault"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rustfs-iam-polaris-reader
+  namespace: rustfs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rustfs-iam-polaris-reader
+subjects:
+  - kind: ServiceAccount
+    name: external-secrets-rustfs
+    namespace: polaris
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rustfs-iam-argo-workflows-reader
+  namespace: rustfs
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+    resourceNames: ["rustfs-iam-argo-workflows-local-vault"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rustfs-iam-argo-workflows-reader
+  namespace: rustfs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rustfs-iam-argo-workflows-reader
+subjects:
+  - kind: ServiceAccount
+    name: external-secrets-rustfs
+    namespace: argo-workflows-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rustfs-oidc-keycloak-reader
+  namespace: rustfs
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+    resourceNames: ["rustfs-oidc-local-vault"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rustfs-oidc-keycloak-reader
+  namespace: rustfs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rustfs-oidc-keycloak-reader
+subjects:
+  - kind: ServiceAccount
+    name: external-secrets-rustfs
+    namespace: keycloak

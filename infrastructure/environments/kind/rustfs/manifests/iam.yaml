@@ -1,0 +1,226 @@
+# ---------------------------------------------------------------------------
+# RustFS IAM as code (kind) — buckets, IAM policies and workload identities.
+#
+# The kind analog of the Terraform S3 buckets + IAM in dev/prod
+# (infrastructure/terraform/modules/platform). grants.txt, one line per
+# principal: "<principal> <bucket> <prefixes|*> <access>"
+#   sa:<namespace>:<serviceaccount>
+#       WEB IDENTITY — the kind analog of EKS IRSA / Pod Identity. The pod
+#       mounts a projected ServiceAccount token (audience rustfs-sts) and its
+#       AWS SDK calls STS AssumeRoleWithWebIdentity on RustFS for 1h
+#       credentials. RustFS trusts the cluster's ServiceAccount issuer
+#       (rustfs-values.yaml, provider `k8s`) and maps the token's `sub`
+#       (system:serviceaccount:<ns>:<sa>) to the policy OF THE SAME NAME
+#       generated here. No keys exist anywhere.
+#   user:<name>
+#       Static least-privilege IAM user (secret key from vault Secret
+#       rustfs-iam-<name>-local-vault) — ONLY for clients that cannot use web
+#       identity: Polaris (RustFS lets only permanent users call AssumeRole,
+#       which Polaris needs to vend table-scoped credentials) and the Argo
+#       Workflows executor (cannot mount a projected token).
+#   prefixes  `*` = whole bucket, else comma-separated key prefixes ("a/,b/").
+#   access    rw = list/get/put/delete (+multipart); rd = list/get/delete.
+# dirs.txt: "<bucket> <prefix>..." zero-byte directory markers (S3A treats
+# them as directories; the Spark History Server needs its log dir to exist).
+#
+# Console policies: rustfs-admin / rustfs-viewer, mapped from Keycloak realm
+# roles of the same name (`groups` claim, console SSO).
+#
+# The rustfs-iam Job reconciles this into RustFS with the `rc` admin CLI over
+# HTTPS (platform CA). Idempotent, PostSync hook on every sync. Additive only:
+# removing a line does NOT delete the bucket, policy or user.
+# To add a consumer: see platforms/rustfs/README.md "Onboarding a consumer".
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rustfs-iam-config
+  namespace: rustfs
+  labels:
+    app.kubernetes.io/part-of: rustfs-platform
+data:
+  grants.txt: |
+    # CloudNativePG Barman Cloud backups (instance pods run as SA <cluster>).
+    sa:keycloak:keycloak-db          cnpg-keycloak-db          *  rw
+    sa:kagent-system:kagent-db       cnpg-kagent-db            *  rw
+    sa:monitoring:grafana-db         cnpg-grafana-db           *  rw
+    sa:polaris:polaris-db            cnpg-polaris-db           *  rw
+    sa:ate-system:substrate-db       cnpg-substrate-db         *  rw
+    # Agent Substrate actor snapshots (object-store plugin sidecars).
+    sa:ate-system:ate-api-server     ate-snapshots             *  rw
+    sa:ate-system:atelet             ate-snapshots             *  rw
+    # OpenSearch snapshot repository platform-s3.
+    sa:opensearch:opensearch         opensearch-snapshots      *  rw
+    # Lakehouse (dev/prod: devenv-<env>-spark-lakehouse). Spark drivers +
+    # executors: Delta, event logs, checkpoints directly; Iceberg data with
+    # credentials VENDED by Polaris. History Server: event logs only.
+    sa:spark:spark                   lakehouse                 *  rw
+    sa:spark:spark-history-server    lakehouse  spark-events/     rd
+    user:polaris                     lakehouse                 *  rw
+    # Argo Workflows artifacts + archived logs.
+    user:argo-workflows              argo-workflows-artifacts  *  rw
+  dirs.txt: |
+    lakehouse warehouse/ delta/ spark-events/ checkpoints/
+  # Console administrators (Keycloak realm role rustfs-admin): the built-in
+  # consoleAdmin grant.
+  policy-rustfs-admin.json: |
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        { "Effect": "Allow", "Action": ["admin:*"] },
+        { "Effect": "Allow", "Action": ["kms:*"] },
+        { "Effect": "Allow", "Action": ["s3:*"], "Resource": ["arn:aws:s3:::*"] }
+      ]
+    }
+  # Console viewers (realm role rustfs-viewer): bucket and object LISTING only.
+  # No GetObject — backups hold database contents.
+  policy-rustfs-viewer.json: |
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Action": ["s3:ListAllMyBuckets", "s3:GetBucketLocation", "s3:ListBucket"],
+          "Resource": ["arn:aws:s3:::*"]
+        }
+      ]
+    }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rustfs-iam
+  namespace: rustfs
+  labels:
+    app.kubernetes.io/part-of: rustfs-platform
+  annotations:
+    # PostSync: after the ConfigMap above is applied and RustFS is healthy.
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: rustfs-iam
+        app.kubernetes.io/part-of: rustfs-platform
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        # Group-readable Secret volume (/users) for the non-root rc user.
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: reconcile
+          image: ghcr.io/senglehardt/images/rc:v0.1.38
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              ENDPOINT=https://rustfs-svc.rustfs.svc.cluster.local:9000
+              i=0
+              until rc alias set root "$ENDPOINT" "$RUSTFS_ACCESS_KEY" "$RUSTFS_SECRET_KEY" \
+                      --ca-bundle /ca/ca.crt >/dev/null 2>&1 \
+                    && rc admin info cluster root >/dev/null 2>&1; do
+                i=$((i + 1)); [ "$i" -ge 60 ] && { echo "RustFS not reachable"; exit 1; }
+                echo "waiting for RustFS ($i/60)"; sleep 2
+              done
+
+              for f in /config/policy-*.json; do
+                [ -e "$f" ] || continue
+                name=$(basename "$f" .json); name=${name#policy-}
+                rc admin policy create root "$name" "$f"
+              done
+
+              # One policy per principal: <bucket> [prefixes] with rw|rd access.
+              policy_json() {  # <bucket> <prefixes> <access>
+                b="$1"; p="$2"; obj='"s3:GetObject", "s3:DeleteObject"'
+                [ "$3" = rw ] && obj="$obj"', "s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"'
+                if [ "$p" = "*" ]; then
+                  list="{ \"Effect\": \"Allow\", \"Action\": [\"s3:ListBucket\", \"s3:GetBucketLocation\", \"s3:ListBucketMultipartUploads\"], \"Resource\": [\"arn:aws:s3:::$b\"] }"
+                  res="\"arn:aws:s3:::$b/*\""
+                else
+                  conds=""; res=""
+                  for x in $(echo "$p" | tr ',' ' '); do
+                    conds="$conds${conds:+, }\"${x%/}\", \"$x*\""; res="$res${res:+, }\"arn:aws:s3:::$b/$x*\""
+                  done
+                  list="{ \"Effect\": \"Allow\", \"Action\": [\"s3:GetBucketLocation\"], \"Resource\": [\"arn:aws:s3:::$b\"] },
+                        { \"Effect\": \"Allow\", \"Action\": [\"s3:ListBucket\", \"s3:ListBucketMultipartUploads\"], \"Resource\": [\"arn:aws:s3:::$b\"],
+                          \"Condition\": { \"StringLike\": { \"s3:prefix\": [$conds] } } }"
+                fi
+                printf '{ "Version": "2012-10-17", "Statement": [ %s,\n  { "Effect": "Allow", "Action": [%s], "Resource": [%s] } ] }\n' "$list" "$obj" "$res"
+              }
+
+              grep -vE '^[[:space:]]*(#|$)' /config/grants.txt | while read -r principal bucket prefixes access; do
+                rc bucket create -p "root/$bucket"
+                case "$principal" in
+                  sa:*)
+                    # Policy name == the ServiceAccount token's `sub` claim.
+                    name="system:serviceaccount:${principal#sa:}"
+                    policy_json "$bucket" "$prefixes" "$access" > /tmp/policy.json
+                    rc admin policy create root "$name" /tmp/policy.json
+                    ;;
+                  user:*)
+                    user="${principal#user:}"
+                    [ -s "/users/$user" ] || { echo "no secret key for IAM user $user (vault rustfs-iam-$user-local-vault)"; exit 1; }
+                    policy_json "$bucket" "$prefixes" "$access" > /tmp/policy.json
+                    rc admin policy create root "$user-rw" /tmp/policy.json
+                    rc admin user add root "$user" "$(cat "/users/$user")"
+                    rc admin policy attach root "$user-rw" --user "$user"
+                    ;;
+                  *) echo "bad principal: $principal"; exit 1 ;;
+                esac
+              done
+
+              grep -vE '^[[:space:]]*(#|$)' /config/dirs.txt | while read -r bucket dirs; do
+                for d in $dirs; do
+                  rc object stat "root/$bucket/$d" >/dev/null 2>&1 || rc pipe "root/$bucket/$d" </dev/null
+                done
+              done
+              echo "RustFS IAM reconciled."
+          env:
+            - name: HOME
+              value: /tmp
+            - name: RUSTFS_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: rustfs-root-credentials, key: RUSTFS_ACCESS_KEY } }
+            - name: RUSTFS_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: rustfs-root-credentials, key: RUSTFS_SECRET_KEY } }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: users
+              mountPath: /users
+              readOnly: true
+            - name: ca
+              mountPath: /ca
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: rustfs-iam-config
+        - name: users
+          secret:
+            secretName: rustfs-iam-users
+            defaultMode: 0440
+        # platform-internal-ca (trust-manager Bundle platform-ca-bundle).
+        - name: ca
+          configMap:
+            name: platform-ca-bundle

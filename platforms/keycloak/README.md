@@ -475,6 +475,31 @@ also adds the seeded `platform-admin` to `jaeger-users`. Redirect URI:
 `https://jaeger.<host>/oauth2/callback`. No break-glass user exists (Jaeger has
 none); operators can `kubectl -n jaeger port-forward svc/jaeger-query 16686`.
 
+## RustFS console SSO (product-owned client, kind only)
+
+The rustfs tier ([platforms/rustfs](../rustfs/README.md)), the kind stand-in
+for AWS S3, owns the `rustfs` `KeycloakOIDCClient`
+([environments/kind/rustfs/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/rustfs/manifests/keycloak-client.yaml)):
+confidential, STANDARD flow with PKCE, `client_secret_post`. Its secret comes
+through ESO from `rustfs-oidc-local-vault` `oidc-client-secret` (the same entry
+RustFS reads). RustFS requests the optional `microprofile-jwt` scope and uses
+each `groups` value verbatim as a RustFS IAM policy name:
+
+| Realm role (group) | RustFS console access |
+| --- | --- |
+| `rustfs-admin` (`rustfs-admins`) | policy `rustfs-admin`: every bucket, IAM, configuration |
+| `rustfs-viewer` (`rustfs-viewers`) | policy `rustfs-viewer`: list buckets and objects; no object reads (backups hold database contents) |
+| none | signs in, but every request is denied |
+
+The kind realm import adds the roles, groups and `scopeMappings` and puts the
+seeded `platform-admin` in `rustfs-admins`. Redirect URI:
+`https://rustfs.local/rustfs/admin/v3/oidc/callback/default`. Workloads never
+use SSO. They get 1h STS credentials for their Kubernetes ServiceAccount
+(web identity against the cluster issuer, the kind analog of IRSA / Pod
+Identity). Only Polaris and Argo Workflows keep a least-privilege static IAM
+user. Break-glass: the RustFS root keys in
+`rustfs-local-vault`.
+
 ## Updating an existing realm
 
 The realm import is **bootstrap only**: the operator's import Job skips a realm

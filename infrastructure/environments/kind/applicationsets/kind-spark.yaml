@@ -7,8 +7,7 @@
 # Batch jobs are submitted by Argo Workflows (WorkflowTemplate spark-submit),
 # not by GitOps; GitOps owns the long-running pieces.
 #
-#   wave -2  prereq           namespaces spark-system + spark, Argo CD RBAC,
-#                             shared lakehouse PV/PVC (kind)
+#   wave -2  prereq           namespaces spark-system + spark, Argo CD RBAC
 #   wave  0  operator         spark-kubernetes-operator chart (CRDs
 #                             SparkApplication/SparkCluster, operator, `spark`
 #                             workload SA + RBAC in watched namespaces)
@@ -35,13 +34,15 @@
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
 #   - kind-polaris.yaml        Iceberg REST catalog `lakehouse` (principal
 #                              service-account-spark)
+#   - kind-rustfs.yaml         lakehouse bucket + STS (web identity)
+#   - kind-cert-manager.yaml   platform CA (truststore.jks in platform-ca-bundle)
 #   - kind-keycloak.yaml       realm `platform` (clients, polaris-*/spark-* roles)
 #   - kind-shared-infra.yaml   External Secrets Operator
 #   - kind-argo-workflows.yaml Argo Workflows (spark-submit runs there)
 #   Optional: kind-kafka.yaml (KafkaUser spark, `internal` listener peer).
-# Host prerequisite: the shared lakehouse mount /opt/lakehouse-data on all
-# workers (kind/kind-config.yaml, kind/scripts/deploy-kind-argocd.sh — requires
-# a kind (re)create).
+# Lakehouse: bucket `lakehouse` in kind-rustfs.yaml — S3A with web identity
+# (spark/spark, spark/spark-history-server; no keys) + Polaris-vended
+# credentials for Iceberg.
 # Local secrets: scripts/bootstrap/deploy-spark.sh (auto-run by
 # scripts/argocd/deploy-applicationsets.sh). After the first sync of the
 # Keycloak clients run scripts/bootstrap/sync-keycloak-realm.sh kind once

@@ -8,7 +8,7 @@
 # cluster by the bootstrap Sync-hook Job. This only seeds what Argo CD cannot
 # put in Git on kind:
 #   * substrate-local-vault (ate-system) — the mock vault ESO reads: the
-#     substrate-db login passwords and the RustFS (local S3) root keys,
+#     substrate-db login passwords (snapshot-store keys: deploy-rustfs.sh),
 #     generated ONCE and kept on re-run;
 #   * ConfigMap substrate-oidc-ca (ate-system) — the per-machine kgateway dev
 #     certificate (<repo>/tls.crt, from kind/scripts/deploy-kgateway.sh), so
@@ -66,12 +66,10 @@ seed_if_absent() {
     || kubectl -n "$NAMESPACE" patch secret "$VAULT" --type merge -p "{\"stringData\":{\"$1\":\"$2\"}}" >/dev/null
 }
 
-echo "==> Ensuring substrate DB login passwords + RustFS keys (generated once)..."
+echo "==> Ensuring substrate DB login passwords (generated once)..."
 # Hex keeps the passwords URL-safe inside the ESO-rendered connection strings.
 seed_if_absent substrate-db-owner-password "$(openssl rand -hex 32)"
 seed_if_absent substrate-db-readwrite-password "$(openssl rand -hex 32)"
-seed_if_absent objectstore-access-key "substrate-$(openssl rand -hex 8)"
-seed_if_absent objectstore-secret-key "$(openssl rand -hex 32)"
 
 if [[ -s "$GATEWAY_CERT" ]]; then
   echo "==> Publishing the kgateway dev certificate as ConfigMap substrate-oidc-ca (Keycloak issuer trust)..."

@@ -183,6 +183,22 @@ spec:
             fieldRef:
               fieldPath: metadata.namespace
 {{- include "substrate.storage.env" . | nindent 8 }}
+{{- with .Values.objectStore.webIdentity }}
+        - name: AWS_WEB_IDENTITY_TOKEN_FILE
+          value: /run/objectstore-sts/token
+        - name: AWS_ROLE_ARN
+          value: {{ .roleArn | quote }}
+        - name: AWS_ROLE_SESSION_NAME
+          value: {{ .sessionName | default "substrate" | quote }}
+{{- with .stsEndpoint }}
+        - name: AWS_ENDPOINT_URL_STS
+          value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- with .Values.objectStore.caBundle }}
+        - name: AWS_CA_BUNDLE
+          value: /run/objectstore-ca/{{ .key | default "ca.crt" }}
+{{- end }}
 {{- with include "substrate.otel.env" . }}
 {{- . | trim | nindent 8 }}
 {{- end }}
@@ -197,6 +213,14 @@ spec:
         - name: servicedns-ca
           mountPath: /run/servicedns.podcert.ate.dev
           readOnly: true
+{{- with .Values.objectStore.caBundle }}
+        - name: objectstore-ca
+          mountPath: /run/objectstore-ca
+          readOnly: true
+{{- end }}
+{{- with .Values.objectStore.webIdentity }}
+        - { name: objectstore-sts, mountPath: /run/objectstore-sts, readOnly: true }
+{{- end }}
       containers:
       - name: atelet
         image: {{ include "substrate.componentImage" (list "atelet" .) }}
@@ -308,6 +332,20 @@ spec:
       volumes:
       - name: objectstore-plugin
         emptyDir: {}
+{{- with .Values.objectStore.caBundle }}
+      - name: objectstore-ca
+        configMap:
+          name: {{ .configMap }}
+{{- end }}
+{{- with .Values.objectStore.webIdentity }}
+      - name: objectstore-sts
+        projected:
+          sources:
+          - serviceAccountToken:
+              audience: {{ .audience | quote }}
+              expirationSeconds: {{ .expirationSeconds | default 3600 }}
+              path: token
+{{- end }}
       # --asset-staging-capacity bounds this volume.
       - name: asset-staging
         emptyDir: {}

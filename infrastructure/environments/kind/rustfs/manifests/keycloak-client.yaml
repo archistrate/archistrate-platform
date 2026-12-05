@@ -1,0 +1,88 @@
+# ---------------------------------------------------------------------------
+# Keycloak client `rustfs` (product-owned) — RustFS console SSO.
+#
+# Lands in the `keycloak` namespace (the operator only reconciles clients
+# against the Keycloak CR in its own namespace); shipped by the kind-rustfs
+# ApplicationSet, so the keycloak tier needs no edit. Authorization-code flow
+# with PKCE S256; RustFS sends client_secret_post. The SAME vault entry
+# (rustfs-oidc-local-vault / oidc-client-secret) feeds this client and RustFS
+# (rustfs-oidc in `rustfs`), so both sides always match.
+#
+# Authorization: RustFS requests the realm's optional `microprofile-jwt` scope
+# (RUSTFS_IDENTITY_OPENID_SCOPES); its
+# flat `groups` claim carries the realm roles mapped to that scope, and RustFS
+# uses each value verbatim as a policy name. Realm roles rustfs-admin /
+# rustfs-viewer (groups rustfs-admins / rustfs-viewers, realm-import.yaml) ->
+# RustFS policies of the same name (rustfs/manifests/iam.yaml).
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets-rustfs-console
+  namespace: keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: rustfs-console-oidc
+  namespace: keycloak
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: rustfs
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: external-secrets-rustfs-console
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: rustfs-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: rustfs-console-oidc
+    kind: SecretStore
+  target:
+    name: rustfs-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: rustfs-oidc-local-vault
+        property: oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  name: rustfs
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: RustFS (object storage console)
+    enabled: true
+    appUrl: "https://rustfs.local"
+    auth:
+      method: client-secret
+      secretRef:
+        name: rustfs-oidc-client
+        key: client-secret
+    loginFlows:
+      - STANDARD
+    redirectUris:
+      - "https://rustfs.local/rustfs/admin/v3/oidc/callback/default"
+    webOrigins:
+      - "https://rustfs.local"

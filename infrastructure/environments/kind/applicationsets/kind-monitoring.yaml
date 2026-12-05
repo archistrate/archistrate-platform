@@ -63,6 +63,13 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+  # scripts/bootstrap/cnpg-backups.sh sets per-cluster-LIFETIME helm values
+  # on the database Application (Barman archive serverName; `mode: recovery`
+  # when restoring). Keep them when the ApplicationSet regenerates it.
+  ignoreApplicationDifferences:
+    - name: kind-monitoring-grafana-db
+      jsonPointers:
+        - /spec/sources/0/helm/valuesObject
   generators:
     - list:
         elements:

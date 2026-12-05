@@ -11,12 +11,13 @@
 # crds -> podcertificate-controller -> atelet -> ate-api-server/controller):
 #   -2 prereq: ate-system + podcertificate-controller-system namespaces, Argo CD
 #      RBAC, local PVs
-#    0 CRDs; ESO secrets (DB logins, RustFS keys); bootstrap Sync-hook Job (CA
+#    0 CRDs; ESO secrets (DB logins; RustFS IAM keys); bootstrap Sync-hook Job (CA
 #      pools, actor JWT pool, API JWT providers); Keycloak client `substrate`
 #    1 pod certificate controller; substrate-db (CNPG); NetworkPolicies; RustFS
 #    2 db-setup Sync-hook Job (upstream setup.sql); atelet (substrate-atelet)
 #    3 control plane (substrate chart, atelet.enabled=false, rustfs disabled)
-# Snapshots: RustFS (kind-only, manifests/objectstore).
+# Snapshots: the platform-shared RustFS (kind-rustfs.yaml; bucket ate-snapshots,
+# IAM user substrate). substrate-db backups: Barman Cloud -> RustFS too.
 #
 # CROSS-TIER PREREQUISITES: postgres (shared CNPG operator), external-secrets
 # (ESO), keycloak (client CR), agentgateway (its mirrored v1.7.0 image is the
@@ -45,6 +46,13 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+  # scripts/bootstrap/cnpg-backups.sh sets per-cluster-LIFETIME helm values
+  # on the database Application (Barman archive serverName; `mode: recovery`
+  # when restoring). Keep them when the ApplicationSet regenerates it.
+  ignoreApplicationDifferences:
+    - name: kind-substrate-db
+      jsonPointers:
+        - /spec/sources/0/helm/valuesObject
   generators:
     - list:
         elements:
@@ -156,17 +164,6 @@ spec:
             type: path
             path: infrastructure/environments/kind/substrate/manifests
             directoryInclude: networking.yaml
-          # kind-only S3-compatible snapshot store (RustFS) + bucket.
-          - name: kind-substrate-objectstore
-            namespace: ate-system
-            wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
-            targetRevision: main
-            project: kind
-            server: https://kubernetes.default.svc
-            valuesRef: values
-            type: path
-            path: infrastructure/environments/kind/substrate/manifests/objectstore
           # Substrate DB identities (upstream setup.sql) — Sync-hook Job.
           - name: kind-substrate-db-setup
             namespace: ate-system

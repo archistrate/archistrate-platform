@@ -7,7 +7,7 @@
 #                  CRDs + RBAC; watches the namespaces in operator-values.yaml)
 #   spark        - platform-shared data plane: Argo-submitted SparkApplications
 #                  (drivers/executors), Spark History Server (+ SSO proxy),
-#                  Spark Connect, lakehouse volume (kind), platform credentials
+#                  Spark Connect, platform credentials
 # ---------------------------------------------------------------------------
 apiVersion: v1
 kind: Namespace
@@ -26,5 +26,6 @@ metadata:
   labels:
     kubernetes.io/metadata.name: spark
     app.kubernetes.io/part-of: spark-platform
+    platform.devenv/trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"

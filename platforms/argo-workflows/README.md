@@ -370,10 +370,13 @@ kubectl -n argo-workflows-system get sa argo-workflows-sso-admin argo-workflows-
 kubectl -n argo-workflows-system logs deploy/argo-workflows-server | grep -i sso   # "SSO enabled"
 ```
 
-## Artifact repository (S3 — dev/prod only)
+## Artifact repository (S3)
 
-kind has **no** artifact repository (`artifactRepository.s3: {}`). dev and prod
-store artifacts in S3 using **EKS Pod Identity** — no static keys:
+kind stores artifacts and archived logs in the platform-shared
+[RustFS](../rustfs/README.md) over HTTPS: bucket `argo-workflows-artifacts`, as
+least-privilege IAM user `argo-workflows` (keys `argo-workflows-artifacts-s3`
+via ESO, CA `caSecret: platform-ca-bundle`). dev and prod store artifacts in S3
+using **EKS Pod Identity** — no static keys:
 
 ```yaml
 useStaticCredentials: false

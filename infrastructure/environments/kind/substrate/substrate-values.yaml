@@ -31,7 +31,7 @@ atelet:
   storageBackend: s3
 
 # The bundled RustFS is replaced by external S3-compatible storage in every env
-# (kind: manifests/objectstore, dev/prod: AWS S3).
+# (kind: the shared rustfs tier, dev/prod: AWS S3).
 rustfs:
   enabled: false
 
@@ -56,18 +56,28 @@ postgres:
   ownerRole: substrate_owner
   schema: substrate
 
+# kind: the platform-shared RustFS (kind-rustfs) over HTTPS, bucket
+# ate-snapshots, with NO keys: the plugin exchanges a projected ServiceAccount
+# token (ate-system/ate-api-server, audience rustfs-sts) for 1h credentials at
+# RustFS STS — the kind analog of the dev/prod Pod Identity. Platform CA and
+# web identity come from chart patches
+# (chart-patches/substrate/0003-objectstore-ca-bundle.patch, 0004-*).
 objectStorePlugin:
+  caBundle:
+    configMap: platform-ca-bundle
+    key: ca.crt
+  webIdentity:
+    audience: rustfs-sts
+    roleArn: arn:aws:iam::000000000000:role/substrate-ate-api-server
+    sessionName: ate-api-server
+    stsEndpoint: https://rustfs-svc.rustfs.svc.cluster.local:9000
   extraEnv:
     - name: AWS_REGION
       value: us-east-1
     - name: AWS_ENDPOINT_URL
-      value: http://substrate-objectstore.ate-system.svc:9000
+      value: https://rustfs-svc.rustfs.svc.cluster.local:9000
     - name: AWS_S3_USE_PATH_STYLE
       value: "true"
-    - name: AWS_ACCESS_KEY_ID
-      valueFrom: { secretKeyRef: { name: substrate-objectstore-credentials, key: AWS_ACCESS_KEY_ID } }
-    - name: AWS_SECRET_ACCESS_KEY
-      valueFrom: { secretKeyRef: { name: substrate-objectstore-credentials, key: AWS_SECRET_ACCESS_KEY } }
 
 ateApi:
   # Cluster-wide default snapshot location (bucket `ate-snapshots`). Tenants

@@ -26,7 +26,7 @@ how Spark uses it.
 
 | Wave | Element | What |
 | --- | --- | --- |
-| -2 | prereq | namespace `polaris`, Argo CD RBAC, `polaris-db` StorageClass (+ local PV on kind), shared lakehouse PV/PVC (kind) |
+| -2 | prereq | namespace `polaris`, Argo CD RBAC, `polaris-db` StorageClass (+ local PV on kind) |
 | 0 | secrets | ExternalSecrets `polaris-root-credentials`, `polaris-token-broker` (RSA pair shared by all replicas) |
 | 0 | db | `cloudnative-pg-cluster` chart → Cluster `polaris-db`; `postInitApplicationSQL` creates `polaris_schema` (Polaris never creates its schema) |
 | 1 | bootstrap | `polaris-admin-tool bootstrap` Job (realm `POLARIS` + root principal; idempotent — "already bootstrapped; skipping", exit 0) |
@@ -91,10 +91,15 @@ lakehouse bucket. Iceberg clients request
 `X-Iceberg-Access-Delegation: vended-credentials`. Generic (Delta) tables get no
 vended credentials — Spark reaches them with its own Pod Identity role.
 
-On kind the catalog uses FILE storage under `file:///lakehouse/` (shared RWX
-volume) — the server writes Iceberg metadata files, so it runs as **UID 185**
-like Spark (verified: with its default UID 10000, Spark cannot create `data/`
-under a Polaris-created table directory).
+On kind the catalog uses the same **S3** storage in bucket `lakehouse` of the
+shared [RustFS](../rustfs/README.md) (`endpoint`/`stsEndpoint` = RustFS,
+`pathStyleAccess: true`) and vends the same table-scoped credentials: STS
+`AssumeRole` with a session policy. RustFS lets only a permanent user call
+`AssumeRole` (temporary web-identity credentials cannot chain), so Polaris
+authenticates as the least-privilege IAM user `polaris` (bucket `lakehouse`
+only; keys via ESO). That user is the kind analog of the Polaris pod role. The
+JVM trusts the platform CA through the trust-manager JKS
+(`JAVA_TOOL_OPTIONS`).
 
 ## 2. Operations
 

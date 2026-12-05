@@ -7,8 +7,8 @@
 # Go ADK runtime image from the release catalog (config.harnessImages).
 #
 # Snapshots (suspended/checkpointed agent state) go under kagent's own prefix of
-# the substrate snapshot bucket. kind: the in-cluster RustFS bucket
-# `ate-snapshots` (substrate tier). Substrate addresses snapshot locations as
+# the substrate snapshot bucket. kind: bucket
+# `ate-snapshots` in the platform-shared RustFS (kind-rustfs). Substrate addresses snapshot locations as
 # gs://<bucket>/<prefix>/ for BOTH the GCS and the S3 backend. Requires the
 # PerTemplateSnapshotLocation preview gate (substrate values).
 # ---------------------------------------------------------------------------

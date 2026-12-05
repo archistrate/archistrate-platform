@@ -10,7 +10,7 @@ Proves, end to end, the platform contract every Spark job relies on:
 Environment (set by the platform defaults, see platforms/spark/README.md):
   LAKEHOUSE_CATALOG  Spark catalog name bound to Polaris (default: lakehouse)
   LAKEHOUSE_URI      storage root for Delta tables/checkpoints
-                     (file:///lakehouse on kind, s3a://<bucket> on EKS)
+                     (s3a://lakehouse on kind, s3a://<bucket> on EKS)
 
 Usage: lakehouse_smoke.py [namespace] [rows]
 Exit code 0 only if every check passes.

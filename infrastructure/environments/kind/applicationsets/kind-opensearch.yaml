@@ -146,6 +146,19 @@ spec:
             valuesRef: values
             type: path
             path: infrastructure/environments/kind/opensearch/manifests/security
+          # Snapshot repository web identity — keystore settings, no keys
+          # (manifests/rustfs-credentials.yaml).
+          - name: kind-opensearch-rustfs-credentials
+            namespace: opensearch
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/opensearch/manifests
+            directoryInclude: rustfs-credentials.yaml
           - name: kind-opensearch-cluster
             namespace: opensearch
             wave: "1"

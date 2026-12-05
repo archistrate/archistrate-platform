@@ -21,14 +21,23 @@ preview:
   - PerTemplateSnapshotLocation
   - GoldenEgressPolicy
 
-# kind: the in-cluster RustFS store (manifests/objectstore), S3 API with
-# path-style addressing and static keys from ESO.
+# kind: the platform-shared RustFS (kind-rustfs) over HTTPS, path-style, with
+# NO keys: web identity for ServiceAccount ate-system/atelet (projected token,
+# audience rustfs-sts -> 1h RustFS STS credentials). Platform CA + web identity
+# via chart patches (chart-patches/substrate-atelet/).
 objectStore:
   backend: s3
-  endpoint: http://substrate-objectstore.ate-system.svc:9000
+  endpoint: https://rustfs-svc.rustfs.svc.cluster.local:9000
   region: us-east-1
   pathStyle: true
-  credentialsSecret: substrate-objectstore-credentials
+  caBundle:
+    configMap: platform-ca-bundle
+    key: ca.crt
+  webIdentity:
+    audience: rustfs-sts
+    roleArn: arn:aws:iam::000000000000:role/substrate-atelet
+    sessionName: atelet
+    stsEndpoint: https://rustfs-svc.rustfs.svc.cluster.local:9000
 
 # kind nodes have no kubelet credential-provider plugin, so atelet pulls actor
 # images ANONYMOUSLY: the actor images it runs (kagent harness images, pinned

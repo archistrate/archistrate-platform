@@ -82,6 +82,16 @@ spec:
   target:
     configMap:
       key: ca.crt
+    # Same bundle as a Secret, for clients that only take a Secret reference
+    # (CNPG Barman Cloud ObjectStore endpointCA -> RustFS).
+    secret:
+      key: ca.crt
+    # Java clients of RustFS (Spark, Polaris: AWS SDK v2 trusts only the JVM
+    # truststore) set -Djavax.net.ssl.trustStore to this JKS (password
+    # changeit; it holds only the platform CA — a public CA is not trusted).
+    additionalFormats:
+      jks:
+        key: truststore.jks
     namespaceSelector:
       matchLabels:
         platform.devenv/trust-bundle: "true"

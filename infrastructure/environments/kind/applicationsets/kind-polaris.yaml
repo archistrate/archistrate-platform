@@ -9,7 +9,7 @@
 # topics/users in the kafka tier.
 #
 #   wave -2  prereq       namespace, Argo CD RBAC, polaris-db local PV +
-#                         StorageClass, shared lakehouse PV/PVC (kind only)
+#                         StorageClass
 #   wave  0  secrets      ExternalSecrets: root principal, token-broker keys
 #   wave  0  db           cloudnative-pg-cluster chart -> Cluster polaris-db
 #                         (+ polaris_schema via post-init SQL)
@@ -23,12 +23,14 @@
 #   wave  4  monitoring   Grafana dashboard (metrics: chart ServiceMonitor)
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
+#   - kind-rustfs.yaml         lakehouse bucket + STS (vended credentials)
 #   - kind-postgres.yaml       CloudNativePG operator (polaris-db)
 #   - kind-shared-infra.yaml   External Secrets Operator
 #   - kind-keycloak.yaml       realm `platform` (JWT validation; polaris-* roles)
 # Consumers: kind-spark.yaml (principal service-account-spark).
-# Host prerequisite: the shared lakehouse mount /opt/lakehouse-data on all
-# workers + /opt/polaris-db-data/instance-1 (kind/kind-config.yaml, filled by
+# Lakehouse: bucket `lakehouse` in kind-rustfs.yaml (Polaris = static IAM user
+# `polaris`, vends table-scoped STS credentials).
+# Host prerequisite: /opt/polaris-db-data/instance-1 (kind/kind-config.yaml, filled by
 # kind/scripts/deploy-kind-argocd.sh — requires a kind (re)create).
 # Local secrets: scripts/bootstrap/deploy-polaris.sh (auto-run by
 # scripts/argocd/deploy-applicationsets.sh).
@@ -59,6 +61,13 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w4"] }]
+  # scripts/bootstrap/cnpg-backups.sh sets per-cluster-LIFETIME helm values
+  # on the database Application (Barman archive serverName; `mode: recovery`
+  # when restoring). Keep them when the ApplicationSet regenerates it.
+  ignoreApplicationDifferences:
+    - name: kind-polaris-db
+      jsonPointers:
+        - /spec/sources/0/helm/valuesObject
   generators:
     - list:
         elements:
@@ -83,6 +92,19 @@ spec:
             type: path
             path: infrastructure/environments/kind/polaris/manifests
             directoryInclude: external-secrets.yaml
+          # RustFS (kind S3) IAM user `polaris` keys via ESO — lakehouse + vending
+          # (manifests/rustfs-credentials.yaml; grant in kind-rustfs consumer-access).
+          - name: kind-polaris-rustfs-credentials
+            namespace: polaris
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/polaris/manifests
+            directoryInclude: rustfs-credentials.yaml
           - name: kind-polaris-db
             namespace: polaris
             wave: "0"

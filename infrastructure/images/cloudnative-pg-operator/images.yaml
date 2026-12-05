@@ -15,3 +15,18 @@ images:
     tag: "1.30.0"
     # Mirrored to: <registry.target>/images/cloudnative-pg:<tag>
     digest: "sha256:a2701eb97cdd2a34b1fdb2cb51987f544b706e40bec72ae7146cd8580efefebb"
+  # CNPG-I Barman Cloud plugin (chart plugin-barman-cloud, cnpg-system): the
+  # plugin manager + the sidecar it injects into every backed-up Cluster's
+  # instance pods. Tags = the chart appVersion.
+  - name: plugin-barman-cloud
+    role: backup-plugin
+    source: "ghcr.io/cloudnative-pg/plugin-barman-cloud"
+    tag: "v0.16.0"
+    # Mirrored to: <registry.target>/images/plugin-barman-cloud:<tag>
+    digest: ""
+  - name: plugin-barman-cloud-sidecar
+    role: backup-sidecar
+    source: "ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar"
+    tag: "v0.16.0"
+    # Mirrored to: <registry.target>/images/plugin-barman-cloud-sidecar:<tag>
+    digest: ""

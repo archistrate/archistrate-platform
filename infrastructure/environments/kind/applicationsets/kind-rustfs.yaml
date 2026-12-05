@@ -1,0 +1,206 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — rustfs tier (kind). EXPLICIT / static.
+#
+# RustFS (Apache-2.0, S3 API): the platform-SHARED kind stand-in for AWS S3.
+# Vendored chart infrastructure/charts/rustfs in standalone mode, namespace
+# `rustfs`, data on a host-backed static PV (local_mount/rustfs-data) that
+# survives cluster recreates. dev/prod have no rustfs tier (real S3).
+#
+#   wave -2  prereq           namespace rustfs, Argo CD RBAC, StorageClass +
+#                             static PV + pre-bound PVC rustfs-data (worker3)
+#   wave  0  certificates     rustfs-tls (platform-internal-ca) — HTTPS S3 API
+#   wave  0  secrets          ExternalSecrets rustfs-root-credentials,
+#                             rustfs-iam-users, rustfs-oidc (local mock vault)
+#   wave  0  consumer-access  per-consumer ESO grants on their IAM user's
+#                             vault Secret (resourceNames)
+#   wave  0  keycloak-client  KeycloakOIDCClient `rustfs` (+ its secret) in
+#                             `keycloak` — console SSO
+#   wave  1  server           RustFS (chart) — https://rustfs-svc.rustfs.svc:9000
+#   wave  1  networking       console route https://rustfs.local (kgateway,
+#                             BackendTLSPolicy) + default-deny NetworkPolicies
+#                             with the S3 consumer allow-list
+#   wave  2  iam              buckets / IAM policies / least-privilege users
+#                             (rustfs-iam PostSync Job, rc admin CLI)
+#
+# CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
+#   - kind-shared-infra.yaml   External Secrets Operator
+#   - kind-cert-manager.yaml   ClusterIssuer platform-internal-ca + the
+#                              platform-ca-bundle trust bundle
+#   - kind-keycloak.yaml       realm `platform` (rustfs-admin / rustfs-viewer)
+# kgateway is out-of-band (kind/scripts/deploy-kgateway.sh, rustfs.local SAN).
+# Local secrets: scripts/bootstrap/deploy-rustfs.sh (auto-run by
+# scripts/argocd/deploy-applicationsets.sh).
+#
+# Branch: each element's `targetRevision` is `main`. To track a pushed branch,
+# either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
+# via ARGOCD_TARGET_REVISION=<branch>.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-rustfs
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: rustfs
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+  generators:
+    - list:
+        elements:
+          - name: kind-rustfs-prereq
+            namespace: rustfs
+            wave: "-2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/rustfs/manifests/prereq
+          - name: kind-rustfs-secrets
+            namespace: rustfs
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/rustfs/manifests
+            directoryInclude: external-secrets.yaml
+          - name: kind-rustfs-certificates
+            namespace: rustfs
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/rustfs/manifests
+            directoryInclude: certificates.yaml
+          - name: kind-rustfs-consumer-access
+            namespace: rustfs
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/rustfs/manifests
+            directoryInclude: consumer-access.yaml
+          - name: kind-rustfs-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/rustfs/manifests
+            directoryInclude: keycloak-client.yaml
+          - name: kind-rustfs-server
+            namespace: rustfs
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/rustfs
+            releaseName: rustfs
+            valuesFile: infrastructure/environments/kind/rustfs/rustfs-values.yaml
+          - name: kind-rustfs-networking
+            namespace: rustfs
+            wave: "1"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/rustfs/manifests
+            directoryInclude: networking.yaml
+          - name: kind-rustfs-iam
+            namespace: rustfs
+            wave: "2"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/rustfs/manifests
+            directoryInclude: iam.yaml
+  template:
+    metadata:
+      name: kind-rustfs-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: rustfs
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

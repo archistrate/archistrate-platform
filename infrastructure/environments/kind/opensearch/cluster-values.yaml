@@ -67,6 +67,38 @@ cluster:
         path: /usr/share/opensearch/config/kube-root-ca
         configMap:
           name: kube-root-ca.crt
+      # Snapshot repository TLS (kind): the platform CA (trust-manager) and the
+      # JVM truststore the s3-truststore init container builds from it.
+      - name: platform-ca
+        path: /usr/share/opensearch/config/platform-ca
+        configMap:
+          name: platform-ca-bundle
+      - name: s3-truststore
+        path: /usr/share/opensearch/config/s3-truststore
+        emptyDir: {}
+      # Web identity for the snapshot repository (rustfs-credentials.yaml).
+      - name: rustfs-sts
+        path: /usr/share/opensearch/config/rustfs-sts
+        projected:
+          sources:
+            - serviceAccountToken:
+                audience: rustfs-sts
+                expirationSeconds: 3600
+                path: token
+    # --- Snapshots: repository `platform-s3` (same name as dev/prod) ----------
+    # kind: the platform-shared RustFS over HTTPS, bucket opensearch-snapshots,
+    # with NO keys: web identity (projected ServiceAccount token -> RustFS STS,
+    # keystore settings in manifests/rustfs-credentials.yaml). dev/prod: S3 +
+    # EKS Pod Identity.
+    keystore:
+      - secret:
+          name: opensearch-s3-client
+    snapshotRepositories:
+      - name: platform-s3
+        type: s3
+        settings:
+          bucket: opensearch-snapshots
+          base_path: opensearch
     additionalConfig:
       # --- ML Commons / AI (remote models only; every node has the ml role) ---
       plugins.ml_commons.only_run_on_ml_node: "false"
@@ -77,6 +109,11 @@ cluster:
       # audit log and system indices may be auto-created.
       action.auto_create_index: "security-auditlog-*,.*,rag-*"
       cluster.routing.allocation.disk.threshold_enabled: "true"
+      # --- repository-s3 client -> RustFS (kind S3 stand-in) -----------------
+      s3.client.default.region: "us-east-1"
+      s3.client.default.endpoint: "rustfs-svc.rustfs.svc.cluster.local:9000"
+      s3.client.default.protocol: "https"
+      s3.client.default.path_style_access: "true"
       # (audit.type internal_opensearch, restapi roles, cert hot-reload and the
       # TLS file paths are set by the operator.)
 
@@ -99,7 +136,43 @@ cluster:
     - component: nodes
       replicas: 3
       diskSize: "5Gi"
-      jvm: "-Xms512m -Xmx512m"
+      # repository-s3 verifies RustFS with the JVM default truststore, so point
+      # it at the JDK cacerts + platform CA built by the init container below
+      # (public CAs stay trusted for ML Commons remote connectors).
+      jvm: >-
+        -Xms512m -Xmx512m
+        -Djavax.net.ssl.trustStore=/usr/share/opensearch/config/s3-truststore/cacerts
+        -Djavax.net.ssl.trustStorePassword=changeit
+        -Daws.stsEndpointOverride=https://rustfs-svc.rustfs.svc.cluster.local:9000
+      initContainers:
+        - name: s3-truststore
+          image: ghcr.io/senglehardt/images/opensearch:3.9.0
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              cp /usr/share/opensearch/jdk/lib/security/cacerts /truststore/cacerts
+              chmod 644 /truststore/cacerts
+              /usr/share/opensearch/jdk/bin/keytool -importcert -noprompt -trustcacerts \
+                -alias platform-internal-ca -file /ca/ca.crt \
+                -keystore /truststore/cacerts -storepass changeit
+          resources:
+            requests: { cpu: 10m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: platform-ca
+              mountPath: /ca
+              readOnly: true
+            - name: s3-truststore
+              mountPath: /truststore
       roles:
         - cluster_manager
         - data

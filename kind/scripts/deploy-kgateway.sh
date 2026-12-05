@@ -35,6 +35,7 @@ TLS_DNS_NAMES=(
     distributed.local kagent.local iam.local '*.argo.local' cd.argo.local
     workflows.argo.local events.argo.local agentgateway.local opensearch.local
     polaris.local spark.local spark-connect.local grafana.local jaeger.local
+    rustfs.local
 )
 TLS_SAN="$(printf 'DNS:%s,' "${TLS_DNS_NAMES[@]}")"
 TLS_SAN="${TLS_SAN%,}"

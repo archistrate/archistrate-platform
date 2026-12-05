@@ -1,0 +1,141 @@
+# ---------------------------------------------------------------------------
+# rustfs routing + NetworkPolicies (kind).
+#
+# Console: https://rustfs.local via the shared kgateway (TLS terminates there
+# with the kgateway dev cert), re-encrypted to the console port :9001 — kgateway
+# verifies the RustFS certificate against the platform CA (BackendTLSPolicy).
+# Sign-in is Keycloak SSO (keycloak-client.yaml). The S3 API is NOT exposed
+# outside the cluster.
+#
+# The `rustfs` namespace is DEFAULT-DENY ingress. The S3 API (:9000) is
+# reachable only from the rustfs-iam Job and the consumer namespaces below —
+# the kind analog of a VPC endpoint policy. Each consumer is ALSO limited to
+# its own bucket by its IAM user (iam.yaml).
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: rustfs-console
+  namespace: rustfs
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - rustfs.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: rustfs-svc
+          port: 9001
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: rustfs-http-to-https
+  namespace: rustfs
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: distributed-gateway
+      namespace: kgateway-system
+      sectionName: http
+  hostnames:
+    - rustfs.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: rustfs-console
+  namespace: rustfs
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: rustfs-svc
+      sectionName: console
+  validation:
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: platform-ca-bundle
+    hostname: rustfs-svc.rustfs.svc.cluster.local
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: rustfs
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rustfs-ingress
+  namespace: rustfs
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: rustfs
+      app.kubernetes.io/instance: rustfs
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: rustfs-iam
+      ports:
+        - protocol: TCP
+          port: 9000
+    # S3 + STS API consumers (one identity each, rustfs/manifests/iam.yaml):
+    #   CNPG Barman Cloud sidecars run IN the database pods, so the database
+    #   namespaces are listed, not cnpg-system.
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - keycloak
+                  - kagent-system
+                  - monitoring
+                  - polaris
+                  - ate-system
+                  - argo-workflows-system
+                  - opensearch
+                  - spark
+      ports:
+        - protocol: TCP
+          port: 9000
+    # Console (and its OIDC callback) through the kgateway edge only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kgateway-system
+      ports:
+        - protocol: TCP
+          port: 9001

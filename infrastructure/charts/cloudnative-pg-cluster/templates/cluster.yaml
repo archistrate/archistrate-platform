@@ -118,6 +118,10 @@ spec:
     {{- end }}
   {{- end }}
 
+  {{- with .Values.cluster.projectedVolumeTemplate }}
+  projectedVolumeTemplate:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   {{- with .Values.cluster.serviceAccountTemplate }}
   serviceAccountTemplate:
     {{- toYaml . | nindent 4 }}

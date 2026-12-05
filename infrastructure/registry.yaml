@@ -32,6 +32,14 @@ charts:
     upstreamRepo: "https://cloudnative-pg.github.io/charts"
     upstreamName: "cluster"
     version: "0.8.1"
+  # CNPG-I Barman Cloud plugin (open-source continuous backup: WAL archive +
+  # base backups to S3-compatible storage; replaces the deprecated in-tree
+  # barmanObjectStore). Runs next to the operator in cnpg-system; its sidecar
+  # is injected into every Cluster that enables it. kind: RustFS.
+  - name: plugin-barman-cloud
+    upstreamRepo: "https://cloudnative-pg.github.io/charts"
+    upstreamName: "plugin-barman-cloud"
+    version: "0.9.0"
   # Placeholders for future platforms (no upstream pinned yet).
   - name: external-secrets
     upstreamRepo: "https://charts.external-secrets.io"
@@ -173,6 +181,13 @@ charts:
     upstreamRepo: "https://jaegertracing.github.io/helm-charts"
     upstreamName: "jaeger"
     version: "4.20.1"
+  # rustfs product — RustFS (Apache-2.0, S3 API), the kind-only shared stand-in
+  # for AWS S3. Standalone mode (one pod) on a host-backed static PV in the
+  # `rustfs` namespace; dev/prod use real S3 buckets (Terraform) instead.
+  - name: rustfs
+    upstreamRepo: "https://charts.rustfs.com"
+    upstreamName: "rustfs"
+    version: "1.0.7"
 
 # ---------------------------------------------------------------------------
 # NOTE — Keycloak has NO Helm chart. The Keycloak Operator ships as a single

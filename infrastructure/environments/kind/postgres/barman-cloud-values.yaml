@@ -1,0 +1,26 @@
+# ---------------------------------------------------------------------------
+# CloudNativePG Barman Cloud plugin (kind) — vendored chart
+# infrastructure/charts/plugin-barman-cloud, release barman-cloud in
+# cnpg-system next to the operator.
+#
+# The open-source, CNPG-I way to back up CloudNativePG: continuous WAL
+# archiving + scheduled base backups to S3-compatible object storage (the
+# in-tree spec.backup.barmanObjectStore is deprecated). The plugin registers
+# with the operator through its Service and injects a sidecar into the
+# instance pods of every Cluster that lists it in spec.plugins; that sidecar
+# talks to the object store (kind: RustFS, https://rustfs-svc.rustfs.svc).
+# Each database tier owns its ObjectStore + ScheduledBackup (cluster chart
+# `backups.method: plugin`, <tier>/db-cluster-values.yaml).
+#
+# The chart creates its own self-signed Issuer + client/server Certificates
+# for the operator <-> plugin gRPC mTLS (needs cert-manager).
+# ---------------------------------------------------------------------------
+image:
+  registry: ghcr.io
+  repository: senglehardt/images/plugin-barman-cloud
+  tag: "v0.16.0"
+
+sidecarImage:
+  registry: ghcr.io
+  repository: senglehardt/images/plugin-barman-cloud-sidecar
+  tag: "v0.16.0"

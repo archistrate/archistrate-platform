@@ -53,6 +53,20 @@ cluster:
 
   monitoring:
     enabled: false
+  # Platform chart patch (chart-patches/cloudnative-pg-cluster): mounted at
+  # /projected in the instance pods and inherited by the Barman Cloud sidecar —
+  # the ServiceAccount token for RustFS STS (audience rustfs-sts, rotated by the
+  # kubelet) and the platform CA.
+  projectedVolumeTemplate:
+    sources:
+      - serviceAccountToken:
+          audience: rustfs-sts
+          expirationSeconds: 3600
+          path: rustfs-sts-token
+      - configMap:
+          name: platform-ca-bundle
+          items:
+            - { key: ca.crt, path: platform-ca.crt }
 
   # TLS only: CNPG appends a catch-all `host ... scram-sha-256` AFTER these
   # rules, so plaintext must be rejected explicitly. Its fixed rules (local
@@ -66,5 +80,101 @@ cluster:
     database: grafana
     owner: grafana
 
+# --- Continuous backup: Barman Cloud plugin -> RustFS (kind S3) ------------
+# WAL archiving + a base backup at creation (ScheduledBackup immediate) and
+# daily, to bucket cnpg-grafana-db — least privilege, that bucket only, with NO
+# keys: 1h STS credentials for the cluster's ServiceAccount (web identity, see
+# instanceSidecarConfiguration). TLS verified against the platform CA (Secret
+# platform-ca-bundle, trust-manager).
+# NOT set here, on purpose: the archive folder (plugin parameter serverName)
+# and, when restoring, `mode: recovery` + `recovery.clusterName`. Both are per
+# cluster LIFETIME, so scripts/bootstrap/cnpg-backups.sh sets them as helm
+# valuesObject on the Argo CD Application (the ApplicationSet ignores that
+# field: ignoreApplicationDifferences). A new cluster never writes into the
+# archive of the one it was restored from.
+# Encryption at rest: none at the S3 layer (RustFS has no KMS on kind; SSE-S3
+# would fail) — the data is the host directory local_mount/rustfs-data.
 backups:
-  enabled: false
+  enabled: true
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  provider: s3
+  endpointURL: https://rustfs-svc.rustfs.svc.cluster.local:9000
+  endpointCA:
+    name: platform-ca-bundle
+    key: ca.crt
+  s3:
+    region: us-east-1
+    bucket: cnpg-grafana-db
+    path: /
+    inheritFromIAMRole: true
+  secret:
+    create: false
+  # Web identity (the kind analog of IRSA): the AWS SDK in the Barman Cloud
+  # sidecar exchanges the projected ServiceAccount token (cluster
+  # .projectedVolumeTemplate, /projected) for 1h credentials at RustFS STS.
+  # AWS_ROLE_ARN is required by the SDK; RustFS authorizes by the token's
+  # `sub` (system:serviceaccount:<ns>:grafana-db, rustfs/manifests/iam.yaml).
+  instanceSidecarConfiguration:
+    env:
+      - { name: AWS_WEB_IDENTITY_TOKEN_FILE, value: /projected/rustfs-sts-token }
+      - { name: AWS_ROLE_ARN, value: "arn:aws:iam::000000000000:role/grafana-db" }
+      - { name: AWS_ROLE_SESSION_NAME, value: grafana-db }
+      - { name: AWS_ENDPOINT_URL_STS, value: "https://rustfs-svc.rustfs.svc.cluster.local:9000" }
+      - { name: AWS_CA_BUNDLE, value: /projected/platform-ca.crt }
+      - { name: AWS_REGION, value: us-east-1 }
+      - { name: AWS_DEFAULT_REGION, value: us-east-1 }
+  wal:
+    compression: gzip
+    encryption: ""
+    maxParallel: 2
+  data:
+    compression: gzip
+    encryption: ""
+    jobs: 2
+  retentionPolicy: "7d"
+  scheduledBackups:
+    - name: daily
+      schedule: "0 0 3 * * *"
+      backupOwnerReference: self
+      method: plugin
+      pluginConfiguration:
+        name: barman-cloud.cloudnative-pg.io
+
+# Recovery source — used only when cnpg-backups.sh switches the Application to
+# `mode: recovery` (and sets recovery.clusterName = the archive to restore).
+# After recovery CNPG re-creates database `grafana` / owner `grafana` if missing
+# and resets the owner's password from its app Secret.
+recovery:
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  database: grafana
+  owner: grafana
+  provider: s3
+  endpointURL: https://rustfs-svc.rustfs.svc.cluster.local:9000
+  endpointCA:
+    name: platform-ca-bundle
+    key: ca.crt
+  s3:
+    region: us-east-1
+    bucket: cnpg-grafana-db
+    path: /
+    inheritFromIAMRole: true
+  secret:
+    create: false
+  # Web identity (the kind analog of IRSA): the AWS SDK in the Barman Cloud
+  # sidecar exchanges the projected ServiceAccount token (cluster
+  # .projectedVolumeTemplate, /projected) for 1h credentials at RustFS STS.
+  # AWS_ROLE_ARN is required by the SDK; RustFS authorizes by the token's
+  # `sub` (system:serviceaccount:<ns>:grafana-db, rustfs/manifests/iam.yaml).
+  instanceSidecarConfiguration:
+    env:
+      - { name: AWS_WEB_IDENTITY_TOKEN_FILE, value: /projected/rustfs-sts-token }
+      - { name: AWS_ROLE_ARN, value: "arn:aws:iam::000000000000:role/grafana-db" }
+      - { name: AWS_ROLE_SESSION_NAME, value: grafana-db }
+      - { name: AWS_ENDPOINT_URL_STS, value: "https://rustfs-svc.rustfs.svc.cluster.local:9000" }
+      - { name: AWS_CA_BUNDLE, value: /projected/platform-ca.crt }
+      - { name: AWS_REGION, value: us-east-1 }
+      - { name: AWS_DEFAULT_REGION, value: us-east-1 }

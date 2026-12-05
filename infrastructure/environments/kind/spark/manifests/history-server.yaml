@@ -4,7 +4,8 @@
 # The Spark UI of EVERY platform application (finished AND running: rolling
 # event logs are replayed incrementally) — the canonical Spark dashboard. Apps
 # write event logs to spark.eventLog.dir (platform defaults:
-# file:///lakehouse/spark-events on kind, s3a://<bucket>/spark-events on EKS);
+# s3a://lakehouse/spark-events on kind (shared RustFS), s3a://<bucket>/
+# spark-events on EKS);
 # this Deployment replays them. Running drivers' own UIs are NOT published at
 # the edge (one route per ephemeral driver would bypass SSO); use the History
 # Server, or `kubectl -n spark port-forward <driver-pod> 4040` for live debug.
@@ -17,6 +18,9 @@
 # :18080 only from oauth2-proxy and :4180 only from kgateway.
 #
 # Stateless (the event logs are the state): kind runs 1 replica; dev/prod 2.
+# Object storage identity: kind = web identity for spark/spark-history-server
+# (projected token -> RustFS STS; read+delete on spark-events/ only), dev/prod =
+# Pod Identity with the same scope.
 # ---------------------------------------------------------------------------
 apiVersion: v1
 kind: ServiceAccount
@@ -53,20 +57,6 @@ spec:
         runAsGroup: 185
         seccompProfile:
           type: RuntimeDefault
-      initContainers:
-        # The History Server (and every app's event-log writer) fails if the
-        # log directory does not exist; S3 (dev/prod) needs no such step.
-        - name: init-event-log-dir
-          image: ghcr.io/senglehardt/images/spark:4.0.4-1
-          command: ["sh", "-c", "mkdir -p /lakehouse/spark-events /lakehouse/checkpoints /lakehouse/delta /lakehouse/warehouse"]
-          volumeMounts:
-            - { name: lakehouse, mountPath: /lakehouse }
-          resources:
-            requests: { cpu: 10m, memory: 16Mi }
-            limits: { cpu: 100m, memory: 64Mi }
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities: { drop: ["ALL"] }
       containers:
         - name: history-server
           # Platform Spark image (hadoop-aws/S3A baked in for the EKS overlays).
@@ -78,9 +68,20 @@ spec:
               value: "true"
             - name: SPARK_DAEMON_MEMORY
               value: 512m
+            - { name: AWS_WEB_IDENTITY_TOKEN_FILE, value: /var/run/secrets/rustfs/token }
+            - { name: AWS_ROLE_ARN, value: "arn:aws:iam::000000000000:role/spark-history-server" }
+            - { name: AWS_ROLE_SESSION_NAME, value: spark-history-server }
+            - { name: AWS_ENDPOINT_URL_STS, value: "https://rustfs-svc.rustfs.svc.cluster.local:9000" }
+            - { name: AWS_REGION, value: us-east-1 }
             - name: SPARK_HISTORY_OPTS
               value: >-
-                -Dspark.history.fs.logDirectory=file:///lakehouse/spark-events
+                -Dspark.history.fs.logDirectory=s3a://lakehouse/spark-events/
+                -Dspark.hadoop.fs.s3a.aws.credentials.provider=software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
+                -Dspark.hadoop.fs.s3a.endpoint=https://rustfs-svc.rustfs.svc.cluster.local:9000
+                -Dspark.hadoop.fs.s3a.endpoint.region=us-east-1
+                -Dspark.hadoop.fs.s3a.path.style.access=true
+                -Djavax.net.ssl.trustStore=/etc/spark/platform-ca/truststore.jks
+                -Djavax.net.ssl.trustStorePassword=changeit
                 -Dspark.history.ui.port=18080
                 -Dspark.history.fs.update.interval=10s
                 -Dspark.history.fs.cleaner.enabled=true
@@ -110,12 +111,20 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
           volumeMounts:
-            - { name: lakehouse, mountPath: /lakehouse }
+            - { name: rustfs-sts, mountPath: /var/run/secrets/rustfs, readOnly: true }
+            - { name: platform-ca, mountPath: /etc/spark/platform-ca, readOnly: true }
             - { name: store, mountPath: /var/spark-history }
       volumes:
-        - name: lakehouse
-          persistentVolumeClaim:
-            claimName: spark-lakehouse
+        # Projected ServiceAccount token for RustFS STS (kubelet-rotated).
+        - name: rustfs-sts
+          projected:
+            sources:
+              - serviceAccountToken: { audience: rustfs-sts, expirationSeconds: 3600, path: token }
+        # Platform CA as a JKS (trust-manager) for HTTPS to RustFS.
+        - name: platform-ca
+          configMap:
+            name: platform-ca-bundle
+            items: [{ key: truststore.jks, path: truststore.jks }]
         # Local KV cache of parsed event logs (rebuilt on restart).
         - name: store
           emptyDir:

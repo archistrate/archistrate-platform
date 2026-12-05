@@ -156,8 +156,7 @@ infrastructure/
       polaris/                # Iceberg REST catalog (no operator; app-owned CNPG DB)
         polaris-values.yaml  db-cluster-values.yaml
         manifests/
-          prereq/             # namespace, Argo CD RBAC, DB StorageClass/PV,
-                              #   shared lakehouse PV/PVC (kind only)
+          prereq/             # namespace, Argo CD RBAC, DB StorageClass/PV
           bootstrap/          # kustomize overlay: admin-tool bootstrap Sync-hook Job
           config/             # kustomize overlay: files/polaris.json (catalog, principals, grants)
           monitoring/         # Grafana dashboard ConfigMap (all envs)
@@ -181,7 +180,7 @@ infrastructure/
       spark/                  # Spark operator (spark-system) + platform data plane (spark)
         operator-values.yaml
         manifests/
-          prereq/             # namespaces, Argo CD RBAC, shared lakehouse PV/PVC (kind only)
+          prereq/             # namespaces, Argo CD RBAC
           argo-workflows/     # kustomize overlay -> argo-workflows-system: WorkflowTemplates
                               #   + defaults.json (the env's SparkApplication platform defaults)
           spark-connect/      # Spark Connect SparkApplication + Keycloak-JWT gRPC edge

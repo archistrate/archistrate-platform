@@ -1,0 +1,57 @@
+# Optional web identity for the ate-api-server object-store plugin (STS
+# AssumeRoleWithWebIdentity with a projected ServiceAccount token).
+#
+# Upstream relies on the platform's workload-identity injection (EKS Pod
+# Identity / IRSA webhook, GKE WI). kind has none, so this patch adds
+# objectStorePlugin.webIdentity {audience, roleArn, sessionName, stsEndpoint,
+# expirationSeconds}: a projected token at /run/objectstore-sts/token plus the
+# AWS SDK env (AWS_WEB_IDENTITY_TOKEN_FILE, AWS_ROLE_ARN, AWS_ENDPOINT_URL_STS),
+# so the plugin gets 1h credentials from RustFS STS with no static keys.
+# Unset = upstream behaviour. Applies on top of the objectstore-ca-bundle patch.
+--- a/templates/ate-api-server.yaml	2026-12-04 22:08:42.150746756 -0600
++++ b/templates/ate-api-server.yaml	2026-12-04 22:08:42.283358339 -0600
+@@ -130,6 +130,18 @@
+             fieldRef:
+               fieldPath: metadata.namespace
+ {{- include "substrate.storage.env" . | nindent 8 }}
++{{- with .Values.objectStorePlugin.webIdentity }}
++        - name: AWS_WEB_IDENTITY_TOKEN_FILE
++          value: /run/objectstore-sts/token
++        - name: AWS_ROLE_ARN
++          value: {{ .roleArn | quote }}
++        - name: AWS_ROLE_SESSION_NAME
++          value: {{ .sessionName | default "substrate" | quote }}
++{{- with .stsEndpoint }}
++        - name: AWS_ENDPOINT_URL_STS
++          value: {{ . | quote }}
++{{- end }}
++{{- end }}
+ {{- with .Values.objectStorePlugin.caBundle }}
+         - name: AWS_CA_BUNDLE
+           value: /run/objectstore-ca/{{ .key | default "ca.crt" }}
+@@ -145,6 +157,9 @@
+ {{- with .Values.objectStorePlugin.caBundle }}
+         - { name: objectstore-ca, mountPath: /run/objectstore-ca, readOnly: true }
+ {{- end }}
++{{- with .Values.objectStorePlugin.webIdentity }}
++        - { name: objectstore-sts, mountPath: /run/objectstore-sts, readOnly: true }
++{{- end }}
+       containers:
+       - name: ate-api-server
+         securityContext:
+@@ -263,6 +278,15 @@
+         configMap:
+           name: {{ .configMap }}
+ {{- end }}
++{{- with .Values.objectStorePlugin.webIdentity }}
++      - name: objectstore-sts
++        projected:
++          sources:
++          - serviceAccountToken:
++              audience: {{ .audience | quote }}
++              expirationSeconds: {{ .expirationSeconds | default 3600 }}
++              path: token
++{{- end }}
+       - name: servicedns
+         projected:
+           sources:

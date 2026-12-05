@@ -1,0 +1,26 @@
+# ---------------------------------------------------------------------------
+# Kubernetes ServiceAccount issuer discovery for RustFS workload STS (kind).
+#
+# RustFS fetches https://kubernetes.default.svc.cluster.local/.well-known/
+# openid-configuration and /openid/v1/jwks WITHOUT credentials, exactly as AWS
+# STS fetches an EKS cluster's OIDC issuer for IRSA. The built-in ClusterRole
+# grants only those two public, non-secret documents; by default it is bound to
+# authenticated ServiceAccounts only. A separate binding from the opensearch
+# tier's (same role, same group) so neither tier depends on the other.
+# ---------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rustfs-service-account-issuer-discovery
+  labels:
+    app.kubernetes.io/part-of: rustfs-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:service-account-issuer-discovery
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:unauthenticated

@@ -15,8 +15,7 @@
 #   agentgateway v1.7.0        router + egress dataplane — NOT listed here: the
 #                              substrate chart pins the exact digest the
 #                              agentgateway product mirrors (images/agentgateway).
-#   rustfs, aws-cli            kind only: the local S3-compatible snapshot store
-#                              (environments/kind/substrate/manifests/objectstore)
+#   (snapshots on kind: the shared rustfs product — images/rustfs)
 #   substrate-bootstrap        platform-BUILT (Dockerfile): kubectl + kubectl-ate
 #                              for the CA/JWT-pool bootstrap Sync-hook Job
 # NOT mirrored: ateworker-microvm / envoy-dataplane / atenet (microVM sandboxes
@@ -63,17 +62,6 @@ images:
     source: "ghcr.io/kagent-dev/substrate/ateworker-gvisor"
     tag: "v1.0.1"
     digest: "sha256:97ca74cd2cabc3fd28ac67790ed3b1f25b7b4247709a316ff374a428822c420e"
-  # kind-only local S3 (same pins as the upstream chart's bundled RustFS).
-  - name: rustfs
-    role: kind-object-store
-    source: "docker.io/rustfs/rustfs"
-    tag: "1.0.3"
-    digest: "sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b"
-  - name: aws-cli
-    role: kind-object-store-init
-    source: "docker.io/amazon/aws-cli"
-    tag: "2.38.5"
-    digest: "sha256:c8156a0e74e13929a42d7e60f0d4e14e7d28d980cd21822505d4bff80e5460c1"
   # Platform-built: base image + pinned, checksum-verified kubectl and
   # kubectl-ate (the substrate release's CLI; its `admin make-ca-pool` /
   # `make-jwt-pool` write the CA/JWT pool Secrets in substrate's own format).

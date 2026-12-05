@@ -1,0 +1,25 @@
+# ---------------------------------------------------------------------------
+# Image tracking — rustfs product (kind-only shared S3 stand-in).
+#
+# Image inventory (ADDING-A-PRODUCT step 3):
+# | Image    | Used by                                        | Mirror decision |
+# |----------|------------------------------------------------|-----------------|
+# | rustfs   | RustFS server (chart, standalone Deployment)   | mirror          |
+# | rc       | rustfs-iam Job (buckets, IAM policies, users)  | mirror          |
+# | busybox  | chart init container (mkdir /data)             | reused (images/opensearch) |
+#
+# TAG RULE: the rustfs tag moves with the chart appVersion (registry.yaml
+# `rustfs`); rustfs-values.yaml pins image.rustfs.tag explicitly. `rc` is the
+# RustFS admin CLI (minio/mc is no longer published on Docker Hub).
+# ---------------------------------------------------------------------------
+images:
+  - name: rustfs
+    role: object-store
+    source: "docker.io/rustfs/rustfs"
+    tag: "1.0.7"
+    digest: ""
+  - name: rc
+    role: iam-provisioning
+    source: "docker.io/rustfs/rc"
+    tag: "v0.1.38"
+    digest: ""

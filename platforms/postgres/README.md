@@ -132,6 +132,69 @@ keycloak as the worked example:
 3. Schema changes (tables/indexes/grants) belong in application migrations —
    see [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 
+## Backups and restore (kind)
+
+Open-source CNPG backup is the **Barman Cloud plugin** (CNPG-I; the in-tree
+`barmanObjectStore` is deprecated). It runs next to the operator in
+`cnpg-system` (`kind-postgres-barman-cloud`) and injects a sidecar into the
+instance pods of every cluster that enables it. Every app-owned cluster
+(`keycloak-db`, `kagent-db`, `grafana-db`, `polaris-db`, `substrate-db`)
+archives WAL **continuously**, and takes a base backup when it is created
+(`ScheduledBackup immediate`) and daily at 03:00 UTC, kept for 7 days. Backups
+go to its own bucket `cnpg-<cluster>` in the kind S3 stand-in
+([RustFS](../rustfs/README.md)) over HTTPS, with **no keys**: the Barman
+sidecar inherits the instance pod's `/projected` mount (a ServiceAccount token
+with audience `rustfs-sts`, via the `projectedVolumeTemplate` chart patch) and
+its AWS SDK exchanges it for 1h credentials at RustFS STS
+(`s3.inheritFromIAMRole: true`). RustFS allows the token of
+`system:serviceaccount:<ns>:<cluster>` on that bucket only, the same model as
+IRSA / Pod Identity in dev/prod.
+Settings: `backups:` / `recovery:` in each `<tier>/db-cluster-values.yaml`.
+
+**Generations.** A cluster may never archive into another cluster's WAL
+folder, so each cluster *lifetime* gets its own archive folder (plugin
+`serverName`) `<cluster>-<UTC timestamp>`.
+[cnpg-backups.sh](../../scripts/bootstrap/cnpg-backups.sh) sets it, and
+`mode: recovery` when restoring, as helm `valuesObject` on the database's Argo
+CD Application. The ApplicationSets ignore that field
+(`ignoreApplicationDifferences`).
+
+**Restore on bootstrap** (automatic). `kind/scripts/deploy-kind-argocd.sh`
+still wipes the database PVs. Before Argo CD creates any database,
+`scripts/argocd/deploy-applicationsets.sh` runs `cnpg-backups.sh bootstrap`.
+Each cluster with a **completed** base backup in host storage
+(`local_mount/rustfs-data`) is created in recovery mode from its newest
+generation, replaying WAL to the end of the archive. It then archives to a new
+generation. `CNPG_RESTORE=0` starts every database empty (the lakehouse in
+RustFS is kept either way). Restored
+data only works with the credentials it was written with, so the local vaults
+are persisted too ([local-vaults.sh](../../scripts/bootstrap/local-vaults.sh),
+`local_mount/local-vaults`). This is the kind analog of AWS Secrets Manager
+outliving the cluster. CNPG resets the owner's password from its app Secret,
+and the kagent/substrate setup Jobs re-apply their role passwords.
+
+**On command.**
+
+```bash
+scripts/bootstrap/cnpg-backups.sh status                  # generation, mode, archiving, last backup
+scripts/bootstrap/cnpg-backups.sh backup all              # on-demand base backup
+scripts/bootstrap/cnpg-backups.sh restore polaris-db      # newest point of its own archive
+scripts/bootstrap/cnpg-backups.sh restore kagent-db --target-time 2026-11-28T21:00:00Z   # PITR
+scripts/bootstrap/cnpg-backups.sh restore keycloak-db --from keycloak-db-20261120T030000Z
+```
+
+`restore` is destructive. It sets the recovery values, deletes the Cluster with
+a foreground cascade (pods and PVCs first), empties its local PVs and makes
+them Available. Argo CD then re-creates the cluster in recovery mode. Restore
+consumers that share state with a database together: Polaris with its
+lakehouse files, Substrate with its `ate-snapshots`. Keycloak: the master admin
+and the operator's service account come back with the database. Their
+credentials are the committed kind mock values, so they still match.
+
+dev/prod: not wired yet. Use the same plugin with an S3 bucket per cluster and a
+Pod Identity role (`s3.inheritFromIAMRole`). A restore there is a reviewed
+change to the cluster values, not this script.
+
 ## Related docs
 
 - [`docs/RUNBOOK.md`](docs/RUNBOOK.md) — mirror / validate / deploy / rollback / promote.

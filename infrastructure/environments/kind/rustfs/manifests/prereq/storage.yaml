@@ -1,0 +1,71 @@
+# ---------------------------------------------------------------------------
+# RustFS storage — kind (local). The "disks behind S3".
+#
+# One static Retain local PV on a host-mounted dir (kind-config.yaml
+# extraMounts /opt/rustfs-data on worker3, filled by
+# kind/scripts/deploy-kind-argocd.sh from <repo>/local_mount/rustfs-data),
+# PRE-BOUND to PVC rustfs/rustfs-data (claimRef + volumeName) so it binds at
+# once. Every bucket is therefore a plain host directory.
+#
+# Unlike the product databases, deploy-kind-argocd.sh does NOT wipe this dir on
+# a cluster recreate: it is the durable "S3" that backups (CNPG WAL/base
+# backups) must survive a recreate in. Delete local_mount/rustfs-data by hand to
+# start from an empty store.
+# ---------------------------------------------------------------------------
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: rustfs-local-path
+  annotations:
+    storageclass.kubernetes.io/description: >
+      RustFS shared object store (kind S3 stand-in). Retain policy — data
+      survives PVC deletion and cluster recreates.
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: rustfs-data-pv
+  labels:
+    app: rustfs
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: rustfs-local-path
+  volumeMode: Filesystem
+  claimRef:
+    namespace: rustfs
+    name: rustfs-data
+  local:
+    path: /opt/rustfs-data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - distributed-cluster-worker3
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rustfs-data
+  namespace: rustfs
+  labels:
+    app.kubernetes.io/part-of: rustfs-platform
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: rustfs-local-path
+  volumeName: rustfs-data-pv
+  resources:
+    requests:
+      storage: 50Gi

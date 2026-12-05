@@ -13,5 +13,6 @@ metadata:
   labels:
     kubernetes.io/metadata.name: polaris
     app.kubernetes.io/part-of: polaris-platform
+    platform.devenv/trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"

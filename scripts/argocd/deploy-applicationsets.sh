@@ -124,6 +124,34 @@ else
   echo "==> No ApplicationSets dir ($APPLICATIONSETS_DIR); nothing to apply."
 fi
 
+# --- kind: CNPG backup generations / restore-on-bootstrap ---------------------
+# Before ANY database cluster is created, give each active app-owned CNPG
+# database its own Barman archive generation and — if this host's RustFS data
+# holds a completed backup — switch it to `mode: recovery` (helm valuesObject on
+# its Application). Runs first: it races only the prereq wave. CNPG_RESTORE=0
+# starts every database empty. See scripts/bootstrap/cnpg-backups.sh.
+if [[ "$ENVIRONMENT" == "kind" ]] && [[ -f "$APPLICATIONSETS_DIR/kind-rustfs.yaml" ]] && is_active "kind-rustfs.yaml"; then
+  DB_APPS=()
+  for pair in keycloak:kind-keycloak-db kagent:kind-kagent-db monitoring:kind-monitoring-grafana-db \
+              polaris:kind-polaris-db substrate:kind-substrate-db; do
+    asfile="${ENVIRONMENT}-${pair%%:*}.yaml"
+    if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile"; then DB_APPS+=("${pair#*:}"); fi
+  done
+  if ((${#DB_APPS[@]})); then
+    bash "$REPO_ROOT/scripts/bootstrap/cnpg-backups.sh" bootstrap "${DB_APPS[@]}" \
+      || echo "==> WARNING: CNPG generation setup failed; re-run scripts/bootstrap/cnpg-backups.sh bootstrap."
+  fi
+fi
+
+# --- kind: restore persisted local vaults (before the seeders) ----------------
+# The seeders only fill ABSENT keys, so restoring last cluster's vault Secrets
+# first keeps every credential stable across recreates — required for restored
+# databases. See scripts/bootstrap/local-vaults.sh.
+if [[ "$ENVIRONMENT" == "kind" ]]; then
+  bash "$REPO_ROOT/scripts/bootstrap/local-vaults.sh" restore "$ENVIRONMENT" \
+    || echo "==> WARNING: local vault restore failed; seeders will generate fresh values."
+fi
+
 # --- Auto-seed per-product "true secrets" via each product's dedicated seeder -
 # Delegate to scripts/bootstrap/deploy-<product>.sh so the seeding logic (vault
 # keys, /etc/hosts, namespace-wait) lives in ONE place and can't drift. Run only
@@ -133,7 +161,7 @@ fi
 # can't block. Local env (OPENAI_API_KEY, KUBECONFIG) is inherited by the child.
 # A seeder hiccup (e.g. namespace not yet reconciled) warns but never aborts the
 # handover — re-run that product's seeder once its namespace exists.
-for product in substrate kagent kafka opensearch polaris spark monitoring jaeger; do
+for product in rustfs substrate kagent kafka opensearch polaris spark monitoring jaeger; do
   asfile="${ENVIRONMENT}-${product}.yaml"
   seeder="$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh"
   if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile" && [[ -f "$seeder" ]]; then
@@ -142,6 +170,11 @@ for product in substrate kagent kafka opensearch polaris spark monitoring jaeger
       || echo "==> WARNING: seeding '$product' failed; re-run scripts/bootstrap/deploy-${product}.sh once its namespace exists."
   fi
 done
+
+if [[ "$ENVIRONMENT" == "kind" ]]; then
+  bash "$REPO_ROOT/scripts/bootstrap/local-vaults.sh" snapshot "$ENVIRONMENT" \
+    || echo "==> WARNING: local vault snapshot failed; re-run scripts/bootstrap/local-vaults.sh snapshot."
+fi
 
 # --- Keycloak realm sync (existing realms) -----------------------------------
 # KeycloakRealmImport only creates a realm; it never updates an existing one.

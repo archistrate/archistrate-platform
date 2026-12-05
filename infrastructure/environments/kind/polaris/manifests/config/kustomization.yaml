@@ -2,8 +2,8 @@
 # polaris-config (kind overlay) — the shared base
 # (infrastructure/products/polaris/config-job) + THIS environment's desired
 # Polaris state (files/polaris.json):
-#   catalog lakehouse      INTERNAL, FILE storage under file:///lakehouse/ (the
-#                          shared kind lakehouse volume; S3 on EKS)
+#   catalog lakehouse      INTERNAL, S3 storage in bucket `lakehouse` of the
+#                          shared RustFS (vended, table-scoped STS credentials)
 #   principal roles        lakehouse-admin / -writer / -reader. Keycloak realm
 #                          roles polaris-<role> (realm-import.yaml) map to
 #                          PRINCIPAL_ROLE:<role> in the token

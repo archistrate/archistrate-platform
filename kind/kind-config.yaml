@@ -25,6 +25,13 @@ nodes:
     apiServer:
       certSANs:
         - "192.168.1.47" # Hostname for external access from another computer on same network (en1 IP)
+      # Advertise the ServiceAccount JWKS at a STABLE in-cluster URL (default:
+      # the node IP). RustFS (kind S3 stand-in) trusts this issuer for STS
+      # AssumeRoleWithWebIdentity — the kind analog of EKS IRSA — and must
+      # allow-list the exact origin (rustfs-values.yaml).
+      extraArgs:
+        - name: service-account-jwks-uri
+          value: https://kubernetes.default.svc.cluster.local/openid/v1/jwks
   - |
     kind: InitConfiguration
     apiVersion: kubeadm.k8s.io/v1beta4
@@ -77,9 +84,8 @@ nodes:
 # Placement (kept in sync with the PVs in each product's storage.yaml):
 #   worker  (worker-id=1): kafka-0, jetstream-0, opensearch-nodes-0, polaris-db-1, substrate-db-1
 #   worker2 (worker-id=2): kafka-1, jetstream-1, keycloak-db-1, kagent-db-1, opensearch-nodes-1, substrate-db-2
-#   worker3 (worker-id=3): kafka-2, jetstream-2, keycloak-db-2, kagent-db-2, opensearch-nodes-2, substrate RustFS
-# ALL workers: /opt/lakehouse-data (one shared host dir -> RWX lakehouse PV for
-# Spark drivers/executors + Polaris; any node).
+#   worker3 (worker-id=3): kafka-2, jetstream-2, keycloak-db-2, kagent-db-2, opensearch-nodes-2, shared RustFS
+# The lakehouse is NOT a host dir: it is bucket `lakehouse` in the shared RustFS.
 # Dual-replica DB tiers (keycloak-db, kagent-db) land on nodes 2 and 3 so the
 # lighter node 1 absorbs the stateless HA replicas (argo-cd, redis-ha, strimzi,
 # keycloak app) that spread by pod anti-affinity — keeping all three ~equal.
@@ -117,11 +123,6 @@ nodes:
     hostPath:
   # OpenSearch data node 0 local PV (opensearch/manifests/prereq/storage.yaml).
   - containerPath: /opt/opensearch-data/node-0
-    hostPath:
-  # SHARED lakehouse (Spark + Polaris): the SAME host dir on ALL THREE workers,
-  # so one `local` PV can be ReadWriteMany across nodes
-  # (infrastructure/environments/kind/{spark,polaris}/manifests/prereq/storage.yaml).
-  - containerPath: /opt/lakehouse-data
     hostPath:
   # Polaris catalog DB (CNPG polaris-db instance-1) local PV (polaris/manifests/prereq/storage.yaml).
   - containerPath: /opt/polaris-db-data/instance-1
@@ -166,11 +167,6 @@ nodes:
   # Agent Substrate DB (CNPG substrate-db instance-2) local PV (substrate/manifests/prereq/storage.yaml).
   - containerPath: /opt/substrate-db-data/instance-2
     hostPath:
-  # SHARED lakehouse (Spark + Polaris): the SAME host dir on ALL THREE workers,
-  # so one `local` PV can be ReadWriteMany across nodes
-  # (infrastructure/environments/kind/{spark,polaris}/manifests/prereq/storage.yaml).
-  - containerPath: /opt/lakehouse-data
-    hostPath:
   # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json).
   - containerPath: /var/lib/kubelet/config.json
     hostPath:
@@ -202,14 +198,10 @@ nodes:
   # OpenSearch data node 2 local PV (opensearch/manifests/prereq/storage.yaml).
   - containerPath: /opt/opensearch-data/node-2
     hostPath:
-  # Agent Substrate snapshot store (kind RustFS, S3-compatible) local PV
-  # (substrate/manifests/prereq/storage.yaml): suspended/checkpointed agent state.
-  - containerPath: /opt/substrate-objectstore-data
-    hostPath:
-  # SHARED lakehouse (Spark + Polaris): the SAME host dir on ALL THREE workers,
-  # so one `local` PV can be ReadWriteMany across nodes
-  # (infrastructure/environments/kind/{spark,polaris}/manifests/prereq/storage.yaml).
-  - containerPath: /opt/lakehouse-data
+  # Shared RustFS object store (kind S3 stand-in) local PV
+  # (rustfs/manifests/prereq/storage.yaml): CNPG backups, Substrate snapshots,
+  # Argo artifacts, OpenSearch snapshots. NOT wiped on recreate.
+  - containerPath: /opt/rustfs-data
     hostPath:
   # Node-level GHCR auth (kubelet /var/lib/kubelet/config.json).
   - containerPath: /var/lib/kubelet/config.json

@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# Argo CD controller RBAC for the rustfs tier.
+# GitOps prerequisite (sync-wave "-2"):
+#   rustfs  full control of namespaced resources (chart release, PVC,
+#           ExternalSecrets, IAM Job, NetworkPolicies)
+# Reads are covered cluster-wide by the bootstrap chart's ClusterRole; the
+# cluster-scoped StorageClass/PV (storage.yaml) are covered by the kind project.
+# ---------------------------------------------------------------------------
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: rustfs
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-appcontroller-ns
+  namespace: rustfs
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-appcontroller-ns
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd

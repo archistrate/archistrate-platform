@@ -26,5 +26,6 @@ metadata:
   labels:
     kubernetes.io/metadata.name: monitoring
     app.kubernetes.io/part-of: monitoring-platform
+    platform.devenv/trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"

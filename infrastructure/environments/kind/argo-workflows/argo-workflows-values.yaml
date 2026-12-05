@@ -71,16 +71,14 @@ controller:
     spec:
       ttlStrategy:
         secondsAfterCompletion: 86400
-      # KIND: no artifact repository is configured (artifactRepository below
-      # is empty; dev/prod use S3), and archiving logs WITHOUT one makes every
-      # pod's `wait` container fail with "artifact storage is not configured"
-      # — no workflow could ever succeed (found by the spark-platform-smoke
-      # workflow). Logs stay readable from the pods until TTL; Spark job logs
-      # are also kept by the Spark History Server.
-      archiveLogs: false
+      # Archive every pod's main-container log as an artifact, like dev/prod.
+      # KIND: the artifact repository (below) is the platform-shared RustFS —
+      # without one, archiving makes every `wait` container fail with
+      # "artifact storage is not configured".
+      archiveLogs: true
       templateDefaults:
         archiveLocation:
-          archiveLogs: false
+          archiveLogs: true
         # NOTE: not-applicable — a template-default input parameter literally
         # named "ghcr.io" looks like an accidental paste. Commented out.
         # inputs:
@@ -212,12 +210,29 @@ server:
   livenessProbe:
     enabled: true
 
+# KIND: artifacts + archived logs in the platform-shared RustFS (kind S3 stand-in)
+# over HTTPS, bucket argo-workflows-artifacts, as least-privilege IAM user
+# `argo-workflows` (keys via ESO: manifests/rustfs-credentials.yaml). dev/prod:
+# S3 with Pod Identity (useSDKCreds, no keys).
 useStaticCredentials: true
 artifactRepository:
   # -- Archive the main container logs as an artifact
   archiveLogs: false
-  # -- Store artifact in a S3-compliant object store
-  # @default -- See [values.yaml]
-  s3: {}
+  s3:
+    bucket: argo-workflows-artifacts
+    endpoint: rustfs-svc.rustfs.svc.cluster.local:9000
+    region: us-east-1
+    insecure: false
+    # The platform CA (trust-manager writes Secret platform-ca-bundle into
+    # argo-workflows-system).
+    caSecret:
+      name: platform-ca-bundle
+      key: ca.crt
+    accessKeySecret:
+      name: argo-workflows-artifacts-s3
+      key: AWS_ACCESS_KEY_ID
+    secretKeySecret:
+      name: argo-workflows-artifacts-s3
+      key: AWS_SECRET_ACCESS_KEY
   gcs: {}
   azure: {}

@@ -19,11 +19,12 @@ a cluster rebootstrap.
 | `platform-admin` | human, **kind test user** | `platform` realm | realm import ([kind realm-import.yaml](environments/kind/keycloak/manifests/realm-import.yaml)) | One SSO identity that is admin in every product. Password `change-me-platform-admin`. |
 | `limited-user` | human, **kind test user** | `platform` realm | realm import | Least privilege (only group `agentgateway-ui-users`). Use it to confirm that other products deny or downgrade access. Password `change-me-limited-user`. |
 | Your own users | human | `platform` realm | **you**, with the untracked [local script](#5-the-local-identities-script) | Personal SSO accounts, never in Git. |
-| Product clients (`argo-workflows`, `grafana`, `jaeger`, `kagent`, `spark`, `kafka-app`, …) | machine / SSO client | `platform` realm | each product's `KeycloakOIDCClient` (Argo CD) | Registered applications. Service-account roles come from the annotation `platform.devenv/service-account-realm-roles` + [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh). |
+| Product clients (`argo-workflows`, `grafana`, `jaeger`, `kagent`, `rustfs`, `spark`, `kafka-app`, …) | machine / SSO client | `platform` realm | each product's `KeycloakOIDCClient` (Argo CD) | Registered applications. Service-account roles come from the annotation `platform.devenv/service-account-realm-roles` + [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh). |
 | Your own M2M clients | machine | `platform` realm | Git (`KeycloakOIDCClient`) **or** the local script | Client-credentials identities for workloads or laptop tools. See §6. |
 | kagent agents (Substrate actors) | workload | Agent Substrate | Substrate, automatically per actor | Actor JWTs (`sub=actor/<atespace>/<actor>`). No Keycloak identity. See §7. |
 | MCP servers | workload | the product's namespace | nothing, by default | Usually **no identity of their own**: they forward the caller's token. A server whose backend can't validate tokens gets its own least-privilege credential. See §7.7. |
 | Platform workloads | workload | Kubernetes / cert-manager / substrate | ServiceAccounts, pod certificates, cert-manager | SA JWTs, SPIFFE and mTLS identities. Nothing to bootstrap by hand. |
+| Object-storage identities (kind) | workload | Kubernetes ServiceAccounts → RustFS STS | [rustfs iam.yaml](environments/kind/rustfs/manifests/iam.yaml) `sa:` grants | A projected SA token (aud `rustfs-sts`) is exchanged for 1h S3 credentials (`AssumeRoleWithWebIdentity`), the kind analog of IRSA / Pod Identity. No keys; RustFS authorizes the token `sub`. Exceptions with static users: Polaris, Argo Workflows. See [platforms/rustfs](../platforms/rustfs/README.md). |
 
 **Why `platform-admin` and not one user per product?** Keycloak keeps **one
 SSO session per realm** in your browser. After you sign in to any app, every
@@ -75,6 +76,7 @@ product only checks a different group or role in the token.
 | Spark History Server (`https://spark.local`) | `spark-users` or `lakehouse-admins` | denied by oauth2-proxy | — |
 | Grafana (`https://grafana.local`) | `grafana-admins` (server admin), `grafana-editors` (edit dashboards/alerts) or `grafana-viewers` (read-only) | login **refused** (`role_attribute_strict`) | — |
 | Jaeger (`https://jaeger.local`) | `jaeger-users` (read **all** traces — Jaeger has no per-trace RBAC) | denied by oauth2-proxy | — |
+| RustFS console (`https://rustfs.local`, kind only) | `rustfs-admins` (all buckets, IAM, config) · `rustfs-viewers` (list only, no object reads) | signs in, every request denied | — |
 | Spark Connect (`spark-connect.local`, gRPC) | `spark-users` or `lakehouse-admins` | `PERMISSION_DENIED` | token via `scripts/spark/spark-connect-token.sh` (device flow) |
 | Polaris (`https://polaris.local/api/...`) | `lakehouse-admins` (admin) or `spark-users` (reader) | 403 | **plus** a Polaris principal named after the username (`polaris.json` or `polaris_principal`) |
 | Agent Substrate (`kubectl ate`) | — (no group mapping) | no access | access policy for `user:<sub>` (§7.3); token via `scripts/substrate/substrate-token.sh` |

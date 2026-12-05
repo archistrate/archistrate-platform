@@ -388,8 +388,9 @@ built image end to end (local Polaris container) before publishing.
 - The Keycloak operator ignores `loginFlows: [DEVICE]` →
   `sync-keycloak-realm.sh` enables the device grant (as it does for
   service-account roles).
-- On kind, Argo Workflows `archiveLogs` requires an artifact repository; kind
-  now disables log archiving (dev/prod archive to S3).
+- Argo Workflows `archiveLogs` requires an artifact repository. kind archives
+  to the shared RustFS (bucket `argo-workflows-artifacts`); dev/prod archive to
+  S3.
 
 **dev/prod: Spot for batch executors.** Ephemeral executors go to a dedicated
 **SPOT** node group (`workload=spark`, taint `dedicated=spark`, scale from zero
@@ -523,11 +524,19 @@ HTTP :4318); Jaeger stores traces only, so keep OTLP **metrics and logs off**
 (Prometheus scrapes metrics) and add your namespace to the collector's
 producer allow-list (see "Patterns from the Jaeger onboarding").
 
-**kind object storage.** For a product that needs S3/GCS, run **RustFS** (S3
-API, Apache-2.0) on a host-backed local PV and configure the product exactly as
-it is configured for external S3. Only the endpoint, path-style addressing and
-ESO-sourced static keys differ. On recreate, wipe it together with any database
-that references its objects.
+**kind object storage.** For a product that needs S3/GCS, use the
+platform-shared **RustFS** tier (`kind-rustfs`, HTTPS S3 API, Apache-2.0; see
+[platforms/rustfs/README.md](../platforms/rustfs/README.md) "Onboarding a
+consumer"). Grant the workload's ServiceAccount its bucket
+(`sa:<ns>:<sa> <bucket> ...`) and give the pod a projected token (audience
+`rustfs-sts`) plus `AWS_WEB_IDENTITY_TOKEN_FILE` / `AWS_ROLE_ARN` /
+`AWS_ENDPOINT_URL_STS`. This is STS web identity, the kind analog of the
+dev/prod Pod Identity: no keys. Configure the product exactly as for external
+S3; only the endpoint, path-style addressing, the platform CA and the STS
+endpoint differ. A static `user:` key is a last resort for clients that cannot
+use web identity. The store is NOT wiped on recreate. An app-owned
+CNPG database gets continuous Barman Cloud backups to it and is restored on
+bootstrap ([platforms/postgres](../platforms/postgres/README.md#backups-and-restore-kind)).
 
 **Validate the real thing.** For a product with this many moving parts, run
 the tier once on a throwaway `kind create cluster` (separate kubeconfig) with
@@ -1454,6 +1463,6 @@ Legacy app-of-apps path (only if you use it):
 | `x509: certificate signed by unknown authority` between platform components | Client does not trust the platform CA | Label the namespace `platform.devenv/trust-bundle: "true"` and mount ConfigMap `platform-ca-bundle` |
 | Webhook "connection refused" on first sync of a CR | The operator's webhook cert/pod is not ready yet | Transient — Argo CD sync retry absorbs it; keep CRs at a later wave than their operator |
 | Config Job reports "update" on every run | Server adds defaults the payload omits | Declare the defaults in the payload (e.g. ISM action `retry`) |
-| Workflow node `Error` "artifact storage is not configured" (main step succeeded) | `archiveLogs: true` without an artifact repository (kind) | Disable `archiveLogs` (kind default now) or configure `artifactRepository` |
+| Workflow node `Error` "artifact storage is not configured" (main step succeeded) | `archiveLogs: true` without a working artifact repository | Check `artifactRepository` (kind: RustFS keys `argo-workflows-artifacts-s3`, CA `platform-ca-bundle`) |
 | `CreateContainerConfigError` "image has non-numeric user … cannot verify user is non-root" | Image `USER` is a name, pod sets `runAsNonRoot` | Pin `runAsUser`/`runAsGroup` to the image's numeric IDs |
 | SparkApplication stuck `ScheduledToRestart` / `SchedulingFailure` 422 "Duplicate value" | Pod template declares a port the operator/Spark already adds (`spark-connect`) | Remove it from the template; read `status.previousAttemptSummary` for the message |

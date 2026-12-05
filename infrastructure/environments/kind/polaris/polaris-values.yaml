@@ -23,12 +23,16 @@
 # the issuer check is relaxed to `any` on kind — signature (realm JWKS),
 # expiry and principal existence are still enforced. dev/prod pin the issuer.
 #
-# STORAGE (kind): FILE storage on the shared lakehouse volume (PVC
-# polaris-lakehouse at /lakehouse — the SAME host dir Spark mounts), enabled
-# via ALLOW_INSECURE_STORAGE_TYPES (dev/prod: S3 only). With the Iceberg REST
-# protocol the server writes table metadata, so it runs as UID 185 (the Spark
-# UID) to keep the shared tree writable by both — verified: with the image's
-# default UID 10000 Spark cannot create data/ under a Polaris-created table dir.
+# STORAGE (kind): S3 — bucket `lakehouse` in the platform-shared RustFS (kind
+# S3 stand-in; dev/prod: devenv-<env>-spark-lakehouse), exactly like dev/prod.
+# The server writes Iceberg metadata and VENDS short-lived, table-scoped
+# credentials to engines via STS AssumeRole with a session policy (catalog
+# storageConfigInfo, manifests/config/files/polaris.json). RustFS lets only a
+# PERMANENT user call AssumeRole, so Polaris authenticates as the static
+# least-privilege IAM user `polaris` (bucket lakehouse only; keys via ESO,
+# manifests/rustfs-credentials.yaml) — the kind analog of the dev/prod Polaris
+# pod role that may assume the catalog role. HTTPS to RustFS is verified with
+# the platform CA (trust-manager JKS, JAVA_TOOL_OPTIONS).
 # ---------------------------------------------------------------------------
 replicaCount: 1
 
@@ -64,13 +68,27 @@ resources:
     cpu: "1"
     memory: 768Mi
 
+extraEnv:
+  - name: AWS_ACCESS_KEY_ID
+    valueFrom: { secretKeyRef: { name: polaris-rustfs-s3, key: AWS_ACCESS_KEY_ID } }
+  - name: AWS_SECRET_ACCESS_KEY
+    valueFrom: { secretKeyRef: { name: polaris-rustfs-s3, key: AWS_SECRET_ACCESS_KEY } }
+  - name: AWS_REGION
+    value: us-east-1
+  # The image's JAVA_OPTS_APPEND carries Quarkus defaults; JAVA_TOOL_OPTIONS
+  # adds the platform-CA truststore without replacing them.
+  - name: JAVA_TOOL_OPTIONS
+    value: -Djavax.net.ssl.trustStore=/etc/polaris/platform-ca/truststore.jks -Djavax.net.ssl.trustStorePassword=changeit
 extraVolumes:
-  - name: lakehouse
-    persistentVolumeClaim:
-      claimName: polaris-lakehouse
+  - name: platform-ca
+    configMap:
+      name: platform-ca-bundle
+      items:
+        - { key: truststore.jks, path: truststore.jks }
 extraVolumeMounts:
-  - name: lakehouse
-    mountPath: /lakehouse
+  - name: platform-ca
+    mountPath: /etc/polaris/platform-ca
+    readOnly: true
 
 realmContext:
   type: default
@@ -80,8 +98,7 @@ realmContext:
 
 features:
   SUPPORTED_CATALOG_STORAGE_TYPES:
-    - FILE
-  ALLOW_INSECURE_STORAGE_TYPES: true
+    - S3
   realmOverrides: {}
 
 persistence:

@@ -18,6 +18,15 @@ image:
 defaultPackage:
   enabled: false
 
+# Secret targets, limited to the ONE Secret name platform-ca-bundle: some
+# clients only accept a Secret for their CA (the CNPG Barman Cloud ObjectStore
+# endpointCA verifying RustFS, kind). Not authorizedSecretsAll.
+secretTargets:
+  enabled: true
+  authorizedSecretsAll: false
+  authorizedSecrets:
+    - platform-ca-bundle
+
 app:
   trust:
     namespace: cert-manager

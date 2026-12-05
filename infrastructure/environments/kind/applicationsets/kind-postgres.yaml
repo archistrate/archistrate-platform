@@ -6,6 +6,12 @@
 # them, INTO that application's own namespace (see keycloak's db-cluster and
 # argo-workflows' postgres-cluster). There is no shared `postgres` namespace or
 # shared cluster.
+#
+# Also the Barman Cloud plugin (CNPG-I, wave 0 next to the operator): each
+# app-owned cluster opts in to continuous backup (WAL + base) through its own
+# cluster-chart values; kind stores them in RustFS (kind-rustfs.yaml), and
+# scripts/bootstrap/cnpg-backups.sh restores them on bootstrap or on command.
+# CROSS-TIER PREREQUISITE: kind-cert-manager.yaml (plugin mTLS certificates).
 # ---------------------------------------------------------------------------
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -50,6 +56,20 @@ spec:
             chart: infrastructure/charts/cloudnative-pg-operator
             releaseName: cloudnative-pg
             valuesFile: infrastructure/environments/kind/postgres/operator-values.yaml
+          # Barman Cloud plugin (CNPG-I): continuous backup of every app-owned
+          # CNPG cluster to object storage (kind: RustFS). Needs cert-manager.
+          - name: kind-postgres-barman-cloud
+            namespace: cnpg-system
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/plugin-barman-cloud
+            releaseName: barman-cloud
+            valuesFile: infrastructure/environments/kind/postgres/barman-cloud-values.yaml
   template:
     metadata:
       name: kind-postgres-placeholder

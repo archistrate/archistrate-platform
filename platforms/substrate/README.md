@@ -8,7 +8,7 @@ an actor sends. **kagent 1.0 runs every Agent as a substrate actor.**
 | | |
 | --- | --- |
 | Distribution | `kagent-dev/substrate` **v1.0.1**, four Helm charts from `oci://ghcr.io/kagent-dev/substrate/helm` |
-| Namespaces | `ate-system` (control plane, its DB, kind RustFS) · `podcertificate-controller-system` (pod certificate signer) |
+| Namespaces | `ate-system` (control plane, its DB) · `podcertificate-controller-system` (pod certificate signer) |
 | Delivery | `environments/<env>/applicationsets/<env>-substrate.yaml` |
 | Kubernetes floor | **1.37**. PodCertificateRequest + ClusterTrustBundle are GA there (kind node image, EKS `kubernetes_version`) |
 | Data-plane model | **Shared operator, app-owned instances**: one control plane per cluster; each consumer owns its `WorkerPool`s and atespaces |
@@ -56,7 +56,7 @@ workloads. For the product `substrate` that would be `substrate-system` and
 
 | Convention would give | Used | Holds |
 | --- | --- | --- |
-| `substrate-system` | **`ate-system`** | ate-api-server, ate-idp-server, ate-controller, atenet router/egress, credential provider, atelet, `substrate-db`, kind RustFS |
+| `substrate-system` | **`ate-system`** | ate-api-server, ate-idp-server, ate-controller, atenet router/egress, credential provider, atelet, `substrate-db` |
 | (no equivalent) | **`podcertificate-controller-system`** | the cluster-wide pod certificate signer (`substrate-podcert`) |
 | `substrate` | none | workloads run in each **consumer's** namespace (kagent → `kagent`) |
 
@@ -95,14 +95,14 @@ functional gain. **`substrate-db` lives in `ate-system`** with the control plane
 | --- | --- | --- |
 | -2 | `prereq` | Namespaces, Argo CD RBAC, storage (kind: local PVs; EKS: gp3 StorageClass) |
 | 0 | `crds` | `substrate-crds` (WorkerPool, SandboxConfig, CSIDriverConfig) |
-| 0 | `secrets` | ESO: DB login passwords → connection strings (kind: plus RustFS keys) |
+| 0 | `secrets` | ESO: DB login passwords → connection strings |
+| 0 | `rustfs-credentials` | **kind only**: ESO keys of the RustFS IAM users `substrate` (snapshots) and `cnpg-substrate-db` (DB backups) |
 | 0 | `bootstrap` | **Sync-hook Job** (`products/substrate/bootstrap`). Creates the CA pools, actor JWT pool and `actor-id-ca-certs`, reconciles `ate-api-authentication`, and publishes the service-DNS CA roots to `cert-manager/substrate-servicedns-ca`. Also creates the break-glass ServiceAccount |
 | 0 | `keycloak-client` | Product-owned `KeycloakOIDCClient substrate` (public, DEVICE) |
 | 1 | `trust-bundle` | trust-manager `Bundle substrate-ca-bundle`: service-DNS CA → namespaces labelled `platform.devenv/substrate-trust-bundle=true` (relying parties that verify actor JWTs) |
 | 1 | `podcert` | `substrate-podcert`: the cluster-wide pod certificate signer |
 | 1 | `db` | `cloudnative-pg-cluster` → app-owned `substrate-db` (shared CNPG operator) |
 | 1 | `networking` | Ingress policies for our pods in the default-deny `ate-system` |
-| 1 | `objectstore` | **kind only**: RustFS (S3 API) + bucket Job |
 | 2 | `db-setup` | **Sync-hook Job** running the vendored upstream `setup.sql` |
 | 2 | `atelet` | `substrate-atelet`, upgraded before ate-api-server |
 | 3 | `control-plane` | `substrate`: ate-api-server, ate-idp-server, ate-controller, atenet router + egress gateway, k8s credential provider (`atelet.enabled=false`, `rustfs.enabled=false`) |
@@ -140,22 +140,20 @@ re-publishes it on every sync, so a CA added to the pool reaches them.
 | | kind | dev / prod (EKS) |
 | --- | --- | --- |
 | Database | `substrate-db` (CNPG, 2 instances) on static local PVs (`local_mount/substrate-db-data`) | `substrate-db` (CNPG, 2 dev / 3 prod, zone anti-affinity) on `substrate-db-gp3-retain` |
-| Snapshots | **RustFS**, S3 API, bucket `ate-snapshots`, on a host-backed PV (`local_mount/substrate-objectstore-data`) | **S3** `devenv-<env>-substrate-snapshots` (Terraform), **EKS Pod Identity** with no static keys |
+| Snapshots | the platform-shared **RustFS** ([platforms/rustfs](../rustfs/README.md)), HTTPS S3 API, bucket `ate-snapshots`, web identity for `ate-system/ate-api-server` + `ate-system/atelet` (projected token → RustFS STS; chart patches `0004`/`0002-objectstore-web-identity`) | **S3** `devenv-<env>-substrate-snapshots` (Terraform), **EKS Pod Identity** with no static keys |
 | Sandbox assets (gVisor) | upstream public `gs://gvisor` (anonymous read over the internet) | **S3 mirror** `devenv-<env>-substrate-assets` (Terraform, versioned). atelet has read-only access. Filled by `scripts/staging/mirror-substrate-assets.sh <env>` |
 | Credentials | ESO from `substrate-local-vault` (seeded by `scripts/bootstrap/deploy-substrate.sh`) | ESO from AWS SM `devenv-<env>/substrate` (`SUBSTRATE_DB_OWNER_PASSWORD`, `SUBSTRATE_DB_READWRITE_PASSWORD`) |
 
-**Recommended local storage for kind: RustFS.** It is the same store
-upstream's own kind install bundles. It is Apache-2.0, speaks the S3 API, and
-works with substrate's S3 backend. It also avoids MinIO's community-edition
-uncertainty. Substrate is configured exactly as it is for external S3: only
-the endpoint, path-style addressing and static keys differ. RustFS is deployed
-by this tier rather than by the chart's `rustfs.enabled`. That keeps the data
-on a host directory you can inspect and back up (for example with
-`restic`/`rsync` of `local_mount/substrate-objectstore-data`), and keeps the
-keys out of chart values. `kind/scripts/deploy-kind-argocd.sh` wipes the DB
-and the store **together** when it recreates the cluster. Actor and tag
-metadata live in the DB, so keeping snapshots without the DB has no value, the
-same rule as Polaris and its lakehouse.
+**Local storage for kind: the platform-shared RustFS.** It is the same store
+upstream's own kind install bundles (Apache-2.0, S3 API), deployed once for the
+whole platform by the `kind-rustfs` tier instead of the chart's
+`rustfs.enabled`. Substrate is configured exactly as it is for external S3:
+only the endpoint, path-style addressing, the platform CA (the
+`objectstore-ca-bundle` chart patches, `AWS_CA_BUNDLE`) and ESO-sourced static
+keys differ. The store survives `kind` recreates, and so does `substrate-db`:
+it is backed up continuously to RustFS and restored on bootstrap
+(`scripts/bootstrap/cnpg-backups.sh`), so actor/tag metadata and the snapshots
+it references stay consistent.
 
 Snapshot locations use `gs://<bucket>/<prefix>/` syntax for the S3 backend too
 (upstream convention). Prefixes: `substrate/` is the cluster default and
@@ -308,7 +306,7 @@ Substrate's own policies are authoritative. This platform never widens them:
   the controller.
 - **Network.** The chart installs a default-deny ingress policy for all of
   `ate-system` plus per-component allows. Platform NetworkPolicies select
-  **only platform pods** (`substrate-db`, kind RustFS, bootstrap). They never
+  **only platform pods** (`substrate-db`, bootstrap). They never
   select a substrate component, so they cannot open a path substrate closes.
   The `substrate-db` policy admits only ate-system clients and the CNPG
   operator pod. Consumer-side policies only admit `atenet-egress` where a

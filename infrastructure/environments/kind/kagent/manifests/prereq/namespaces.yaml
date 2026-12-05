@@ -17,6 +17,7 @@ metadata:
     # Substrate's ate-system NetworkPolicy admits API clients only from
     # namespaces with this label (the kagent controller calls the Substrate API).
     ate.dev/api-access: "true"
+    platform.devenv/trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
 ---

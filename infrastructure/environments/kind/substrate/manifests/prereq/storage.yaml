@@ -5,11 +5,8 @@
 # filled by kind/scripts/deploy-kind-argocd.sh from <repo>/local_mount):
 #   substrate-db instance-1 -> worker,  instance-2 -> worker2   (CNPG creates
 #     the PVCs; they bind by StorageClass + node, WaitForFirstConsumer)
-#   RustFS snapshot store   -> worker3, PRE-BOUND to PVC ate-system/
-#     substrate-objectstore (claimRef + the PVC's volumeName) so it binds at once
-# The snapshot data is therefore a plain host directory
-# (local_mount/substrate-objectstore-data): inspectable and backup-able from
-# the host. dev/prod use a gp3 StorageClass for the DB and S3 for snapshots.
+# Snapshots live in the platform-shared RustFS (kind-rustfs). dev/prod use a
+# gp3 StorageClass for the DB and S3 for snapshots.
 # ---------------------------------------------------------------------------
 ---
 apiVersion: storage.k8s.io/v1
@@ -18,8 +15,7 @@ metadata:
   name: substrate-local-path
   annotations:
     storageclass.kubernetes.io/description: >
-      Agent Substrate (database + kind snapshot store). Retain policy — data
-      survives PVC deletion.
+      Agent Substrate database. Retain policy — data survives PVC deletion.
 provisioner: kubernetes.io/no-provisioner
 reclaimPolicy: Retain
 volumeBindingMode: WaitForFirstConsumer
@@ -76,31 +72,3 @@ spec:
               operator: In
               values:
                 - distributed-cluster-worker2
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: substrate-objectstore-pv
-  labels:
-    app: substrate-objectstore
-spec:
-  capacity:
-    storage: 20Gi
-  accessModes:
-    - ReadWriteOnce
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: substrate-local-path
-  volumeMode: Filesystem
-  claimRef:
-    namespace: ate-system
-    name: substrate-objectstore
-  local:
-    path: /opt/substrate-objectstore-data
-  nodeAffinity:
-    required:
-      nodeSelectorTerms:
-        - matchExpressions:
-            - key: kubernetes.io/hostname
-              operator: In
-              values:
-                - distributed-cluster-worker3

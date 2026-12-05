@@ -59,8 +59,7 @@ mkdir -p \
     "$LOCAL_MOUNT/grafana-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-2" \
-    "$LOCAL_MOUNT/substrate-objectstore-data" \
-    "$LOCAL_MOUNT/lakehouse-data"
+    "$LOCAL_MOUNT/rustfs-data"
 # Let the non-root pod UIDs create their data inside these mounts. Done here —
 # before any pod starts and while you still own these freshly-created dirs (so
 # NO sudo is needed). Local dev only — do NOT use loose permissions on real
@@ -83,8 +82,7 @@ chmod 777 \
     "$LOCAL_MOUNT/grafana-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-1" \
     "$LOCAL_MOUNT/substrate-db-data/instance-2" \
-    "$LOCAL_MOUNT/substrate-objectstore-data" \
-    "$LOCAL_MOUNT/lakehouse-data"
+    "$LOCAL_MOUNT/rustfs-data"
 
 # Wipe persisted local data that cannot survive a from-scratch recreate. The pods
 # write these dirs as NON-ROOT UIDs (Kafka 1001, NATS 1000, Postgres 26), so a
@@ -95,33 +93,32 @@ chmod 777 \
 #     mismatches persisted metadata -> "Invalid cluster.id".
 #   * Argo Events JetStream persists NATS peer/cluster identity a fresh EventBus
 #     mismatches -> NATS CrashLoop.
-#   * Keycloak's operator only bootstraps the master-realm admin service account
-#     (client-admin-api:v2) on a FRESH DB -> else kagent SSO "Client not found".
-#   * kagent DB (CNPG) now uses static Retain PVs too; wipe so each recreate
-#     starts from a fresh CNPG cluster (no stale PGDATA mismatch).
+#   * CNPG databases (keycloak, kagent, polaris, grafana, substrate): a fresh
+#     Cluster cannot reuse another cluster's PGDATA. Their DATA is not lost:
+#     every cluster continuously archives to RustFS (Barman Cloud plugin), and
+#     scripts/argocd/deploy-applicationsets.sh restores each one from its newest
+#     completed backup (scripts/bootstrap/cnpg-backups.sh; CNPG_RESTORE=0 for
+#     empty databases). Credentials stay valid because the local vaults are
+#     persisted too (scripts/bootstrap/local-vaults.sh). Grafana: keep
+#     dashboards as code anyway (grafana_dashboard ConfigMaps).
 #   * OpenSearch persists its cluster UUID + security index; a fresh
 #     OpenSearchCluster bootstraps a NEW cluster (new admin certs/passwords) and
-#     the old data nodes would refuse to join it.
-#   * Polaris DB (CNPG) + the shared lakehouse: a fresh polaris-db has an empty
-#     catalog, so the lakehouse files (Iceberg metadata, Delta logs, event logs,
-#     checkpoints) it no longer references are wiped with it — catalog and data
-#     must stay consistent.
-#   * Grafana DB (CNPG): a fresh grafana-db cluster cannot reuse another
-#     cluster's PGDATA. UI-created dashboards do not survive a kind recreate —
-#     keep dashboards as code (grafana_dashboard ConfigMaps).
-#   * Agent Substrate DB (CNPG) + its RustFS snapshot store: same rule — actor
-#     and tag metadata live in substrate-db, so snapshots it no longer
-#     references are wiped with it (and the recreated cluster re-keys substrate).
-docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c '
+#     the old data nodes would refuse to join it. (Index data: restore from the
+#     platform-s3 snapshot repository in RustFS.)
+# NOT wiped: local_mount/rustfs-data, the shared RustFS object store (kind S3
+# stand-in: database backups, the lakehouse, Substrate snapshots, Argo
+# artifacts, OpenSearch snapshots). It must outlive the cluster; delete it by
+# hand to start empty. The lakehouse lives there too, so a restored polaris-db
+# finds every file its catalog references.
+docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c "
   rm -rf /data/strimzi-kafka-data/node-0/* /data/strimzi-kafka-data/node-1/* /data/strimzi-kafka-data/node-2/* \
          /data/argo-events-jetstream-data/node-0/* /data/argo-events-jetstream-data/node-1/* /data/argo-events-jetstream-data/node-2/* \
          /data/keycloak-db-data/instance-1/* /data/keycloak-db-data/instance-2/* \
          /data/kagent-db-data/instance-1/* /data/kagent-db-data/instance-2/* \
          /data/opensearch-data/node-0/* /data/opensearch-data/node-1/* /data/opensearch-data/node-2/* \
-         /data/polaris-db-data/instance-1/* /data/lakehouse-data/* \
+         /data/polaris-db-data/instance-1/* \
          /data/grafana-db-data/instance-1/* \
-         /data/substrate-db-data/instance-1/* /data/substrate-db-data/instance-2/* \
-         /data/substrate-objectstore-data/*' 2>/dev/null || true
+         /data/substrate-db-data/instance-1/* /data/substrate-db-data/instance-2/*" 2>/dev/null || true
 
 # --- Host kernel prerequisite: vm.max_map_count (OpenSearch) ----------------
 # kind nodes share the HOST kernel and vm.max_map_count is not namespaced, so
@@ -180,9 +177,7 @@ fill_mount /opt/polaris-db-data/instance-1 "$LOCAL_MOUNT/polaris-db-data/instanc
 fill_mount /opt/grafana-db-data/instance-1 "$LOCAL_MOUNT/grafana-db-data/instance-1"
 fill_mount /opt/substrate-db-data/instance-1 "$LOCAL_MOUNT/substrate-db-data/instance-1"
 fill_mount /opt/substrate-db-data/instance-2 "$LOCAL_MOUNT/substrate-db-data/instance-2"
-fill_mount /opt/substrate-objectstore-data "$LOCAL_MOUNT/substrate-objectstore-data"
-# Same host dir on all three workers (fill_mount replaces every occurrence).
-fill_mount /opt/lakehouse-data "$LOCAL_MOUNT/lakehouse-data"
+fill_mount /opt/rustfs-data "$LOCAL_MOUNT/rustfs-data"
 
 # --- Node-level GHCR auth (kubelet config.json) -----------------------------
 # Generate a Docker config.json from the LOCAL GHCR creds and mount it into the

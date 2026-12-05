@@ -42,7 +42,7 @@ generic tables, on a shared volume (kind) or S3 (EKS).
 | Spark History Server + Keycloak SSO | ✅ verified (scripted login) | ✅ 2–3 replicas + PDB | [history-server.yaml](../../infrastructure/environments/kind/spark/manifests/history-server.yaml) |
 | Spark Connect + Keycloak JWT/RBAC at kgateway | ✅ verified (element commented out by default) | ✅ enabled | [spark-connect/](../../infrastructure/environments/kind/spark/manifests/spark-connect) |
 | Metrics: drivers, executors, streaming, operator | PodMonitors + Grafana dashboards ✅ (optional: needs the monitoring tier) | same (in-cluster monitoring tier) | [monitoring/](../../infrastructure/environments/kind/spark/manifests/monitoring) |
-| Lakehouse storage | shared RWX local volume (`/opt/lakehouse-data` on every worker) | S3 `devenv-<env>-spark-lakehouse` | `prereq/storage.yaml`, Terraform |
+| Lakehouse storage | bucket `lakehouse` in the shared [RustFS](../rustfs/README.md) (S3A; web identity, Polaris-vended credentials for Iceberg) | S3 `devenv-<env>-spark-lakehouse` (Pod Identity + vended credentials) | [rustfs iam.yaml](../../infrastructure/environments/kind/rustfs/manifests/iam.yaml), Terraform |
 | Executor capacity | kind workers | dedicated **Spot** node group, scale from zero, decommissioning | Terraform `node_groups.spark` |
 | Argo CD health for `SparkApplication` | Lua (transition-history aware) | same | [bootstrap/values.yaml](../../infrastructure/bootstrap/values.yaml) |
 
@@ -140,7 +140,7 @@ sequenceDiagram
 
 ### Lakehouse layout
 
-| Path (kind `file:///lakehouse/…`, EKS `s3[a]://devenv-<env>-spark-lakehouse/…`) | Content |
+| Path (kind `s3[a]://lakehouse/…` in RustFS, EKS `s3[a]://devenv-<env>-spark-lakehouse/…`) | Content |
 | --- | --- |
 | `warehouse/<ns>/<table>` | Iceberg tables (Polaris default base location) |
 | `delta/<ns>/<table>` | Delta tables (explicit LOCATION — Polaris requires it) |
@@ -260,8 +260,18 @@ Keycloak client + Polaris principal/roles (polaris config payload).
 - **Realm**: after the first sync of the clients run
   `scripts/bootstrap/sync-keycloak-realm.sh <env>` (grants `spark` its Polaris
   role, enables the `spark-connect` device grant).
-- **kind recreate** wipes `polaris-db` AND the lakehouse together (catalog and
-  data must stay consistent) — `kind/scripts/deploy-kind-argocd.sh`.
+- **kind recreate** keeps the lakehouse (it is in RustFS, which is never
+  wiped) and restores `polaris-db` from its backup, so catalog and data stay
+  consistent. With `CNPG_RESTORE=0` the catalog starts empty and the old
+  lakehouse objects are orphaned; delete them with `rc` if needed
+  ([platforms/rustfs](../rustfs/README.md)).
+- **Object storage identity (kind).** Drivers and executors (`spark/spark`) and
+  the History Server (`spark/spark-history-server`) mount a projected
+  ServiceAccount token (audience `rustfs-sts`). The AWS SDK default chain
+  (`AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ENDPOINT_URL_STS`) exchanges it for 1h
+  credentials at RustFS STS, the kind analog of the dev/prod Pod Identity. TLS
+  to RustFS uses the platform CA as a JKS (`JAVA_TOOL_OPTIONS`; it trusts only
+  the platform CA, so jobs cannot reach public HTTPS endpoints on kind).
 
 ## 7. Verification status
 
@@ -279,7 +289,8 @@ schemas; Terraform validates.
 
 **Not yet verified**: EKS (S3 + Pod Identity + vended credentials, Spot
 decommissioning, AMP scraping) — needs the first dev apply; the shared
-`/opt/lakehouse-data` mount across all three workers — needs a kind recreate.
+lakehouse on RustFS (S3A web identity, Polaris vending through RustFS STS) —
+needs a kind recreate.
 
 ## 8. Layout
 
