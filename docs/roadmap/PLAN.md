@@ -16,7 +16,7 @@ Decisions already made (2026-12-05):
 | D5 | Live environments | **kind only** for now. dev EKS bring-up is Phase D after the kind MVP; prod stays design-only (§1.18). |
 | D6 | LLM access | Copilot Pro/Pro+ and Business/Enterprise, OpenAI, Anthropic, Bedrock, Ollama |
 | D7 | Carry the moved folders' history into the new `devenv` repo | **Yes** (`git filter-repo`) |
-| D25 | kind host capacity | **Apple Silicon**: max-spec Mac mini now, MacBook Pro 128 GB next month (arm64 nodes in a Linux VM; current Linux host is x86_64) |
+| D25 | kind host capacity | **Apple Silicon**: the **remote kind host (192.168.1.47) is already the max-spec Mac mini** (Docker Desktop, 4 arm64 nodes, 12 tiers running since 2026-11-15; verified 2026-12-12). MacBook Pro 128 GB arrives next month. The workstation you drive it from is x86_64 Linux/WSL. |
 | D29 | Monthly LLM budget ceiling | **$1,000/month**, enforced at agentgateway, with provider-side caps as backstop |
 
 Decisions made 2026-12-06:
@@ -36,7 +36,7 @@ Decisions made 2026-12-06:
 | D35 | LLM providers | **OpenAI + Anthropic APIs** (via agentgateway) everywhere. **Ollama is an optional self-hosted LLM** on kind (native on the Mac, routed by agentgateway). **AWS Bedrock is an EKS option.** |
 | D45 | Matrix homeserver | **tuwunel preferred** (lighter, Rust); **Synapse stays in the 8.1 comparison** as the mature fallback |
 | D3a | GitHub org | **`archistrate`** (created 2026-12-12, personal-account org; switch to Corporate Terms if a company is formed). USPTO screen clean: no marks for `archistrate`/`archestrate`, only two dead 1990s hardware marks for `archistrat`. |
-| D4a | Domain | **`archistrate.dev`** (registered 2026-12-12 at Cloudflare; Cloudflare DNS; WHOIS redacted). Labels `platform.archistrate.dev/…`, config documents `config.autonomous.archistrate.dev/v1alpha1`, CRD group reserved `autonomous.archistrate.dev`, kind hosts `*.kind.archistrate.dev`, EKS `dev.`/`prod.archistrate.dev` delegated to Route 53. |
+| D4a | Domain | **`archistrate.dev`** (registered 2026-12-12 at Cloudflare; Cloudflare DNS; WHOIS redacted). Labels `platform.archistrate.dev/…`, config documents `config.autonomous.archistrate.dev/v1alpha1`, CRD group reserved `autonomous.archistrate.dev`, kind hosts `*.kind.archistrate.dev`, EKS `dev.`/`prod.archistrate.dev` delegated to Route 53. **Defensive registrations (2026-12-12):** `archistrate.io` and `archistrate.ai` (Cloudflare). They redirect to `archistrate.dev` and are **never** used in labels, API groups, image paths or hostnames, so `.dev` stays the single identifier. Either could become the product's website later. |
 | D46 | Element clients | **Add them explicitly** (Step 8.3): self-hosted Element Web in the cluster, plus Element X mobile/desktop pointed at your homeserver |
 | D36 | Argo CD project for examples | **Explained in §4 Phase E**; restricted `examples` AppProject ★ (pending your OK) |
 | D44 | Postgres corruption scenario | It's **an example** of a general "recovery-aware agents" capability (§1.15) |
@@ -105,7 +105,7 @@ Why an org is still the right call:
 ### 1.3 Repository split: what moves, what stays (confirmed with evidence)
 | Path | Verdict | Evidence / reason |
 |---|---|---|
-| `docker/` | **→ devenv** | Dev-container Dockerfiles. Only referenced by `build-images.yml` path filters (remove that filter). |
+| `docker/` | **→ devenv** | Dev-container Dockerfiles. No CI references (the `build-images.yml` path filter assumed earlier no longer exists; verified in 0.1). |
 | `docs/README.md`, `docs/kagent.md`, `docs/omo.md` | **→ devenv** | `kagent.md` (old manual install notes) and `omo.md` (Oh-My-OpenCode notes) are personal notes. Platform docs live in `infrastructure/*.md` and `platforms/*/README.md`. `docs/roadmap/` and `docs/adr/` **stay** in the platform repo. |
 | `dotfiles/` | **→ devenv** | VS Code and zsh config. |
 | `helm/` | **→ devenv** (D39) | Legacy chart cache (old kagent/kmcp/argo tgz files), not referenced. The platform uses `infrastructure/charts/`. |
@@ -113,8 +113,8 @@ Why an org is still the right call:
 | `scripts/configure-{debian,mac}.sh` | **→ devenv** | Workstation bootstrap. |
 | `scripts/local_installs/` | **Split** | Platform operator CLIs (kind, kubectl, helm, yq, argocd, kubectl-ate, psql, mcp-inspector, docker) **stay** as `scripts/prereqs/`, because `IDENTITIES.md` and `substrate/grant-access.sh` reference them. Workstation installs (homebrew, python venvs, rust, go, k9s, ohmyopenagent) → devenv. |
 | `deprecated/` | **Split by owner; keep, don't delete** (D40) | Audit of its 45 files: `deprecated/infrastructure/{projects,releases/app_of_apps}` (legacy app-of-apps), `deprecated/kind/{argo-cd,keycloak*,scripts/*-DELETE.sh}` and `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh` are **all platform material**, so all 45 stay in `autonomous-platform/deprecated/`. Today nothing goes to devenv; devenv gets its own `deprecated/` only if a workstation file is retired later. Step 0.4 re-checks the split. |
-| `local_mount/` | Stays (gitignored) | kind host-mounted PV data (RustFS, DB data). Back it up before any kind rebuild. |
-| `tls.crt`, `tls.key` (untracked) | **Move out of the repo dir** | A private key sitting in a working tree is one `git add -A` away from a leak. |
+| `local_mount/` | Stays (gitignored) | kind host-mounted PV data (DB data, later RustFS). The workstation copy is backed up (0.1). The remote host has **no `rustfs-data` yet**: the RustFS tier has never been deployed there, so there's nothing to back up before Step 0.1b. |
+| `tls.crt`, `tls.key` (untracked) | **Deleted from the workstation** (2026-12-12; copies in the 0.1 backup) | `kind/scripts/deploy-kgateway.sh` regenerates a self-signed pair at the repo root of whichever machine runs it, so they reappear on the remote host after 0.1b. Step 0.3a points the script at an out-of-tree path; Step 0.7 replaces the self-signed cert with Let's Encrypt. |
 | `kind/` | **Stays** | Platform cluster bootstrap. Referenced by platform docs and scripts. |
 
 ### 1.4 Is a separate workloads repo right? **Yes.**
@@ -930,6 +930,36 @@ flowchart LR
     `/home/steve/repos/devenv` paths in scripts and memories).
 * *Done when:* clean tree on `main`; manifest and inventory saved under `docs/roadmap/`.
 
+**0.1b Bring the remote kind cluster up to `main` (baseline rebuild)** · M · E (human-run on the Mac mini; R if debugging) · deps: 0.1
+**Why now:** the remote cluster was created 2026-11-15 and runs only 12 tiers. Five merged PRs never reached it:
+* #98 monitoring
+* #103 Jaeger
+* #104 RustFS
+* #105 Agent Registry
+* #106 chart patches moved out of `infrastructure`
+
+The root application's `applicationSets.include` comes from the bootstrap Helm release, so it still lists the old
+12 tiers, and polaris, spark and substrate are stuck mid-rollout. #98, #104 and #105 also changed
+`kind/kind-config.yaml`: new host mounts (Grafana DB, Agent Registry DB, RustFS) and the API-server flag
+`service-account-jwks-uri` that RustFS web identity needs. Those apply only at cluster creation, so the cluster
+**must be recreated**. Doing it now, before any renaming, gives a known-good baseline: any 0.3b failure is then caused
+by the migration, not by drift.
+* *Context pack:* `kind/scripts/deploy-kind-argocd.sh`, `kind/scripts/use-cluster.sh`,
+  `scripts/bootstrap/deploy-argo-cd.sh`, `scripts/argocd/deploy-applicationsets.sh`, `scripts/local/identities.example.sh`.
+* *Data impact:*
+  * The script wipes the Kafka, JetStream, OpenSearch and all CNPG data directories.
+  * CNPG restore-on-bootstrap finds no backups, because RustFS was never deployed on the remote host. So every
+    database starts **empty**.
+  * Re-run the identities script afterwards.
+  * Export anything you want to keep from the old cluster first (e.g. Polaris catalog entries, kagent sessions).
+  * From this rebuild on, databases back up continuously to RustFS, so later rebuilds (0.3b) restore automatically.
+* *Procedure:* the exact commands are in [handoffs/0.1b.md](handoffs/0.1b.md).
+* *Done when:*
+  * all 16 ApplicationSets in the kind include list exist on the remote cluster, and every Application is
+    Synced/Healthy (or has a documented exception)
+  * SSO works for Argo CD, kagent and Grafana from the workstation
+  * `cnpg-backups.sh status` shows archiving to RustFS
+
 **0.2 🔒 Create org; transfer + rename** · S · E (human-led checklist) · deps: 0.1, D3a (org name). The domain (D4a) is
 not needed until 0.3a, so Phase E can start without it.
 * *Tasks:*
@@ -939,21 +969,32 @@ not needed until 0.3a, so Phase E can start without it.
   * Verify the heat map still shows past commits.
   * Update the local remote and move `/home/steve/repos/devenv` → `/home/steve/repos/autonomous-platform` (VS Code
     workspace, scripts with absolute paths).
-  * Re-create the Actions secrets and variables, and reconfigure GHCR package access.
+  * Verify the Actions secrets and variables after the transfer (re-create any that didn't move).
+  * **GHCR packages don't move** with a repo transfer; they stay owned by `senglehardt`. Plan: mirror and build fresh
+    into `ghcr.io/archistrate/...` in 0.3a, then delete or archive the old packages once nothing references them.
+    See [identifier-inventory.md](identifier-inventory.md) §2.
+  * **Copilot memories** are keyed to `senglehardt/devenv`. Re-store the still-valid ones under
+    `archistrate/autonomous-platform` after the transfer ([identifier-inventory.md](identifier-inventory.md)).
+  * On the **remote kind host (Mac mini)**: update its clone's `origin` remote and directory name too. Its
+    `local_mount/` lives inside that clone.
 * *Done when:* `git push` works to the new remote, and Actions runs green on a no-op PR.
 * ⚠ Don't create the new `devenv` repo until 0.3 has replaced every repo URL, because creating it breaks the redirect.
 
 **0.3a Identifier migration, mechanical** · L · E · deps: 0.2
-* Replace repo URLs (87 files), `platform.devenv/` → `archistrate.dev/` (51 files), `devenv-<env>` → `autonomous-<env>`
+* Replace repo URLs (87 files), `platform.devenv/` → `platform.archistrate.dev/` (51 files), `devenv-<env>` → `autonomous-<env>`
   (213 files, including Terraform `name_prefix`, the state bucket name, and AWS SM paths). Terraform state is not
   initialized yet, so this is cheap now.
-* Set the GHCR namespace in `registry.yaml` to the org, then re-mirror and re-build all images. Make the 3 harness
+* Set the GHCR namespace in `registry.yaml` to the org (`ghcr.io/archistrate`). Also fix the **23 split-registry
+  lines in 12 files** (`registry: ghcr.io` + `repository: senglehardt/images/...`), which a search for
+  `ghcr.io/senglehardt` misses. Then re-mirror and re-build all images. Make the 3 harness
   packages and the actor images **public** again (the substrate requirement).
+* Point `kind/scripts/deploy-kgateway.sh` `TLS_KEY`/`TLS_CERT` at an out-of-tree path
+  (`${XDG_STATE_HOME:-~/.local/state}/archistrate/tls/`), so no private key is ever written inside a clone.
 * Update the docs.
 * *Done when:* `scripts/staging/validate-helm.sh` passes; `terraform validate` passes; no `devenv` matches outside an
   allow-list.
 
-**0.3b Live kind rebuild verification** · M · R (debugging) · deps: 0.3a
+**0.3b Live kind rebuild verification** · M · R (debugging) · deps: 0.3a, 0.1b (compare against its baseline)
 * Full kind rebuild from the renamed repo, restoring DBs from the RustFS backups, then the identities script.
 * *Done when:* every ApplicationSet is Healthy, SSO works for Argo CD, kagent and Grafana, and a kagent RAG agent answers.
 
@@ -973,10 +1014,13 @@ not needed until 0.3a, so Phase E can start without it.
   charts and patch policy.
 * Link this plan (`docs/roadmap/PLAN.md`) from the README.
 
-**0.6 Apple Silicon (arm64) readiness** · M · R · deps: 0.3a · (can run in parallel with 0.4–0.5)
-* Every image the kind nodes pull must have a `linux/arm64` variant. The Linux host is x86_64 today, and
-  `build-images.sh` defaults `build.platforms` to `linux/amd64`. Only `opensearch`, `opensearch-mcp-server`, `spark`
-  and `substrate` declare `linux/amd64,linux/arm64`.
+**0.6 Apple Silicon (arm64) readiness, closing the remaining gaps** · S–M · R · deps: 0.1b · (can run in parallel with 0.4–0.5)
+* **Already proven (2026-12-12):** the remote kind cluster is the Mac mini (Docker Desktop, arm64 nodes), and 12 tiers
+  (including Substrate and kagent) have run there since 2026-11-15. 0.1b adds the remaining four (monitoring, Jaeger,
+  RustFS, Agent Registry) on arm64.
+* What remains: `build-images.sh` defaults `build.platforms` to `linux/amd64`. Only `opensearch`,
+  `opensearch-mcp-server`, `spark` and `substrate` declare `linux/amd64,linux/arm64`, so any platform-*built* image
+  without arm64 is either working by luck (emulation) or not used yet.
 * *Tasks:*
   * Audit every `images/*/images.yaml` source for an arm64 manifest (`crane manifest`). Add `linux/arm64` to every
     `build:` block.
@@ -989,8 +1033,7 @@ not needed until 0.3a, so Phase E can start without it.
   * Replace `*.local` hostnames with `*.kind.archistrate.dev`. On macOS, `.local` is reserved for mDNS (Bonjour), and
     `/etc/hosts` entries under it can resolve slowly.
 * *Done when:* a full kind bootstrap is Healthy on the Mac mini with zero `exec format error`/`ImagePullBackOff`.
-* Note: keep the x86_64 Linux host as the "remote" cluster until the Mac is proven; `use-cluster.sh` already switches
-  between them.
+* Note: the x86_64 workstation can still run a *local* kind cluster (`use-cluster.sh local`) for amd64 checks.
 
 **0.7 Domain, DNS and tunnel** · S · E (human-led) · deps: D3a, D4a
 * ~~Register the domain at Cloudflare Registrar and use Cloudflare DNS~~ ✅ done 2026-12-12 (`archistrate.dev`).
@@ -1004,6 +1047,14 @@ not needed until 0.3a, so Phase E can start without it.
 * Cloudflare Tunnel (`cloudflared` in-cluster) exposes only selected public hostnames: the GitHub webhook receiver
   (D17), and later the HITL approval page and ntfy, behind Cloudflare Access or Keycloak.
 * Verify the domain on the GitHub org (verified badge).
+* **Email DNS (verified 2026-12-12 on both Cloudflare nameservers):** all three domains publish "this domain sends no
+  mail": SPF `v=spf1 -all`, DMARC `v=DMARC1; p=reject`, wildcard DKIM `*._domainkey` `v=DKIM1; p=`, and no MX.
+  `.io`/`.ai` keep them permanently. On `archistrate.dev`, change them only when email is enabled:
+  * **Cloudflare Email Routing** (receive, e.g. `steve@archistrate.dev` → Gmail): **replace** SPF with the record Email
+    Routing adds (one SPF record per domain). Keep DMARC and the wildcard DKIM.
+  * **Sending** (SES for the HITL hub, Step 5.3 / Phase D): edit SPF to include the sender (e.g.
+    `include:amazonses.com`) and publish its DKIM records, which take precedence over the wildcard. Keep `p=reject`
+    once SPF and DKIM pass (`p=none` is allowed while testing).
 * For dev/prod EKS later: delegate `aws.archistrate.dev` (or `dev.`/`prod.`) to a Route 53 hosted zone with NS records, and
   have ExternalDNS manage that zone.
 
@@ -1027,7 +1078,7 @@ entry points:
 * Namespaces are `ex-<NN>-<name>`.
 * No secrets are committed beyond kind `change-me-*` placeholders.
 * The label domain comes from `_lib/config.sh`, so the Step 0.3a migration is a one-line change.
-* Examples run on whichever kind cluster `use-cluster.sh` selects (today's x86_64 host is fine). They don't wait for
+* Examples run on whichever kind cluster `use-cluster.sh` selects (today: the remote Mac mini). They don't wait for
   Step 0.6.
 
 **How examples compare with `substrate-book-src` and the kagent repo.**
@@ -1315,6 +1366,8 @@ tenancy).
 * Notifications, approvals (request, decide, expire, signed decision record), threads, audit to Kafka and Postgres.
 * An approval web page behind Keycloak SSO (you must log in to approve).
 * Adapters: **ntfy** and **email** (Mailpit on kind).
+* Before the hub sends real email from `archistrate.dev` (SES in AWS, or any relay): update SPF to include the sender,
+  publish its DKIM records, and only then rely on DMARC `p=reject`. Otherwise receivers bounce the hub's own mail.
 * `hitl-mcp` façade.
 
 **5.4 Approval-gated action pattern** · M · R · deps: 5.3, 1.3
@@ -1632,7 +1685,9 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 ## 8. Status tracker
 | Step | Status | Notes |
 |---|---|---|
-| 0.1 – 0.7 | not started | |
+| 0.1 | done (2026-12-12) | branch `se3/autonomous_0_1`. [move-manifest.md](move-manifest.md) + [identifier-inventory.md](identifier-inventory.md); workstation backups in `~/backups/devenv-preflight-2026-12-12/`. Follow-ups resolved: no `rustfs-data` exists on the remote host yet (RustFS never deployed there), and `tls.*` were deleted from the workstation (the script path fix is in 0.3a). |
+| 0.1b | not started | remote kind rebuild at `main`; procedure in [handoffs/0.1b.md](handoffs/0.1b.md) |
+| 0.2 – 0.7 | not started | |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
 | 1.1 – 12.1 | not started | update as sessions complete |
 | D.0 – D.8 | not started | after the kind MVP (D47) |

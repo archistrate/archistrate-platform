@@ -58,5 +58,5 @@ roleRef:
   name: rustfs-oidc-keycloak-reader
 subjects:
   - kind: ServiceAccount
-    name: external-secrets-rustfs
+    name: external-secrets-rustfs-console
     namespace: keycloak
