@@ -26,6 +26,11 @@
 #   OPENAI_API_KEY   inherited by the kagent seeder (scripts/bootstrap/deploy-kagent.sh)
 #                    to seed kagent-local-vault when the kagent ApplicationSet is active.
 #   SEED_ONLY=1      skip applying the ApplicationSets (only seed local secrets).
+#   CNPG_ONLY=1      kind: run ONLY the CNPG generation/restore step, then exit.
+#                    scripts/bootstrap/deploy-argo-cd.sh starts this in the
+#                    background BEFORE installing Argo CD, so each database's
+#                    generation is set before Argo CD can create its Cluster.
+#   SKIP_CNPG=1      skip that step (deploy-argo-cd.sh already ran it).
 #                    Used when the app-of-applicationsets self-manages them from
 #                    git (bootstrap values applicationSets.selfManaged=true), so
 #                    Argo CD — not kubectl — owns the generator resources.
@@ -38,6 +43,8 @@ ENVIRONMENT="${1:-kind}"
 APPLICATIONSETS_DIR="$REPO_ROOT/infrastructure/environments/$ENVIRONMENT/applicationsets"
 TARGET_REVISION="${ARGOCD_TARGET_REVISION:-}"
 SEED_ONLY="${SEED_ONLY:-}"
+CNPG_ONLY="${CNPG_ONLY:-}"
+SKIP_CNPG="${SKIP_CNPG:-}"
 
 command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required."; exit 1; }
 command -v yq >/dev/null 2>&1 || { echo "Error: yq is required."; exit 1; }
@@ -101,7 +108,9 @@ is_active() {
 # Product definitions are plain YAML under environments/<env>/applicationsets/
 # (NOT Helm-generated). Toggle a product by adding/removing its file.
 # ARGOCD_TARGET_REVISION rewrites each element's targetRevision to a pushed branch.
-if [[ -n "$SEED_ONLY" ]]; then
+if [[ -n "$CNPG_ONLY" ]]; then
+  : # CNPG step only (below)
+elif [[ -n "$SEED_ONLY" ]]; then
   echo "==> SEED_ONLY: skipping ApplicationSet apply (self-managed by Argo CD)."
 elif [[ -d "$APPLICATIONSETS_DIR" ]]; then
   shopt -s nullglob
@@ -128,9 +137,11 @@ fi
 # Before ANY database cluster is created, give each active app-owned CNPG
 # database its own Barman archive generation and — if this host's RustFS data
 # holds a completed backup — switch it to `mode: recovery` (helm valuesObject on
-# its Application). Runs first: it races only the prereq wave. CNPG_RESTORE=0
-# starts every database empty. See scripts/bootstrap/cnpg-backups.sh.
-if [[ "$ENVIRONMENT" == "kind" ]] && [[ -f "$APPLICATIONSETS_DIR/kind-rustfs.yaml" ]] && is_active "kind-rustfs.yaml"; then
+# its Application). deploy-argo-cd.sh runs this step (CNPG_ONLY=1) in the
+# background before installing Argo CD, so it wins the race against Cluster
+# creation. CNPG_RESTORE=0 starts every database empty. See
+# scripts/bootstrap/cnpg-backups.sh.
+if [[ -z "$SKIP_CNPG" ]] && [[ "$ENVIRONMENT" == "kind" ]] && [[ -f "$APPLICATIONSETS_DIR/kind-rustfs.yaml" ]] && is_active "kind-rustfs.yaml"; then
   DB_APPS=()
   for pair in keycloak:kind-keycloak-db kagent:kind-kagent-db monitoring:kind-monitoring-grafana-db \
               polaris:kind-polaris-db substrate:kind-substrate-db \
@@ -143,6 +154,8 @@ if [[ "$ENVIRONMENT" == "kind" ]] && [[ -f "$APPLICATIONSETS_DIR/kind-rustfs.yam
       || echo "==> WARNING: CNPG generation setup failed; re-run scripts/bootstrap/cnpg-backups.sh bootstrap."
   fi
 fi
+
+[[ -n "$CNPG_ONLY" ]] && exit 0
 
 # --- kind: restore persisted local vaults (before the seeders) ----------------
 # The seeders only fill ABSENT keys, so restoring last cluster's vault Secrets

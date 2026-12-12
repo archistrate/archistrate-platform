@@ -47,6 +47,21 @@ kubeScheduler:
   enabled: false
 kubeProxy:
   enabled: false
+# CoreDNS: scrape the cluster's existing kube-dns Service (it already exposes
+# metrics on 9153) instead of letting the chart create its own Service in
+# kube-system, which the AppProject does not (and should not) permit. The job
+# label stays `coredns`, as the chart's dashboards and rules expect.
+coreDns:
+  service:
+    enabled: false
+  serviceMonitor:
+    port: metrics
+    selector:
+      matchLabels:
+        k8s-app: kube-dns
+    relabelings:
+      - targetLabel: job
+        replacement: coredns
 defaultRules:
   rules:
     etcd: false

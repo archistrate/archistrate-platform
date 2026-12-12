@@ -109,6 +109,21 @@ else
   echo "    assuming the GitOps repo is public or a credential already exists."
 fi
 
+# --- kind: CNPG archive generations / restore, BEFORE Argo CD can sync -------
+# Each kind database's archive generation (and restore-from-backup choice) is
+# set on its Argo CD Application, and must be set before Argo CD creates the
+# Cluster: a Cluster created first starts EMPTY instead of restored. Argo CD
+# syncs within a minute of starting, while `helm --wait` below takes minutes,
+# so start the step now, in the background; it waits for each database
+# Application to appear and patches it within seconds.
+CNPG_PID=""
+if [[ "$ENVIRONMENT" == "kind" ]]; then
+  echo "==> Starting the CNPG generation/restore step in the background..."
+  ( CNPG_BOOTSTRAP_TIMEOUT="${CNPG_BOOTSTRAP_TIMEOUT:-1200}" CNPG_ONLY=1 \
+      "$REPO_ROOT/scripts/argocd/deploy-applicationsets.sh" "$ENVIRONMENT" 2>&1 | sed 's/^/    [cnpg] /' ) &
+  CNPG_PID=$!
+fi
+
 # --- Vendor the argo-cd subchart into the bootstrap chart --------------------
 echo "==> helm dependency build (vendor argo-cd subchart)..."
 helm dependency build "$CHART" >/dev/null
@@ -152,12 +167,17 @@ done
 # inherited via the env. When self-managed, run it seed-only so kubectl does not
 # fight Argo for ownership of the generator resources.
 SELF_MANAGED="$(yq -r '.applicationSets.selfManaged // true' "$VALUES_FILE" 2>/dev/null)"
+SKIP_CNPG_STEP=""; [[ -n "$CNPG_PID" ]] && SKIP_CNPG_STEP=1
 if [[ "$SELF_MANAGED" == "true" ]]; then
   echo "==> ApplicationSets self-managed by Argo CD; seeding local secrets only..."
-  SEED_ONLY=1 "$REPO_ROOT/scripts/argocd/deploy-applicationsets.sh" "$ENVIRONMENT"
+  SKIP_CNPG="$SKIP_CNPG_STEP" SEED_ONLY=1 "$REPO_ROOT/scripts/argocd/deploy-applicationsets.sh" "$ENVIRONMENT"
 else
   echo "==> Applying ApplicationSets imperatively (scripts/argocd/deploy-applicationsets.sh)..."
-  "$REPO_ROOT/scripts/argocd/deploy-applicationsets.sh" "$ENVIRONMENT"
+  SKIP_CNPG="$SKIP_CNPG_STEP" "$REPO_ROOT/scripts/argocd/deploy-applicationsets.sh" "$ENVIRONMENT"
+fi
+if [[ -n "$CNPG_PID" ]]; then
+  echo "==> Waiting for the background CNPG generation/restore step..."
+  wait "$CNPG_PID" || echo "==> WARNING: CNPG generation step failed; re-run scripts/bootstrap/cnpg-backups.sh bootstrap."
 fi
 
 echo "Done. Argo CD is installed and now manages the environment via ApplicationSets."

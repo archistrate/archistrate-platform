@@ -84,11 +84,33 @@ class Polaris:
                 return None
             raise
 
+    def _write(self, method, path, body, attempts=5):
+        # Two runs can overlap (Argo CD may start the Sync-hook Job twice).
+        # Polaris then rejects a concurrent write to the same entity with a
+        # RetryOnConcurrencyException that asks the caller to retry.
+        for attempt in range(1, attempts + 1):
+            try:
+                return self._send(method, "/api/management/v1" + path, body)
+            except PolarisError as e:
+                if attempt == attempts or "RetryOnConcurrencyException" not in str(e):
+                    raise
+                time.sleep(0.5 * attempt)
+
     def post(self, path, body):
-        return self._send("POST", "/api/management/v1" + path, body)
+        return self._write("POST", path, body)
 
     def put(self, path, body):
-        return self._send("PUT", "/api/management/v1" + path, body)
+        return self._write("PUT", path, body)
+
+    def create(self, path, body):
+        """POST a new entity; False if it already exists (a concurrent run won)."""
+        try:
+            self.post(path, body)
+            return True
+        except PolarisError as e:
+            if e.status == 409 and "AlreadyExistsException" in str(e):
+                return False
+            raise
 
 
 def q(name):
@@ -119,9 +141,11 @@ def ensure_catalog(api, spec):
         catalog = {"type": spec.get("type", "INTERNAL"), "name": name,
                    "properties": spec.get("properties", {}),
                    "storageConfigInfo": spec["storageConfigInfo"]}
-        api.post("/catalogs", {"catalog": catalog})
-        log(f"catalog {name}: created")
-        return True
+        if api.create("/catalogs", {"catalog": catalog}):
+            log(f"catalog {name}: created")
+            return True
+        log(f"catalog {name}: created concurrently by another run")
+        return False
     props = current.get("properties") or {}
     prop_drift = {k: v for k, v in (spec.get("properties") or {}).items() if props.get(k) != v}
     stor_drift = storage_drift(spec["storageConfigInfo"], current.get("storageConfigInfo"))
@@ -141,7 +165,8 @@ def ensure_catalog(api, spec):
 def ensure_principal_role(api, name):
     if api.get(f"/principal-roles/{q(name)}") is not None:
         return False
-    api.post("/principal-roles", {"principalRole": {"name": name}})
+    if not api.create("/principal-roles", {"principalRole": {"name": name}}):
+        return False
     log(f"principal-role {name}: created")
     return True
 
@@ -151,10 +176,10 @@ def ensure_principal(api, spec):
     if api.get(f"/principals/{q(name)}") is None:
         # Credentials returned here are discarded: these principals authenticate
         # with Keycloak tokens (mixed/external auth), never Polaris secrets.
-        api.post("/principals", {"principal": {"name": name, "properties": spec.get("properties", {})},
-                                 "credentialRotationRequired": False})
-        log(f"principal {name}: created")
-        changed = True
+        if api.create("/principals", {"principal": {"name": name, "properties": spec.get("properties", {})},
+                                      "credentialRotationRequired": False}):
+            log(f"principal {name}: created")
+            changed = True
     have = {r["name"] for r in (api.get(f"/principals/{q(name)}/principal-roles") or {}).get("roles", [])}
     for role in spec.get("principalRoles", []):
         if role not in have:
@@ -172,9 +197,9 @@ def ensure_catalog_role(api, spec):
     cat, name, changed = spec["catalog"], spec["name"], False
     base = f"/catalogs/{q(cat)}/catalog-roles"
     if api.get(f"{base}/{q(name)}") is None:
-        api.post(base, {"catalogRole": {"name": name}})
-        log(f"catalog-role {cat}/{name}: created")
-        changed = True
+        if api.create(base, {"catalogRole": {"name": name}}):
+            log(f"catalog-role {cat}/{name}: created")
+            changed = True
     have = {grant_key(g) for g in (api.get(f"{base}/{q(name)}/grants") or {}).get("grants", [])}
     for grant in spec.get("grants", []):
         if grant_key(grant) not in have:

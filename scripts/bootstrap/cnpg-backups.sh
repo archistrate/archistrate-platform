@@ -106,6 +106,19 @@ set_values() {  # <app> <new generation> [recover-from] [target-time]
     -p "[{\"op\":\"add\",\"path\":\"/spec/sources/0/helm/valuesObject\",\"value\":$(yq -p json -o json -I0 '.' <<<"$vo")}]" >/dev/null
 }
 
+sync_app() {  # <app> : apply a changed valuesObject now. RollingSync never re-syncs
+  # an app that goes OutOfSync after its step (argoproj/argo-cd#30556), so the
+  # rollout would stall on it. Waits for a running operation to finish first.
+  local app="$1" i phase
+  for i in $(seq 1 60); do
+    phase="$(kubectl -n argocd get application "$app" -o jsonpath='{.status.operationState.phase}' 2>/dev/null)"
+    [[ "$phase" == Running ]] || break
+    sleep 2
+  done
+  kubectl -n argocd patch application "$app" --type merge -p \
+    '{"operation":{"initiatedBy":{"username":"cnpg-backups.sh"},"sync":{"prune":true,"syncOptions":["CreateNamespace=true","ServerSideApply=true"]}}}' >/dev/null
+}
+
 cmd_bootstrap() {
   local apps=("$@") app ns cluster src gen deadline=$((SECONDS + BOOTSTRAP_TIMEOUT))
   ((${#apps[@]})) || while read -r c; do apps+=("$(db_field cluster "$c" 1)"); done < <(all_clusters)
@@ -125,7 +138,8 @@ cmd_bootstrap() {
         # Already created (lost the race, or a pre-existing cluster): only move
         # its archive to a fresh, empty generation — never re-bootstrap it.
         set_values "$app" "$gen"
-        echo "    $app: cluster exists — archiving to new generation $gen (no restore; use '$0 restore $cluster')"
+        sync_app "$app"
+        echo "    WARNING: $app: cluster already exists (created before its generation was set) — archiving to new generation $gen, NOT restored; use '$0 restore $cluster' if it should have been."
         continue
       fi
       src=""; [[ "${CNPG_RESTORE:-1}" == 0 ]] || src="$(latest_generation "$cluster")"

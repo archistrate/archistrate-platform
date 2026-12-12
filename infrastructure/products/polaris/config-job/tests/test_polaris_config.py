@@ -162,5 +162,56 @@ class PolarisConfigTest(unittest.TestCase):
         self.assertIn("service-account-spark", api.principals)
 
 
+    def test_overlapping_run_already_created_entities(self):
+        api = FakePolaris()
+        other = FakePolaris()
+        pc.apply(other, PAYLOAD)
+        # Another run created each entity between our GET (404) and our POST.
+        stale = {"/catalogs/lakehouse", "/principals/service-account-spark",
+                 "/catalogs/lakehouse/catalog-roles/content-writer",
+                 "/catalogs/lakehouse/catalog-roles/content-reader"}
+        stale |= {f"/principal-roles/{r}" for r in PAYLOAD["principalRoles"]}
+        api.get = lambda path: None if path in stale else pc.Polaris.get(api, path)
+        orig_route = api.route
+
+        def route(method, p, body):
+            if method == "POST":
+                raise pc.PolarisError(409, '{"error":{"type":"AlreadyExistsException","code":409}}')
+            return orig_route(method, p, body)
+        api.route = route
+        api.catalogs, api.proles, api.principals = other.catalogs, other.proles, other.principals
+        api.croles, api.assign = other.croles, other.assign
+        pc.apply(api, PAYLOAD)  # no exception
+        self.assertEqual(api.assign[("lakehouse-writer", "lakehouse")], {"content-writer"})
+
+    def test_concurrency_exception_is_retried(self):
+        api = FakePolaris()
+        orig_route, failures = api.route, []
+
+        def route(method, p, body):
+            if method == "PUT" and "grants" in p and not failures:
+                failures.append(p)
+                raise pc.PolarisError(500, '{"error":{"type":"RetryOnConcurrencyException","code":500}}')
+            return orig_route(method, p, body)
+        api.route = route
+        pc.time.sleep = lambda s: None
+        pc.apply(api, PAYLOAD)
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(len(api.croles[("lakehouse", "content-reader")]), 2)
+
+    def test_other_errors_are_not_retried(self):
+        api = FakePolaris()
+        calls = []
+
+        def route(method, p, body):
+            calls.append(method)
+            raise pc.PolarisError(500, "boom")
+        api.route = route
+        api.get = lambda path: None
+        with self.assertRaises(pc.PolarisError):
+            pc.apply(api, PAYLOAD)
+        self.assertEqual(calls, ["POST"])
+
+
 if __name__ == "__main__":
     unittest.main()
