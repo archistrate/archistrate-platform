@@ -151,6 +151,10 @@ RustFS STS (`s3.inheritFromIAMRole: true`). The cluster chart is unmodified. Rus
 `system:serviceaccount:<ns>:<cluster>` on that bucket only, the same model as
 IRSA / Pod Identity in dev/prod.
 Settings: `backups:` / `recovery:` in each `<tier>/db-cluster-values.yaml`.
+Each also sets `cluster.annotations` `argocd.argoproj.io/hook-delete-policy:
+HookFailed`. The chart's ObjectStore is a Helm hook, and with Argo CD's default
+policy a second RollingSync sync of the same app (argoproj/argo-cd#21502)
+deletes it without re-creating it, which leaves the Cluster unable to bootstrap.
 
 **Generations.** A cluster may never archive into another cluster's WAL
 folder, so each cluster *lifetime* gets its own archive folder (plugin

@@ -33,6 +33,15 @@ version:
 mode: standalone
 
 cluster:
+  # The chart renders the Barman ObjectStore as a Helm pre-install hook, which
+  # Argo CD deletes before re-creating on every sync (BeforeHookCreation). A
+  # RollingSync syncs each app twice (argoproj/argo-cd#21502); the second sync
+  # deletes the ObjectStore and never re-creates it, so the Cluster never
+  # bootstraps. HookFailed keeps it in place (a later sync re-applies it).
+  # Ignored on the non-hook resources that also get these annotations.
+  annotations:
+    argocd.argoproj.io/hook-delete-policy: HookFailed
+
   instances: 1
 
   imageName: "ghcr.io/senglehardt/images/postgresql:18.4"
