@@ -26,3 +26,26 @@ image:
 serviceAccount:
   create: true
   name: external-secrets
+
+# --- Webhook: mirrored image + cert-manager TLS --------------------------------
+# The chart's top-level `image` only covers the controller; the webhook has its
+# own image block that otherwise defaults to upstream (bypassing the mirror).
+# Its serving cert comes from cert-manager (ClusterIssuer platform-internal-ca,
+# cainjector fills the webhook caBundle) instead of ESO's own cert-controller:
+# one trust root, and no "ca cert not yet ready" / connection-refused window at
+# startup. The cert-controller is therefore not deployed. Requires the
+# cert-manager tier first (its ApplicationSet is sync-wave -2, this one -1).
+webhook:
+  image:
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/external-secrets"
+    tag: "v2.8.0"
+  certManager:
+    enabled: true
+    cert:
+      issuerRef:
+        group: cert-manager.io
+        kind: ClusterIssuer
+        name: platform-internal-ca
+
+certController:
+  create: false

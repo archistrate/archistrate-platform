@@ -26,11 +26,12 @@ metadata:
   name: kind-cert-manager
   namespace: argocd
   annotations:
-    # Platform base layer: the <env>-applicationsets app creates this
-    # ApplicationSet first and waits until its rollout is complete (built-in
-    # ApplicationSet health) before creating the product tiers, whose first
-    # syncs need the ESO / cert-manager / CNPG webhooks to be serving.
-    argocd.argoproj.io/sync-wave: "-1"
+    # Platform base layer, first step: the <env>-applicationsets app creates
+    # this ApplicationSet and waits until its rollout is complete (built-in
+    # ApplicationSet health) before the rest of the base layer (wave -1: ESO,
+    # whose webhook certificate cert-manager issues, and CNPG) and then the
+    # product tiers.
+    argocd.argoproj.io/sync-wave: "-2"
   labels:
     app.kubernetes.io/part-of: argocd-bootstrap
     argocd.argoproj.io/environment: kind

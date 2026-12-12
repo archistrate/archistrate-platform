@@ -4,7 +4,7 @@
 # Chart:  infrastructure/charts/external-secrets (external-secrets 2.8.0)
 # Only OVERRIDES belong here; chart defaults ship with the vendored chart.
 #
-# The controller/webhook/cert-controller image is pulled from the GHCR mirror
+# The controller and webhook images are pulled from the GHCR mirror
 # (infrastructure/images/external-secrets/images.yaml), pinned to the appVersion
 # the chart ships (v2.8.0).
 # ---------------------------------------------------------------------------
@@ -14,5 +14,28 @@ image:
   repository: "ghcr.io/senglehardt/images/external-secrets"
   tag: "v2.8.0"
 
-imagePullSecrets:
-  - name: ghcr-pull-secret
+# No imagePullSecrets: registry auth is node-level (kubelet config.json, set by
+# kind/scripts/deploy-kind-argocd.sh), so no pod references a pull Secret.
+
+# --- Webhook: mirrored image + cert-manager TLS --------------------------------
+# The chart's top-level `image` only covers the controller; the webhook has its
+# own image block that otherwise defaults to upstream (bypassing the mirror).
+# Its serving cert comes from cert-manager (ClusterIssuer platform-internal-ca,
+# cainjector fills the webhook caBundle) instead of ESO's own cert-controller:
+# one trust root, and no "ca cert not yet ready" / connection-refused window at
+# startup. The cert-controller is therefore not deployed. Requires the
+# cert-manager tier first (its ApplicationSet is sync-wave -2, this one -1).
+webhook:
+  image:
+    repository: "ghcr.io/senglehardt/images/external-secrets"
+    tag: "v2.8.0"
+  certManager:
+    enabled: true
+    cert:
+      issuerRef:
+        group: cert-manager.io
+        kind: ClusterIssuer
+        name: platform-internal-ca
+
+certController:
+  create: false

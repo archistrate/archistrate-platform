@@ -32,9 +32,15 @@ platforms/external-secrets/                         # this doc + docs/RUNBOOK.md
 - **Vendor, don't reference.** The chart is unpacked into
   [`infrastructure/charts/external-secrets`](../../infrastructure/charts/external-secrets)
   and committed. ArgoCD renders it straight from the repo.
-- **Image mirrored to GHCR.** The controller image (also used by the webhook +
-  cert-controller) is pinned by tag/digest in
+- **Image mirrored to GHCR.** The controller image (also used by the webhook)
+  is pinned by tag/digest in
   [`infrastructure/images/external-secrets/images.yaml`](../../infrastructure/images/external-secrets/images.yaml).
+  The values set it for the controller AND the webhook (the chart's top-level
+  `image` covers only the controller).
+- **Webhook TLS from cert-manager.** `webhook.certManager` issues the webhook
+  certificate from ClusterIssuer `platform-internal-ca` and cainjector fills the
+  webhook `caBundle`; ESO's own cert-controller is not deployed. The cert-manager
+  ApplicationSet is therefore sync-wave `-2`, before this one (`-1`).
 - **Environments are directories.** Only `kind` is wired today.
 - **App-of-apps + AppProject.** The `kind-external-secrets` parent aggregates the
   operator component (sync-wave 0); the root `kind.yaml` includes the parent; all

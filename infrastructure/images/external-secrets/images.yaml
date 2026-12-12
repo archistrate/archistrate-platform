@@ -1,8 +1,9 @@
 # ---------------------------------------------------------------------------
 # Image mirror tracking — External Secrets Operator (ESO).
 #
-# The ESO controller image is also used by the webhook and cert-controller, so
-# one entry covers all ESO pods. Keep `tag` aligned with the chart appVersion
+# The ESO controller image is also used by the webhook (the cert-controller is
+# not deployed: cert-manager issues the webhook certificate), so one entry
+# covers all ESO pods. Keep `tag` aligned with the chart appVersion
 # (chart 2.8.0 ships appVersion v2.8.0).
 #
 # `digest` is populated by scripts/staging/mirror-images.sh after mirroring.

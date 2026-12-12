@@ -144,10 +144,12 @@ alternative.
   materialises the secret.
 
   Across ApplicationSets, RollingSync cannot order anything. The platform base
-  layer (`<env>-shared-infra`, `<env>-cert-manager`, `<env>-postgres`) carries
-  `argocd.argoproj.io/sync-wave: "-1"` on the ApplicationSet itself, so the
-  `<env>-applicationsets` app creates the product tiers only after those
-  rollouts finish (ESO / cert-manager / CNPG webhooks serving). Give a new
+  layer carries `argocd.argoproj.io/sync-wave` on the ApplicationSet itself:
+  `<env>-cert-manager` at `-2`, then `<env>-shared-infra` (ESO, whose webhook
+  certificate cert-manager issues) and `<env>-postgres` at `-1`. The
+  `<env>-applicationsets` app creates each wave only after the previous one's
+  rollouts finish, and the product tiers last (ESO / cert-manager / CNPG
+  webhooks serving). Give a new
   ApplicationSet that wave only if every tier needs it and it needs no product
   tier, and keep its apps free of permanent drift: an app that stays OutOfSync
   never finishes the rollout and blocks every product tier.
