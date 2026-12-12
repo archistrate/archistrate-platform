@@ -1,0 +1,1638 @@
+# Autonomous Platform — Master Plan (v0.3, draft for refinement)
+
+> Status: **PLAN ONLY — nothing executed.** Owner: @senglehardt. Drafted 2026-12-05, revised 2026-12-06.
+> Inputs reviewed: `infrastructure/{ADDING-A-PRODUCT,AUTH,IDENTITIES,UPGRADING,FOLDERS}.md`,
+> `environments/kind/bootstrap/values.yaml`, the kagent/substrate/argo-workflows platform READMEs,
+> `scripts/bootstrap/cnpg-backups.sh`, kagent 1.0 API (`go/api/v1alpha3`), Microsoft Copilot SDK README.
+
+Decisions already made (2026-12-05):
+
+| # | Decision | Answer |
+|---|---|---|
+| D1 | Platform repo name | **autonomous-platform** (rename of `devenv`, history preserved) |
+| D2 | Workloads monorepo name | **autonomous-workloads** |
+| D3 | GitHub owner | **New GitHub organization** (heat-map concern addressed in §1.2) |
+| D4 | Embedded `devenv` identifiers | **Migrate everything now** (repo URLs, `platform.devenv/` labels, `devenv-<env>` AWS/Terraform prefixes, GHCR namespace) |
+| D5 | Live environments | **kind only** for now. dev EKS bring-up is Phase D after the kind MVP; prod stays design-only (§1.18). |
+| D6 | LLM access | Copilot Pro/Pro+ and Business/Enterprise, OpenAI, Anthropic, Bedrock, Ollama |
+| D7 | Carry the moved folders' history into the new `devenv` repo | **Yes** (`git filter-repo`) |
+| D25 | kind host capacity | **Apple Silicon**: max-spec Mac mini now, MacBook Pro 128 GB next month (arm64 nodes in a Linux VM; current Linux host is x86_64) |
+| D29 | Monthly LLM budget ceiling | **$1,000/month**, enforced at agentgateway, with provider-side caps as backstop |
+
+Decisions made 2026-12-06:
+
+| # | Decision | Answer |
+|---|---|---|
+| D9 | Workloads layout | **Type-first building blocks + `systems/` compositions** (§3.2), plus a top-level **`examples/`** portfolio folder |
+| D13 | Coder runtime | **Custom Copilot SDK BYO harness (Rust)**, so **Copilot runs in the cluster**. kagent's built-in `claude`/`codex` harness is the baseline until it's ready (re-revised 2026-12-06, §1.11). |
+| D14 | Chat interface | **Matrix**, not Open WebUI (its license is not OSI open source). Homeserver chosen in Step 8.1 (§1.12). |
+| D20 | Where new apps go | **autonomous-workloads by default** (it is your tenant). A separate repo only for an app with an independent lifecycle. |
+| D30 | Copilot scope | **Copilot runs in-cluster on kind** through the BYO harness (Steps 3.3–3.4). dev/prod EKS use Anthropic/OpenAI (or Bedrock); see D34. |
+| D39 | `helm/` | **Moves to devenv** (not deleted) |
+| D40 | `deprecated/` | **Not deleted; split by owner.** Today every file in it is platform material, so it stays in the platform repo (§1.3). |
+| D41 | Early experimentation | **New Phase E**: scripted, Argo CD–integrated agent examples with teardown, right after the repos exist (§4) |
+| D42 | Keycloak MCP | **None.** Identity changes go through Git (§1.8). |
+| D43 | SMS (10DLC) | **Deferred to the last step** (Step 12.1) |
+| D35 | LLM providers | **OpenAI + Anthropic APIs** (via agentgateway) everywhere. **Ollama is an optional self-hosted LLM** on kind (native on the Mac, routed by agentgateway). **AWS Bedrock is an EKS option.** |
+| D45 | Matrix homeserver | **tuwunel preferred** (lighter, Rust); **Synapse stays in the 8.1 comparison** as the mature fallback |
+| D3a | GitHub org | **`archistrate`** (created 2026-12-12, personal-account org; switch to Corporate Terms if a company is formed). USPTO screen clean: no marks for `archistrate`/`archestrate`, only two dead 1990s hardware marks for `archistrat`. |
+| D4a | Domain | **`archistrate.dev`** (registered 2026-12-12 at Cloudflare; Cloudflare DNS; WHOIS redacted). Labels `platform.archistrate.dev/…`, config documents `config.autonomous.archistrate.dev/v1alpha1`, CRD group reserved `autonomous.archistrate.dev`, kind hosts `*.kind.archistrate.dev`, EKS `dev.`/`prod.archistrate.dev` delegated to Route 53. |
+| D46 | Element clients | **Add them explicitly** (Step 8.3): self-hosted Element Web in the cluster, plus Element X mobile/desktop pointed at your homeserver |
+| D36 | Argo CD project for examples | **Explained in §4 Phase E**; restricted `examples` AppProject ★ (pending your OK) |
+| D44 | Postgres corruption scenario | It's **an example** of a general "recovery-aware agents" capability (§1.15) |
+
+> ▶ **Execution unblocked** (2026-12-12): org `archistrate` and domain `archistrate.dev` exist. Start with Step 0.1 (§0 "Session protocol").
+
+Open decisions are in **§6 Decision log**. Defaults marked ★ are what this plan assumes unless you change them.
+
+---
+
+## 0. How to use this plan (token-efficient execution)
+
+* **One step = one agent session.** Each step lists a **Context pack**: the only files the session needs to read. Start a
+  session with: *"Execute Step X.Y of `docs/roadmap/PLAN.md`. Read only its context pack."*
+* **Sizes:** S ≈ < 1 h / small context · M ≈ 1–3 h · L ≈ half day or more (consider splitting a/b).
+* **Model tier:** **R** = strong-reasoning model (design, security, debugging across tiers); **E** = standard/cheaper
+  model (mechanical edits, scaffolding, docs). Design steps produce an ADR you approve before the build steps that use it.
+* **Human gates (🔒)** are explicit. Nothing touches `main` without your OK until Phase 7 automates merges, and even then
+  only within the rules you approve.
+* **Each step ends with:** acceptance checks run and an updated *Status* line in this file. No commits unless you ask
+  (existing repo convention).
+* This file lives at `docs/roadmap/PLAN.md` in the platform repo. Update its §8 status tracker at the end of each step.
+
+**Session protocol (keeps context and token cost small):**
+1. **Start a fresh chat per step.** Prompt:
+   > Execute Step `X.Y` of `docs/roadmap/PLAN.md`. Read only §0, the step itself, the sections it references, and its
+   > context pack. Check the §8 status tracker and the previous step's handoff note first. Don't start other steps.
+2. **Use the step's model tier:** R steps on a strong-reasoning model; E steps on a standard model.
+3. **Design steps (🔒 ADR)** end with a draft for your approval. The matching build step starts only after you approve.
+4. **End every session with a handoff.** Update the §8 row (status, date, branch or PR, one-line result). For M/L steps,
+   also write `docs/roadmap/handoffs/<step>.md` (≤ 30 lines: what changed, how it was verified, open issues, the exact
+   next action). The next session reads the handoff, not the old transcript.
+5. **One branch per step** (`se3/<step>-<slug>`). Commit or push only when you ask (repo convention).
+6. **If a step grows past its size**, stop, split it into `a`/`b` in this file, write the handoff, and continue in a new
+   session.
+7. **Plan changes** (new decisions, reordering) are made in a short planning session that edits only this file.
+
+---
+
+## 1. Answers to your questions (with pushback)
+
+### 1.1 Naming
+* **autonomous-platform**: "platform engineering" is the keyword for the roles you're targeting, and it names what the
+  repo is: the substrate everything else runs on.
+* **autonomous-workloads**: "workloads" is the Kubernetes term that covers apps, agents, MCP servers, workflows and
+  dashboards. `io` reads as I/O, a `.io` domain or interfaces.
+* Keep a separate **brand name** for productizing later (§9). Repo names don't need to be the product name.
+
+### 1.2 GitHub org vs. your contribution heat map (concern resolved)
+Contributions to **organization** repos *do* appear on your personal graph when:
+1. the commit's author email is verified on your account,
+2. the commit is on the repo's default branch (or `gh-pages`),
+3. the repo is not a fork, and
+4. the repo is public, or you enable **Profile → "Include private contributions"**.
+
+Issues, PRs and PR reviews you make in org repos also count. **Transferring** `devenv` to the org keeps every historical
+commit on your graph. Caveat: commits **authored by the agent's GitHub App bot** do not count for you. You get credit for
+the PRs you open, review and merge, and for pair-authored commits (`Co-authored-by:`). Keep the personal `devenv` repo
+under `senglehardt`, pin the org repos on your profile, and add an org profile README as a showcase.
+
+Why an org is still the right call:
+* GitHub Apps can create repositories only in organizations. Repo creation is your SDLC requirement #1.
+* Org rulesets, teams for CODEOWNERS, and Copilot Business seats.
+* A product-ready namespace.
+
+### 1.3 Repository split: what moves, what stays (confirmed with evidence)
+| Path | Verdict | Evidence / reason |
+|---|---|---|
+| `docker/` | **→ devenv** | Dev-container Dockerfiles. Only referenced by `build-images.yml` path filters (remove that filter). |
+| `docs/README.md`, `docs/kagent.md`, `docs/omo.md` | **→ devenv** | `kagent.md` (old manual install notes) and `omo.md` (Oh-My-OpenCode notes) are personal notes. Platform docs live in `infrastructure/*.md` and `platforms/*/README.md`. `docs/roadmap/` and `docs/adr/` **stay** in the platform repo. |
+| `dotfiles/` | **→ devenv** | VS Code and zsh config. |
+| `helm/` | **→ devenv** (D39) | Legacy chart cache (old kagent/kmcp/argo tgz files), not referenced. The platform uses `infrastructure/charts/`. |
+| `python/` | **→ devenv** | Only `requirements.txt`, used by the dev container. |
+| `scripts/configure-{debian,mac}.sh` | **→ devenv** | Workstation bootstrap. |
+| `scripts/local_installs/` | **Split** | Platform operator CLIs (kind, kubectl, helm, yq, argocd, kubectl-ate, psql, mcp-inspector, docker) **stay** as `scripts/prereqs/`, because `IDENTITIES.md` and `substrate/grant-access.sh` reference them. Workstation installs (homebrew, python venvs, rust, go, k9s, ohmyopenagent) → devenv. |
+| `deprecated/` | **Split by owner; keep, don't delete** (D40) | Audit of its 45 files: `deprecated/infrastructure/{projects,releases/app_of_apps}` (legacy app-of-apps), `deprecated/kind/{argo-cd,keycloak*,scripts/*-DELETE.sh}` and `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh` are **all platform material**, so all 45 stay in `autonomous-platform/deprecated/`. Today nothing goes to devenv; devenv gets its own `deprecated/` only if a workstation file is retired later. Step 0.4 re-checks the split. |
+| `local_mount/` | Stays (gitignored) | kind host-mounted PV data (RustFS, DB data). Back it up before any kind rebuild. |
+| `tls.crt`, `tls.key` (untracked) | **Move out of the repo dir** | A private key sitting in a working tree is one `git add -A` away from a leak. |
+| `kind/` | **Stays** | Platform cluster bootstrap. Referenced by platform docs and scripts. |
+
+### 1.4 Is a separate workloads repo right? **Yes.**
+* **Different change cadence and blast radius.** Platform changes are rare, reviewed and cluster-wide. Workload changes
+  are frequent, and many are agent-authored.
+* **Different permissions.** The agentic developer gets *write and auto-merge* on workloads (within rules) and only
+  *open PR* rights on the platform. It can never merge a change to its own guardrails.
+* **Clean contract.** Workloads consume a **versioned platform contract** (schemas, golden-path charts, policies) instead
+  of editing platform files.
+* **Portfolio story.** The two-repo split shows you understand platform vs. product-team boundaries (Team Topologies).
+
+**autonomous-workloads is your tenant**, and it is the default home for everything you and the agents build
+(D20). A third class of repos (**generated app repos**) exists only for the exception: an app that needs an
+independent lifecycle, a different owner or different visibility. Agents add new units inside autonomous-workloads
+unless a human asks otherwise (Step 7.7).
+
+autonomous-workloads also holds a top-level **`examples/`** folder: a portfolio of small, self-contained,
+script-deployable cases. They show identity and governance with agentgateway, Agent Registry, kgateway, Keycloak,
+Agent Substrate and kagent. Phase E builds them first. They later serve as golden-path seeds, eval fixtures and
+RAG material for the SDLC agents (§3.2, Phase E).
+
+### 1.5 Bridging Argo CD to workloads without touching `bootstrap/values.yaml` (canonical pattern)
+**Pattern: "platform owns tenancy, tenants own delivery."** This is Argo CD's documented multi-tenancy model plus
+**sync impersonation** and **admission policies**.
+
+```mermaid
+flowchart LR
+  subgraph P[autonomous-platform repo]
+    T[infrastructure/tenants/&lt;tenant&gt;/tenant.yaml<br/>grants: namespaces, kafka prefix, index pattern,<br/>keycloak roles, buckets, egress, autonomy ceiling]
+    AS[kind-tenants.yaml ApplicationSet<br/>added to include list ONCE]
+    POL[policies/ VAP guardrails<br/>schemas/ contract v1]
+  end
+  subgraph W[autonomous-workloads repo]
+    U[apps/*, agents/*, mcp/*, services/*, workflows/*<br/>each with deploy/&lt;env&gt;/]
+  end
+  AS -- git files generator --> T
+  AS -- per tenant --> TC[tenant chart: namespaces, quotas, netpol baseline,<br/>AppProject tenant-x, impersonation SA + RBAC,<br/>VAP params]
+  AS -- matrix: tenant x git directories in tenant repo --> APPS[one Application per unit per env<br/>project = tenant-x, syncs AS tenant SA]
+  APPS --> U
+  POL -.enforced at admission.-> APPS
+```
+
+* **One new static ApplicationSet** (`<env>-tenants.yaml`) goes into the include list **once**. After that, adding a
+  tenant is a file under `infrastructure/tenants/`, and adding a workload is a folder in the tenant's repo.
+  `bootstrap/values.yaml` stays platform-only, as you wanted.
+* The ApplicationSet hard-codes `project: tenant-{{name}}` from the **platform-side** tenant file. The workloads repo
+  can't choose its project, so it can't escalate.
+* **AppProject `tenant-x`:** `sourceRepos` limited to the tenant's repos, destinations limited to the tenant's namespaces
+  (plus narrow shared namespaces, below), `clusterResourceWhitelist: []` (as in the existing `keycloak-tenant` project),
+  and `destinationServiceAccounts` (**sync impersonation**). Argo CD applies a tenant's manifests *as the tenant's
+  ServiceAccount*, not as the all-powerful controller.
+* **Integrations that must land in platform namespaces** (`KeycloakOIDCClient` in `keycloak`, `KafkaTopic`/`KafkaUser`
+  in `kafka`). The tenant SA gets a Role there for **only those kinds**, the same as the existing jaeger → `kgateway-system`
+  pattern. A **ValidatingAdmissionPolicy** (VAP) enforces *names and contents* from the tenant's grants: topic prefix,
+  ACLs only on its own topics, client-ID prefix, allowed redirect hosts, and service-account realm roles ⊆ granted roles.
+* **Alternative (D8):** "Applications/ApplicationSets in any namespace", where tenants ship their own ApplicationSets into
+  `argocd-tenant-x`. That is more flexible but has more moving parts. Adopt it when a second human team exists.
+
+### 1.6 Where do integrations live? **Grants in the platform, claims in workloads, enforcement in the cluster.**
+| Concern | Lives in | Example |
+|---|---|---|
+| **Capability** (how Kafka/Keycloak/CNPG/OpenSearch are offered) | platform | the products themselves, plus golden-path charts published as OCI |
+| **Grant** (what a tenant *may* use) | platform `tenants/<t>/tenant.yaml` (🔒 human-reviewed) | `kafka.topicPrefix: wl.`, `opensearch.indexPattern: wl-*`, `keycloak.realmRoles: [...]`, `autonomy.max: A3` |
+| **Claim** (what a workload *does* use) | workloads unit `deploy/` | a `KafkaTopic wl.sdlc.requests.v1`, a CNPG `Cluster`, a `KeycloakOIDCClient wl-ledger-ui` |
+| **Guardrail** (claim ⊆ grant; safe defaults) | platform `policies/` → VAP in cluster, and the same policies in workloads CI | deny a topic outside the prefix; deny deleting a CNPG Cluster without an approval annotation |
+
+This gives a human-in-the-loop point you can *see*: **raising a grant is a platform PR** (an agent may open it but never
+merge it). Everything inside a grant is self-service.
+
+**Platform refactors this requires (Phase 1).** Several platform integrations are currently imperative or keyed by
+namespace lists. They block tenant self-service:
+* Keycloak service-account roles and the device grant run through `sync-keycloak-realm.sh`. Fix: run
+  keycloak-config-cli as a PostSync step, which is already in the AUTH.md backlog.
+* The Jaeger OTLP allow-list, gateway `allowedRoutes`, and the RustFS web-identity ConfigMap and `iam.yaml` are
+  per-namespace lists. Fix: label/selector-driven, generated from tenant grants.
+* OpenSearch roles live in the central securityconfig. Fix: generate one role per tenant index pattern.
+* **CNPG backups (important):** `cnpg-backups.sh` has a **hardcoded database list** and detects backups from **host
+  storage**. Tenant databases get no generation/restore logic. This must become GitOps-native before the
+  database-restore agent (Phase 9) can work.
+
+### 1.7 Agent vs. tool vs. workflow: the core design rule
+> **Deterministic process → Argo Workflow. Judgment → agent. Side effect → tool (MCP). Permission → gateway and data layer.
+> Destructive action → approval-gated workflow, never a bare tool.**
+
+Pushback: don't build the SDLC as one autonomous agent looping on its own. Build a **workflow state machine with agent
+steps**. You get retries, idempotency, audit, budgets, HITL `suspend` gates, and a clean place to stop a run. Agents
+fit open-ended work (planning, coding, reviewing, diagnosing). Use fully autonomous agents where the process isn't
+known in advance, such as SRE triage.
+
+| Responsibility | Type | Notes |
+|---|---|---|
+| Intake → structured spec, clarifying questions | **Agent** (Planner, R-model) | output: `AppSpec` (validated JSON) |
+| Scaffold repo/unit from spec | **Tool** (deterministic scaffolder) | no LLM; renders the golden path |
+| Create repo | **Tool** (official GitHub MCP `create_repository`, allow-listed to one agent) | GitHub App installation token |
+| Implement / fix code | **Agent** (Coder, harness in Substrate sandbox) | runs tests inside the sandbox |
+| Open PR, comment, merge | **Tools** (GitHub MCP, restricted toolset) | merge is rule-bound (Phase 7) |
+| CI (build, test, scan, sign, policy) | **GitHub Actions** (not an agent) | agents can't edit `.github/workflows` (App lacks `workflows` permission) |
+| Review | **Agent** (Reviewer, different model family from the Coder) | structured verdict |
+| Deploy | **Argo CD** (GitOps, not a tool call) | |
+| Verify deploy / e2e | **Agent** (Verifier) + **tools** (argocd MCP read, workflows MCP submit e2e template) | |
+| Revert on failure | **Workflow** step (deterministic revert PR) | then loop to the Coder with a bounded attempt count |
+| Notify / ask approval | **Service** (HITL hub) + **tool** (`hitl-mcp`) | |
+| DB restore | **Approval-gated WorkflowTemplate** | the agent *requests*; you approve; the workflow executes |
+
+### 1.8 What kagent (and the platform) already gives you vs. what to build
+**Already available:**
+* **kagent 1.0 core:**
+  * declarative Agents and AgentTemplates
+  * **Harness** types `kagent | claude | codex | byo` on Agent Substrate (gVisor sandbox, per-actor JWT, egress allow-list)
+  * long-term **memory** and **compaction** per Harness
+  * agents-as-tools (A2A)
+  * `ModelConfig`/`ModelProviderConfig` (OpenAI, Anthropic, Bedrock, Gemini, Azure, Ollama, …)
+  * `EgressPolicy` with credential injection
+  * prompt library
+  * scheduled runs
+  * `RemoteMCPServer` with `actorJwt` or `tokenPassthrough`
+* **kagent-tools** (deployed, 0.3.0): Kubernetes get/describe/events/logs, Helm, Istio, Argo Rollouts, Cilium,
+  Prometheus, utils. *Verify the exact list in Step 6.0.*
+* **kagent contrib:** `github-mcp-server` (official GitHub server, includes `create_repository`, PR and review tools),
+  `mcp-grafana`, `k8sgpt-mcp-server`, `context7`.
+* **Platform:** the OpenSearch MCP and ML MCP (RAG), the Agent Registry MCP (read-only), agentgateway (MCP tool
+  authorization, LLM egress, JWT/CEL), Argo Workflows and Argo Events (Kafka, webhook, JetStream), Alertmanager.
+
+**Build (Rust unless noted):**
+| MCP server / service | Why it doesn't exist / why build |
+|---|---|
+| `platform-mcp` | Validate claims against grants, list capabilities, render golden path, **explain policy denials**. Agents shift-left instead of failing CI. |
+| `cnpg-mcp` | CNPG status, Barman backup/WAL health, **recoverability window**, preflight "would this action break restore?". |
+| `kafka-mcp` | Topics, consumer lag, redacted sampling, produce only to the tenant prefix. |
+| `workflows-mcp` | Submit allow-listed WorkflowTemplates, get status and logs. Evaluate community servers first. |
+| `hitl-mcp` + HITL hub service | notify, request approval, ask a question. Channel-agnostic. |
+| `matrix-bridge` service | Matrix rooms ↔ HITL hub ↔ agents (`matrix-rust-sdk`): multiplayer conversations, ambient listening, reactions as approvals (§1.12). |
+| `agent-waker` service | Kafka (CloudEvents) → filter → A2A agent invocation or Workflow submit. Idempotent, rate-limited, DLQ. |
+| `copilot` BYO harness | A thin Rust **adapter** wrapping the Copilot SDK behind kagent's BYO harness contract, so Copilot runs in the cluster. Not a harness from scratch (§1.11a). |
+| `charter` compiler CLI | Agent/MCP governance config documents → kagent and agentgateway objects (§1.13, §1.16). |
+
+**Adopt, don't build:** the GitHub MCP (toolset-restricted), an Argo CD MCP (evaluate `argoproj-labs/mcp-for-argocd`; read
+plus sync of tenant apps only), mcp-grafana, kagent-tools (read-mostly).
+**Pushback on a Keycloak MCP:** don't give agents identity-admin tools. Identity changes go through Git claims
+(`KeycloakOIDCClient`) under VAP guardrails. The only Keycloak tool worth building is a *test-token minting* tool for e2e
+tests in non-prod.
+
+### 1.9 MCP language recommendation: **Rust primary, Go when extending Go ecosystems, Python only to adopt.**
+* **Rust** (`rmcp`, the official MCP Rust SDK, with streamable HTTP; `kube-rs`; `rdkafka`; `axum`; `opentelemetry`)
+  * Strong for long-running servers and Kafka consumers: low memory (many pods on kind), no GC pauses, and a type
+    system that keeps tool schemas honest.
+  * The Copilot SDK ships a **Rust SDK**, so Rust covers the custom harness too.
+  * Differentiating on a résumé, and it's the language you'll stay motivated in. That counts over a month-long project.
+* **Go** (official MCP Go SDK): the right choice when contributing **upstream** (kagent, kagent-tools, agentgateway
+  controllers are Go) or writing controllers with controller-runtime. Use it for upstream PRs, not for your own servers.
+* **Python FastMCP:** fastest to prototype, but adds a third runtime and supply chain. Use it only when wrapping a
+  Python-only library.
+* **Shared crates** (built in Phase 4) remove Rust's boilerplate tax: `ae-mcp` (rmcp server scaffold, auth middleware,
+  tool side-effect metadata), `ae-events` (CloudEvents, Kafka, schema validation, OTel), `ae-auth` (Keycloak client
+  credentials, token cache).
+
+### 1.10 Model routing per task, and the memory problem
+Your concern is right: provider-side state is not portable. This includes OpenAI `previous_response_id`, Copilot
+sessions, and any vendor "threads". The fix is architectural:
+1. **One agent = one model profile.** "Different LLMs for different tasks" means different agents or sub-agents (or
+   workflow steps), not switching models mid-conversation.
+2. **Hand off through artifacts, not transcripts.** Steps exchange *structured, model-neutral artifacts*: `AppSpec`
+   JSON, plan markdown, PR diff, test report, verdict JSON. Each is stored in Git or Kafka. Any model can pick up from
+   an artifact.
+3. **Long-term memory is text plus embeddings** in a store you own. kagent's Harness memory uses an embedding
+   `ModelConfig`. Memory is portable across *chat* models. Only the **embedding model is pinned per memory store**, and
+   changing it means re-embedding.
+4. **Config file: `models/model-policy.yaml`** in workloads, compiled into kagent `ModelConfig` references per agent.
+   All API providers route through **agentgateway** for keys, budgets, rate limits, cost metrics and traces.
+   Profiles can be **overridden per environment**. That is how "Copilot in the cluster on kind" (D30), the optional
+   Ollama models (kind) and the AWS Bedrock option (EKS) are expressed. The file
+   is a compile-time config document, **not a Kubernetes CRD** (§1.16).
+
+```yaml
+apiVersion: config.autonomous.archistrate.dev/v1alpha1   # compile-time config document, not a CRD (§1.16); archistrate.dev per D4a
+kind: ModelPolicy
+metadata: { name: workloads }
+spec:
+  profiles:
+    reasoning-high: { primary: anthropic/claude-opus, fallback: [openai/gpt-5], maxContextTokens: 200000, usdPerRunCap: 5 }
+    coding:         { harness: copilot-sdk, auth: byok, primary: anthropic/claude-sonnet, usdPerRunCap: 10 }   # custom BYO harness
+    review:         { primary: openai/gpt-5, mustDifferFrom: coding }        # model-family diversity
+    fast-cheap:     { primary: openai/gpt-5-mini, fallback: [anthropic/claude-haiku] }
+    embedding:      { primary: openai/text-embedding-3-large, pinned: true }
+  environments:                     # per-env overrides; base profiles = Anthropic/OpenAI APIs via agentgateway
+    kind:
+      coding:     { harness: copilot-sdk, auth: copilot-subscription, model: auto }   # Copilot runs in the cluster (D30)
+      fast-cheap: { primary: ollama/qwen3-coder, fallback: [openai/gpt-5-mini] }      # optional self-hosted LLM (D35)
+    dev:  {}                        # optional: reasoning-high: { primary: bedrock/anthropic.claude-opus }  (AWS-hosted, D35)
+    prod: {}
+  tasks:
+    sdlc.plan: reasoning-high
+    sdlc.code: coding
+    sdlc.review: review
+    sre.triage: { profile: fast-cheap, escalateTo: reasoning-high, when: "confidence < 0.7" }
+  memory:
+    stores:
+      - { name: sdlc, scope: system, embedding: embedding, ttlDays: 90 }
+```
+*(Model names are placeholders. Pin real IDs in Step 3.2.)*
+
+### 1.11 GitHub Copilot inside Kubernetes: options and recommendation
+| Option | Where it runs | Pros | Cons |
+|---|---|---|---|
+| **A. Copilot SDK BYO harness** (Rust) on Substrate | your cluster, gVisor sandbox | Copilot's agent loop (planning, edits, tools) under your egress and identity controls; a portfolio centerpiece; can be upstreamed | kagent's BYO contract is "private" (may change); Copilot seats are per *user*, so the token is yours, injected at egress so the sandbox never sees it |
+| **B. Copilot SDK + BYOK through agentgateway** | your cluster | same loop, but every LLM call goes through your gateway (cost, policy, traces) | doesn't use your Copilot subscription |
+| **C. Copilot coding agent** (assign an issue to @copilot) | GitHub-hosted | zero infra; good fallback | not in your cluster; less control |
+| **D. kagent `claude`/`codex` harness** | your cluster | **no code to write**; available today | not Copilot |
+
+**Decision (D13, re-revised 2026-12-06): build option A, so Copilot runs in the cluster.**
+
+> **Terminology:** "custom harness", "BYO harness" and "custom runtime" all mean the same artifact. It is our own
+> container image, registered with kagent through a `Harness` with `spec.byo: {}`, and it implements kagent's BYO
+> harness contract. The agent *loop* inside it (planning, file edits, built-in tools) is Copilot's, from the Copilot
+> SDK. The *adapter* around it is ours. Full anatomy in §1.11a.
+1. **Baseline (immediately):** option D. kagent's built-in `claude`/`codex` harness gets the SDLC loop working while
+   the custom runtime is built.
+2. **Target (Steps 3.3 → 3.4):** option A, a **custom Rust harness** on the Copilot SDK that implements kagent's BYO
+   harness contract. It runs as a kagent Agent on Agent Substrate (gVisor sandbox, per-actor identity, egress
+   allow-list). Your Copilot token is injected at Substrate's egress gateway, so the sandbox holds only a placeholder
+   (D30a).
+3. **Same harness elsewhere:** in BYOK mode (option B), the same harness calls Anthropic/OpenAI through agentgateway.
+   That serves dev/prod EKS, where Copilot is not used (D30, D34). AWS Bedrock is an EKS option (D35).
+4. **Option C** (the GitHub-hosted Copilot coding agent) stays an optional outsourced-Coder experiment.
+
+**Risk:** kagent's BYO contract is "private" and may change. Step 3.3 is a 🔒 spike with a go/no-go. The workflow
+keeps the Coder pluggable, so the built-in harness remains a fallback.
+
+**Licensing:** for a sold product, customers bring their own Copilot Business seat or BYOK. Never resell your seat.
+
+**Other agents.** Declarative kagent agents (Planner, Reviewer, guardians) use API models: OpenAI and Anthropic, plus
+the **optional Ollama** models on kind (self-hosted on the Mac, D35). In EKS they can use AWS Bedrock.
+
+### 1.11a Anatomy of the Copilot BYO harness: an adapter, not a harness built from scratch
+**Bottom line:** we are **not** writing an agent harness. There's no planning loop, prompt engineering for tool use,
+file-editing engine or model client of our own. Two mature pieces already exist:
+* **kagent + Agent Substrate:** the control plane, sessions, sandbox, identity and egress.
+* **The Copilot SDK:** Copilot's production agent runtime, the same engine as the Copilot CLI, available as the
+  `copilot-sdk` Rust crate with the runtime bundled.
+
+We **bring our own image** (kagent calls this "BYO") that **wraps the Copilot SDK in a thin adapter** speaking kagent's
+runtime contract.
+
+#### Who provides what
+| Layer | Provided by | What it does | Our effort |
+|---|---|---|---|
+| Control plane: Agents, Sessions, revisions, A2A gateway, UI, task history | **kagent** (existing) | compiles `Agent` + `AgentTemplate` + `Harness` into a revision; routes A2A to the actor; persists tasks | none, just configuration |
+| Sandbox and runtime host | **Agent Substrate** (existing) | gVisor sandbox, per-actor JWT, egress allow-list with credential injection, `/data` durable directory, suspend/resume snapshots | none, just configuration |
+| Agent loop: planning, file edits, built-in tools (shell, edit, search), model calls | **Copilot SDK / Copilot runtime** (GitHub/Microsoft) | the "brain" and hands of the coding agent | none; we pin a version |
+| **Adapter** (the BYO image) | **us**, in Rust | translates between kagent's contract and Copilot SDK sessions | **this is the work** |
+
+#### How it's registered (no code needed for this part)
+```yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata: { name: copilot, namespace: <agent-namespace> }
+spec:
+  byo: {}                                   # "bring your own" image instead of kagent/claude/codex
+  workload:
+    image: ghcr.io/archistrate/copilot-harness@sha256:<digest>   # BYO requires a digest-pinned image…
+    command: ["/copilot-harness"]                           # …and an explicit command
+  substrate:
+    workerPoolRef: { name: <pool> }
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata: { name: sdlc-coder, namespace: <agent-namespace> }
+spec:
+  harnessRef: { name: copilot }             # same namespace as the Agent
+  template: { ref: { name: sdlc-coder } }   # AgentTemplate: prompt, MCP tool bindings, skills
+```
+Platform owners manage the `Harness` (runtime policy). Agent authors manage the `AgentTemplate` (behaviour). kagent's
+docs describe exactly this split. For BYO images the template may omit model configuration, because the Copilot
+runtime chooses the model.
+
+#### What the adapter must implement (from kagent's architecture docs, verified in Step 3.3)
+| Contract point | Requirement | Source in `kagent-dev/kagent` |
+|---|---|---|
+| Startup / configuration | Read the `KAGENT_BOOTSTRAP_JSON` descriptor. Fetch and verify the revision's **bootstrap bundle** from the control plane (`kagent-bootstrap` JWT audience). Save it at `/data/kagent/bootstrap/bundle.pb` **before** becoming ready. Reuse it after restarts and restores. The bundle holds the compiled config (an `ADKConfig` ProtoJSON: prompt, MCP tools, skills) and the Agent Card. | `docs/architecture/configuration-and-compilation.md` (Configuration delivery), `process-configuration.md`, `proto/kagent/config/v1/adk.proto` |
+| A2A endpoint | Serve the actor's **A2A gRPC on port 80** (private; reached only through Substrate's router from the kagent controller). Map A2A tasks and messages onto Copilot SDK sessions and turns, and stream progress and the final answer back. | `runtime-and-lifecycle.md` (Runtime boundaries), `a2a-transports.md` |
+| Readiness | HTTP **`/readyz` on port 8081**, ready only after the bundle is materialized and the Copilot runtime has started. | `runtime-and-lifecycle.md` |
+| State | Keep the workspace (cloned repos), Copilot session state and caches under the **`/data` DurableDir**, so suspend/resume snapshots and forks preserve them. | `runtime-and-lifecycle.md` |
+| Tools (MCP) | Turn the bundle's MCP tool bindings (the Agent's `RemoteMCPServer`s, behind agentgateway with actor JWTs) into Copilot SDK tool definitions. Restrict Copilot's built-in tools to what the charter allows. | `mcp.md`; Copilot SDK tool configuration |
+| Credentials | Send a **placeholder** credential header on egress requests; Substrate's gateway swaps in the real secret (your Copilot token on kind, D30a), so the sandbox never sees it. Custom BYO clients must supply their own placeholder. | `credential-injection.md` |
+| TLS trust | Honour the egress trust bundle at `/run/kagent/egress/trust-bundle.pem`. kagent sets the standard CA environment variables. The Copilot runtime's HTTP clients must use them; verify in 3.3. Overriding those variables in the Harness is rejected. | `credential-injection.md` |
+| Network | Use full DNS names (`*.svc.cluster.local`) for every endpoint. Substrate permits DNS only for hostnames in the egress policy. | `runtime-and-lifecycle.md` |
+| Human-in-the-loop | Custom BYO runtimes **manage their own tools**, so kagent's built-in ask-user tool isn't inherited. Map Copilot SDK **permission requests** (e.g. "run this shell command?") to kagent/A2A approvals or questions, and from there to the HITL hub. | `human-in-the-loop.md` |
+| Telemetry | Emit OTLP traces and metrics with `kagent.runtime=byo` and the GenAI semantic-convention attributes, so Copilot turns look like every other agent's in Jaeger and Grafana. | `telemetry-contract.md` |
+| Not supported for BYO (today) | Structured output (JSON-schema answers) is not supported for BYO harnesses. The SDLC artifacts (AppSpec, verdicts) are validated by the workflow, not the harness. | `structured-output.md` |
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as kagent controller
+  participant S as Substrate (router, egress gateway)
+  participant H as copilot-harness (our adapter, in the sandbox)
+  participant R as Copilot runtime (copilot-sdk, in-process)
+  participant G as GitHub Copilot API
+  participant M as MCP servers via agentgateway
+  H->>C: startup: fetch bootstrap bundle (kagent-bootstrap JWT)
+  H->>H: save /data/kagent/bootstrap/bundle.pb, start runtime, /readyz OK
+  C->>S: A2A task for session (mTLS, SPIFFE)
+  S->>H: A2A gRPC :80
+  H->>R: create/resume Copilot session (workspace under /data), send prompt
+  R->>S: model call with placeholder token
+  S->>G: real Copilot token injected (kind) / BYOK via agentgateway (EKS)
+  R->>H: tool call request (MCP tool or built-in tool permission)
+  H->>M: MCP call (actor JWT injected by Substrate)
+  M-->>H: result
+  H-->>R: tool result / approval decision
+  R-->>H: streamed progress + final answer
+  H-->>S: A2A task updates
+  S-->>C: task complete (kagent persists history)
+```
+
+#### What we explicitly do **not** build
+* an agent loop, planner, or code-editing engine (the Copilot runtime has them)
+* a model client or prompt format per provider (the Copilot runtime; BYOK covers Anthropic/OpenAI/Bedrock in EKS)
+* sandboxing, identity, credential storage or egress control (Substrate)
+* session storage, the A2A gateway, UI or task history (kagent)
+
+#### Size, location, versioning
+* **Expected size:** a small Rust service, very roughly 1.5–3k lines plus tests. The bulk is the A2A↔SDK mapping,
+  tool bridging and the approval mapping. Step 3.3 replaces this estimate with a measured one.
+* **Location:** `autonomous-workloads/harnesses/copilot/` (see §3.2), built by workloads CI for linux/amd64 and
+  linux/arm64, digest-pinned in the `Harness`.
+* **Pinned versions:** `copilot-sdk` crate (and its bundled runtime), kagent release, A2A/proto definitions. kagent
+  doesn't support mixed controller/runtime versions for ADK-based images, and the BYO contract is described as
+  private. So **every kagent upgrade re-runs the harness conformance tests** (UPGRADING.md gets a "BYO harness" row),
+  and the image is rebuilt when they fail.
+* **Two auth modes, one image:** `copilot-subscription` (kind, D30) and `byok` (Anthropic/OpenAI through agentgateway,
+  or Bedrock; dev/prod, D34).
+
+#### Fallback
+If the 3.3 spike finds the contract unstable, or the Copilot runtime incompatible with the sandbox (arm64, TLS trust,
+egress), the Coder keeps using kagent's built-in `claude`/`codex` harness. The workflow treats the Coder as a pluggable
+step, so nothing else changes.
+
+### 1.12 Chat interface: Matrix for conversation, small web pages for approvals; no Open WebUI (D14)
+**Open WebUI is dropped.** Its license (BSD-3 plus a branding-protection clause) is not OSI open source. Nothing in
+this plan needs a capability that only Open WebUI has.
+
+**Does Matrix solve the chat problem? Mostly yes.**
+
+**Matrix in plain terms.** Matrix is an open chat *protocol*, like email:
+* A **homeserver** is the server that holds accounts, rooms and message history and syncs them to apps, like an email
+  server. We'd run one inside kind.
+* **Synapse** is the original, most widely used homeserver (Python, by Element). **tuwunel** is a lighter alternative
+  written in Rust.
+* **Element** is the chat app you actually look at (web, iPhone/Android, desktop), like Gmail or Outlook to an email
+  server.
+
+**How multiplayer works.**
+1. A **room** is a shared conversation. You, invited collaborators (Keycloak users), and agents (bot accounts such as
+   `@sre-agent:archistrate.dev`, driven by the `matrix-bridge`) are members.
+2. Every member sees the **same timeline** in Element: everyone's messages, the agent's replies, threads, and
+   reactions. That is where the messages shared across players appear. The room *is* the shared view.
+3. Mention an agent (`@sre-agent restore to 13:55?`), or let a recovery-aware agent listen ambiently and interject.
+4. Agents post alerts or approval requests into the room. Your phone gets a push notification, and an approval is a
+   reaction or a link to the HITL hub page.
+5. Room history stays on the homeserver. The bridge also writes an audit copy to Kafka/OpenSearch.
+6. Anything that isn't conversation (run timelines, diffs, costs, traces) is linked from the messages: the HITL hub
+   page, Argo Workflows, GitHub, Grafana and Jaeger.
+
+Here's what Matrix covers and what it doesn't:
+
+| Need | Matrix | Gap filler |
+|---|---|---|
+| Multiplayer, async human ↔ human ↔ agent conversation (the Rogo-style room, §1.15) | ✅ rooms, threads, mentions, read receipts; a bot is a room member | — |
+| Proactive, agent-initiated alerts that reach your phone | ✅ Element X (iOS/Android/desktop); push works with self-hosted homeservers through Element's push gateway | ntfy and email stay as simple fallback channels |
+| SSO with Keycloak | ✅ Synapse OIDC, or Matrix Authentication Service (MAS) for Element X's native OIDC login; verify in 8.1 | — |
+| Agents as participants | ✅ `matrix-rust-sdk` (Apache-2.0, Rust, E2EE supported) for a bridge service | — |
+| Streaming answers | ⚠ partially: bots stream by editing a message | acceptable |
+| One-click approvals with forms | ⚠ no standard interactive buttons; use reactions (✅/❌) or reply commands | a link to the HITL hub's **approval page** (Keycloak SSO, step-up) |
+| Rich run detail: tool calls, diffs, cost, timeline | ❌ | links to the HITL hub run page, Argo Workflows UI, GitHub PR, Grafana, Jaeger |
+| 1:1 "chat with this agent" with session history | ⚠ possible via DM rooms | the existing **kagent UI** already does this |
+| Slack, SMS and other channels later | ✅ bridges (mautrix-slack etc.), or HITL hub adapters | — |
+
+**Do we need a custom React chat app? Not now (D33 ★).** Use:
+* **Matrix (Element clients)** for conversation and notifications
+* **kagent UI** for 1:1 agent sessions
+* **a few server-rendered pages** in the HITL hub (Rust axum + htmx; no SPA) for approvals and run details
+
+Revisit a custom "agent console" (React, or an Element widget embedded in a room) only for the product (Phase 11).
+
+**Element clients** are deployed and configured in Step 8.3 (nothing Matrix-related exists on the platform yet).
+
+**Homeserver (decided in Step 8.1):**
+* **Synapse** (AGPL-3.0, the most mature, native sliding sync for Element X, OIDC/MAS)
+* **tuwunel** (Rust, Apache-2.0, light footprint, active; SSO and Element X support must be verified)
+
+Both are OSI open source. For selling the product, AGPL obligations apply to modifications of Synapse itself.
+
+**Architecture stays channel-agnostic.** The **HITL hub** (Phase 5) owns notifications, approvals, threads and audit,
+and talks to Kafka. Channels are adapters:
+* **v1:** ntfy (phone push) and email (Mailpit on kind, SES on AWS)
+* **v2:** Matrix via a Rust `matrix-bridge` service (Phase 8)
+* **later:** Slack, voice (Amazon Connect)
+* **last step of the plan:** SMS, which needs 10DLC registration (Step 12.1)
+
+### 1.13 Governance, policy, identity, registry: "Agent Charter" pattern
+Every agent and MCP server gets a **charter** (agents) or **manifest** (MCP): a small YAML file, reviewed by a human and
+compiled into the enforcement points that already exist.
+
+```yaml
+# agents/sdlc-coder/charter.yaml: compile-time config document, not a CRD (§1.16)
+apiVersion: config.autonomous.archistrate.dev/v1alpha1
+kind: AgentCharter
+metadata: { name: sdlc-coder, owner: senglehardt }
+spec:
+  purpose: "Implement features from an approved AppSpec in a sandbox and open PRs"
+  autonomy: A2                      # A0 observe · A1 recommend · A2 act w/ approval · A3 act+notify (reversible only) · A4 autonomous within budget
+  triggers: [ { workflowStep: feature-delivery/implement } ]
+  model: { task: sdlc.code }        # -> models/model-policy.yaml
+  tools:
+    - { server: github, tools: [get_file_contents, create_branch, push_files, create_pull_request], sideEffect: write-reversible }
+    - { server: platform, tools: [validate_claims, render_golden_path, explain_denial], sideEffect: read }
+  egress: [ "https://api.github.com", "https://api.githubcopilot.com" ]   # compiled to Substrate EgressPolicy; Copilot token injected at egress (kind)
+  data: { opensearch: [ "platform-docs-*:read" ] }
+  environments: { kind: allow, dev: allow, prod: deny }
+  budgets: { usdPerRun: 10, usdPerDay: 30, maxIterations: 4, wallClockMinutes: 60 }
+  hitl: { approvalsRequiredFor: [ destructive, prod, grant-escalation ] }
+  risk: { untrustedInputs: [issue-text, pr-comments], privateData: false, exfilPaths: [github] }  # "lethal trifecta" check
+```
+* **Compiler** (Rust CLI, Phase 5) generates the kagent `Agent`, `RemoteMCPServer`, Substrate `EgressPolicy`,
+  agentgateway route/tool authorization **and LLM token budgets**, and an Agent Registry entry. It fails CI if the
+  charter exceeds the tenant's grants or platform policy. It flags agents that combine all three of private data,
+  untrusted input and an exfiltration path.
+* **Enforcement layers:** existing AUTH.md layers 1–5, plus **admission** (VAP) and **approval-gated workflows**.
+* **Human-in-the-loop process:**
+  * CODEOWNERS on `agents/*/charter.yaml`, `mcp/*/mcp.yaml`, `.github/`, `policies/`, and the platform `tenants/`.
+    Rulesets make those paths **never auto-mergeable**.
+  * Agents may *propose* charter or grant changes. Only you approve them.
+  * Autonomy above A2 in any env, and anything in prod, requires your approval.
+* **Kill switches:** per agent (charter `enabled: false` → no egress, Agent scaled to 0); global (an agentgateway policy
+  denying `actor/*`); identity (suspend the GitHub App).
+* **Known platform gap to plan around:** authorization is per **atespace/namespace**, not per Agent (substrate TODO).
+  Until upstream fixes it, **put agents that need different privileges in different namespaces**. Contributing per-agent
+  authorization (or an OpenFGA-backed authorizer for kagent's scoped-authorization design, EP-1270) upstream is a
+  strong portfolio item.
+
+### 1.14 Event-driven backbone
+* **CloudEvents 1.0 on Kafka**, with W3C `traceparent` propagated so a single trace runs from event to agent to tool.
+* Topic naming: `<tenant>.archistrate.dev.<event>.v<N>`. Examples: `wl.sdlc.requests.v1`, `wl.sdlc.run-events.v1`,
+  `wl.hitl.approvals.v1`, `platform.alerts.v1`, `platform.audit.agent-actions.v1`.
+* **Two wake paths:**
+  * **Argo Events** (Kafka EventSource → Sensor → Workflow) for workflow-shaped reactions. This is already on the
+    platform and needs no code.
+  * **`agent-waker`** (Rust) for invoking agents directly, with idempotency (CloudEvent `id`), concurrency limits, budget
+    checks, DLQ and per-binding identity.
+* **Platform → Kafka bridges with no code:**
+  * Alertmanager → Argo Events webhook → Sensor Kafka trigger (`platform.alerts.v1`)
+  * Kubernetes events exporter → Kafka
+  * Argo CD notifications → webhook → Kafka
+* **Ambient agents:** kagent scheduled runs (cron), Kafka subscriptions (waker), alert subscriptions. Agents and MCP
+  servers are reused by *binding* the same agent to several triggers in config, not by copying them.
+
+### 1.15 Recovery-aware agents: the general capability (Postgres is only the first example)
+**The goal (from the Rogo demo).** Humans and an agent work together in a multiplayer chat during an incident. A
+client has apparently lost its entire cloud state. The humans tell the agent to do something, but the agent sees that
+a **recovery opportunity** still exists and speaks up before anyone acts in a way that would destroy it. The plan
+treats this as a **platform capability**, not a database feature: *any* agent that acts on, or listens to
+conversations about, stateful systems must know what is recoverable, to when, and which actions would foreclose
+recovery.
+
+**Four building blocks:**
+1. **Recovery inventory (continuously computed).** For every tenant and app, which state exists, where its recovery
+   source is, and the **recoverability window**:
+   * **Declarative state is in Git.** GitOps is itself a recovery mechanism: the whole cluster configuration can be
+     rebuilt from the platform and workloads repos (Step 0.3b proves it).
+   * **Data stores:**
+     * CNPG/Barman: base backups plus WAL, giving PITR
+     * object storage (RustFS/S3): versioning and replication
+     * Kafka: retention, so events can be replayed
+     * OpenSearch: snapshots (the `repository-s3` plugin is already baked in)
+     * Keycloak: its CNPG DB
+     * Agent Substrate: snapshots
+   * **Identity and secrets:** the vault/AWS SM, and in-cluster generated keys (substrate). The latter are
+     *not* recoverable; rebootstrap is required.
+2. **Pre-action risk evaluation.** Classify every proposed action by reversibility, and flag **recovery-foreclosing**
+   actions:
+   * deleting backups or buckets, shortening retention, or pruning base backups needed for a target time
+   * deleting a namespace, Cluster or PVC whose reclaim policy is `Delete` before a verified backup
+   * reusing or changing a Barman `serverName`/destination, disabling archiving, `pg_resetwal`
+   * rotating or deleting keys that backups depend on
+   * Git force-pushes or history rewrites
+   * `terraform destroy`
+3. **Conversation awareness (ambient).** In multiplayer Matrix rooms (§1.12), the `matrix-bridge` hands relevant human
+   messages to a recovery-aware agent. That agent interjects when it spots a foreclosing action *or* a recovery
+   opportunity, for example: *"Before you recreate the namespace: its PVs use `Delete`; the last base backup is 3 h old
+   and WAL archiving is healthy to 14:02. I can restore to 13:55 into a new cluster. Approve?"*
+4. **Approval-gated recovery workflows.** The agent proposes; you approve (HITL hub, Matrix reaction or approval page);
+   a deterministic WorkflowTemplate executes, verifies and reports.
+
+**Guardrails beat advice:**
+* golden-path stateful resources carry Argo `Prune=false`/`Delete=false`
+* VAPs deny deleting protected state (CNPG `Cluster`/`ObjectStore`/`Backup`/`ScheduledBackup`, PVCs, buckets) without
+  a valid approval annotation
+* scheduled **restore drills** prove recovery works, so the agent can say *"restore last verified 2 days ago"*
+
+**Postgres is the first concrete instance** because CNPG backups already exist. The DB guardian:
+* watches CNPG conditions (`ContinuousArchiving`), Barman metrics, checksum errors (enable `data_checksums` in the
+  golden path) and PVC events
+* computes the PITR window
+* on approval, runs `cnpg-pitr-restore`: restore into a new cluster and generation, verify, switch the Service, keep the
+  old cluster for forensics
+
+Phase 9 then generalizes the same inventory, risk evaluation and conversation awareness to the other stores. Step 9.0
+first audits **recovery gaps**: Kafka has no backup; RustFS data lives only on the host's `local_mount/`; OpenSearch
+snapshot status is unverified; there is no namespace/PV backup tool such as Velero (D37).
+
+### 1.16 What `apiVersion: config.autonomous.archistrate.dev/v1alpha1` means: config documents, not CRDs (D31)
+`apiVersion` conventionally names an **API group/version** and `kind` names the type. If such a YAML file were sent to
+Kubernetes (`kubectl apply`), the cluster would need a **CustomResourceDefinition (CRD)** registering the type, plus a
+controller to act on it. **This plan does not do that.** `ModelPolicy`, `AgentCharter`, `McpManifest`, `AppSpec` and
+`Tenant` are **compile-time configuration documents**:
+
+| | Config document (this plan, ★ D31) | CRD (possible later) |
+|---|---|---|
+| Where it lives | Git only (workloads or platform repo) | the Kubernetes API (etcd) |
+| Who reads it | CI and the Rust `charter` compiler; the platform's tenant ApplicationSet (`Tenant`) | a controller watching the cluster |
+| Validated by | JSON Schema in `autonomous-platform/infrastructure/schemas/` plus policy tests in CI | the CRD's `openAPIV3Schema` + admission |
+| What reaches the cluster | the **compiler's output**: ordinary kagent (`Agent`, `ModelConfig`, `RemoteMCPServer`, `EgressPolicy`), agentgateway (`AgentgatewayPolicy`, routes) and Kubernetes objects | the custom object itself |
+| Precedent | KRM-style tool config such as `kustomization.yaml` (`kustomize.config.k8s.io/v1beta1`) | Crossplane, kagent itself |
+
+* **Group naming (fixes the earlier mismatch with D4a):**
+  * compile-time documents use `config.autonomous.archistrate.dev/v1alpha1`
+  * the name `autonomous.archistrate.dev` (no `config.`) is **reserved** for real CRDs, if any are ever created
+  * labels and annotations use `platform.archistrate.dev/…`
+  * the JSON Schema `$id`s are `https://schemas.archistrate.dev/config/v1alpha1/<kind>.json` (published with the docs site)
+* **Where the types come from:** one Rust crate (`ae-contract`) defines each type once. `schemars` generates the JSON
+  Schemas from it. If a type is promoted to a CRD later, `kube-derive` generates the CRD from the same structs, so
+  there is no second schema to keep in sync.
+* **How the compiler output reaches Argo CD (D32 ★):** CI runs the compiler and **commits the rendered manifests**
+  (`deploy/generated/`, in the same PR, with a check that they're up to date). Reviewers see exactly what will be
+  applied, and Argo CD's repo-server needs no custom plugin. Alternatives:
+  * an Argo CD Config Management Plugin (runs the compiler at sync time; a larger repo-server attack surface)
+  * Argo CD's Source Hydrator
+* **When to promote to a CRD:** only if the platform needs in-cluster behaviour that Git plus the compiler can't
+  give. Examples: a controller that enforces budgets dynamically, detects drift between charter and runtime, or exposes
+  charters to the Agent Registry as live objects. That's a product differentiator for Phase 11, not an MVP need.
+* **Admission guardrails don't need CRDs either.** VAP `paramKind` reads tenant grants from a ConfigMap rendered by
+  the tenant chart.
+
+### 1.17 Where agents run: every LLM-driven agent is a kagent Agent on Agent Substrate (confirmed)
+**Yes, with one deliberate boundary.** In kagent 1.0 every `Agent` runs on Agent Substrate. The `Harness` type
+requires a `substrate` policy (`HarnessSpec.Substrate` is required in `go/api/v1alpha3/harness_types.go`), whatever
+the harness kind:
+* `kagent` (declarative)
+* `claude` / `codex`
+* `byo` (the custom Copilot SDK harness)
+
+So all of the following are kagent Agents on Substrate, each with a gVisor sandbox, a per-actor JWT, an egress
+allow-list and scale-to-zero snapshots:
+* the Planner, Coder, Reviewer, Verifier, DB guardian, SRE and recovery-aware agents
+* **ambient** agents, whether woken by kagent scheduled runs, `agent-waker` (Kafka), alerts or the `matrix-bridge`
+
+| Component | Runs as | Why it is *not* an agent on Substrate |
+|---|---|---|
+| MCP servers (`platform-mcp`, `cnpg-mcp`, …) | ordinary Deployments behind agentgateway | Tools, not agents. They need a stable endpoint shared by many agents, their own data credentials, and gateway authorization. A Substrate actor is a per-session sandbox. |
+| `agent-waker`, HITL hub, `matrix-bridge` | ordinary Deployments | Deterministic plumbing that *invokes* agents. No LLM reasoning inside. |
+| Argo Workflow steps (CI-like, revert, restore) | Workflow pods | Deterministic; they call agents over A2A when judgment is needed. |
+| Copilot **coding agent** (option C, not the primary path) | GitHub-hosted | Optional outsourced Coder; not used unless chosen. |
+| Agents outside the cluster (a laptop agent, an external A2A peer) | outside | Treated as M2M clients (IDENTITIES.md §7.2). None are planned. |
+
+This is an **architectural invariant** that the charter compiler enforces: anything that calls an LLM to decide what to
+do must be a kagent Agent with a charter. Risks to track:
+* Substrate on **arm64** (Step 0.6 spike)
+* the **private BYO contract** (Step 3.3). If the Copilot BYO harness proves infeasible, the fallback is the
+  claude/codex harness. **Never** an LLM loop running outside Substrate.
+
+### 1.18 How dev and prod (EKS) fit: does kind work port over?
+**Short answer:** the platform was *designed* to port, and the dev/prod trees already exist. But dev has **never
+been deployed**, so portability is **unproven**. The plan makes it likely by following portability rules from day
+one, rendering dev in CI continuously, and adding a dedicated bring-up phase (**Phase D**) once the kind MVP works.
+
+**What already exists (verified in the repo):**
+* `infrastructure/environments/{dev,prod}/` contain the **same 15 product tiers as kind** (all except RustFS, which
+  S3 replaces), on the **same ApplicationSet pipeline** and bootstrap chart. `environments/dev/README.md` is a full
+  runbook and a kind-vs-dev difference table.
+* Terraform modules exist (`vpc`, `eks`, `eks-addons`, `ecr`, `pod-identity-role`, `observability`, `platform`), with
+  thin `environments/{dev,prod}` roots.
+* `ADDING-A-PRODUCT.md` has an "Adding a product to dev/prod (EKS): environment transforms" section and a dev/prod
+  checklist delta.
+* Several kind mechanisms were built as **deliberate stand-ins** for AWS ones (RustFS web identity ↔ EKS Pod
+  Identity, local vault ↔ AWS Secrets Manager), so workloads are configured the same way in both.
+
+**Known gaps before dev can run (from `environments/dev/README.md` "Still placeholder"):**
+* Terraform remote state isn't initialized, and nothing has been applied.
+* There is no ECR target for `mirror-images.sh` yet. Substrate's gVisor assets must be mirrored to S3.
+* kgateway, the Gateway API CRDs, the AWS Load Balancer Controller and ExternalDNS are out-of-band and not scripted.
+* Placeholders: `*.dev.example.com`, account ID `111122223333`, the EKS OIDC issuer ID, bucket names.
+* The AWS SM secrets are a manual table (no seeding script).
+* **dev/prod CNPG databases have no backups configured yet.** This matters for §1.15.
+* `sync-keycloak-realm.sh` must be run by hand (fixed generally by Step 1.4a).
+* Kubernetes ≥ 1.37 is required on EKS (Substrate's floor).
+
+**How each thing this plan adds maps to EKS:**
+
+| Plan component | kind | dev/prod EKS | Ports cleanly? |
+|---|---|---|---|
+| Tenancy (Phase 1): tenant ApplicationSet, AppProjects, impersonation, VAPs | same | same (Kubernetes/Argo CD-native) | ✅ only `tenants/*` grants differ per env |
+| Golden-path charts, charter compiler output | env overlay `kind` | env overlay `dev`/`prod` | ✅ if every chart ships all overlays (rule below) |
+| Object storage for workloads | RustFS + web-identity MAP | S3 + **EKS Pod Identity** (Terraform role per SA) | ✅ same SDK settings; the grant moves from `iam.yaml` to Terraform |
+| Secrets | in-cluster mock vault | AWS SM via `ClusterSecretStore` | ✅ ExternalSecret names stay the same; tenant prefix `autonomous-<env>/tenants/<t>/*` |
+| Images | GHCR (multi-arch) | ECR mirror | ⚠ needs the ECR mirror target (Phase D) |
+| Hostnames / TLS / ingress | `*.kind.archistrate.dev`, Let's Encrypt DNS-01, Cloudflare Tunnel | `*.dev.archistrate.dev` delegated to Route 53, ACM or cert-manager, ALB/NLB, ExternalDNS | ✅ by design; Step 0.7 already plans the `aws.`/`dev.` delegation |
+| CNPG backups/restore | Barman → RustFS, `cnpg-backups.sh` generations | Barman → S3 (Pod Identity) | ⚠ Step 1.5 must produce one GitOps-native design for both; dev/prod have none today |
+| Agents on Substrate | gVisor on kind nodes | gVisor on EKS nodes; assets mirrored to S3; ECR pull via the credential provider | ⚠ first real test in Phase D |
+| Coder harness | Copilot subscription | same harness in **BYOK** mode (Anthropic/OpenAI or **Bedrock**) | ✅ by design (D30, D34) |
+| Optional Ollama | native on the Mac | not used (Bedrock instead) | ✅ profile override per env |
+| HITL hub email / push | Mailpit, ntfy | **SES** (domain verified), ntfy or SNS | ✅ adapter config per env |
+| Matrix + Element | phone access via LAN or Tunnel | public LB + WAF, or private + VPN | ✅ easier on EKS |
+| Examples (Phase E) | script-driven, `examples` project | **after E.9 only** (tenant-based); never prod | ✅ post-E.9 |
+| Node architecture | **arm64** (Apple Silicon) | **Graviton arm64** ★ (parity + cost) or x86 | ✅ multi-arch images required anyway (Step 0.6) |
+
+**Portability rules (apply in every step, starting with Phase E):**
+1. **Every component ships `kind`, `dev` and `prod` overlays from its first PR**, even though only kind is deployed.
+   CI renders all three (`validate-helm.sh` across envs plus kubeconform), so dev drift is caught at PR time, not at
+   first deploy.
+2. **No kind-only mechanism without a named EKS analog** in its README (the existing "kind ↔ dev" table pattern).
+3. **Use the same API on both sides**: STS web identity ↔ Pod Identity, ESO ↔ ESO, Gateway API ↔ Gateway API. Never
+   hard-code `rustfs`, `*.local` or `ghcr.io` outside env overlays.
+4. **Multi-arch images only** (amd64 + arm64).
+5. **Cloud resources (buckets, IAM, Pod Identity roles) live in Terraform** next to the env. Tenants request them through
+   grants; the platform PR adds the Terraform.
+
+**Cost reality (pushback):**
+* An always-on dev EKS with this product set is likely **several hundred to well over $1,000/month**: the control
+  plane, a 6-node OpenSearch group, Kafka, CNPG, NAT gateways, load balancers. That's comparable to your LLM budget.
+* Phase D therefore treats dev as **on-demand**: `terraform apply`, test, `terraform destroy`, with a slim
+  `applicationSets.include` subset and Spot where safe.
+* Set **AWS Budgets** before the first apply (D49).
+
+---
+
+## 2. Target architecture
+
+```mermaid
+flowchart TB
+  subgraph Humans
+    you[You: chat / phone push / email]
+  end
+  subgraph HI[Human interface]
+    hub[HITL hub - Rust<br/>notifications, approvals, threads, audit]
+    owui[matrix-bridge + Element clients]:::later
+    ntfy[ntfy + email adapters]
+  end
+  subgraph EV[Event backbone]
+    kafka[(Kafka - CloudEvents)]
+    ae[Argo Events]
+    waker[agent-waker - Rust]
+  end
+  subgraph ORCH[Orchestration]
+    wf[Argo Workflows<br/>feature-delivery, cnpg-pitr-restore, e2e]
+  end
+  subgraph AG[Agents on Agent Substrate - gVisor]
+    planner[Planner]; coder[Coder - Copilot BYO harness / Claude-Codex baseline]; reviewer[Reviewer]; verifier[Verifier]; guardian[DB guardian / SRE]
+  end
+  subgraph GW[agentgateway]
+    llm[LLM egress: OpenAI, Anthropic, optional Ollama on kind, optional Bedrock in EKS<br/>budgets, rate limits, cost metrics]
+    mcpgw[MCP routes: actor JWT, tool allow-lists]
+  end
+  subgraph MCP[MCP servers]
+    gh[github]; plat[platform]; cnpg[cnpg]; kmcp[kafka]; wmcp[workflows]; acd[argocd]; os[opensearch RAG]; reg[agent registry]; hitl[hitl]
+  end
+  subgraph GOV[Governance]
+    charter[Charters + grants + VAP policies]; registry[Agent Registry]
+  end
+  you <--> hub
+  hub --- ntfy & owui
+  hub <--> kafka
+  kafka --> ae --> wf
+  kafka --> waker --> AG
+  wf --> AG
+  AG --> llm
+  AG --> mcpgw --> MCP
+  charter -. compiles to .-> GW & AG & registry
+  classDef later stroke-dasharray: 5 5
+```
+
+---
+
+## 3. Repository designs
+
+### 3.1 autonomous-platform (changes only; existing layout stays)
+```
+infrastructure/
+  tenants/                      # NEW: one folder per tenant (platform-owned, 🔒 CODEOWNERS)
+    workloads/tenant.yaml       #   grants + repos + namespaces + autonomy ceiling
+  charts/platform-tenant/       # NEW: tenant chart (namespaces, quotas, netpol baseline, AppProject, impersonation SA/RBAC, VAP params)
+  charts/golden-path/           # NEW: platform-app, platform-agent, platform-mcp, platform-db (published to GHCR OCI, semver)
+  policies/                     # NEW: VAP/MAP guardrails + tests (kyverno CLI in CI)
+  schemas/v1alpha1/             # NEW: JSON Schemas for the config documents (Tenant, AgentCharter, McpManifest, ModelPolicy, AppSpec); generated from the ae-contract crate; NOT CRDs (§1.16)
+  environments/<env>/applicationsets/<env>-tenants.yaml   # NEW (added to include list once)
+  environments/<env>/<product>/…                          # existing
+  ADDING-A-TENANT.md            # NEW: counterpart of ADDING-A-PRODUCT.md
+docs/roadmap/PLAN.md            # this plan
+docs/adr/NNNN-*.md              # NEW: architecture decision records
+scripts/prereqs/                # platform CLIs (moved from scripts/local_installs)
+```
+The **platform contract** is versioned with git tags `contract-v1alpha1.N`. Workloads pin one in
+`platform-contract.lock`.
+
+### 3.2 autonomous-workloads (recommended layout: type-first building blocks + system compositions, D9 ★)
+```
+autonomous-workloads/
+  README.md  AGENTS.md  CODEOWNERS  SECURITY.md  platform-contract.lock
+  .github/  workflows/ (path-filtered CI per unit) · copilot-instructions.md · skills/
+  apps/<app>/                  # business apps, web UIs, dashboards, APIs
+    app.yaml                   #   AppManifest: owner, components, claims (db, topics, indices, identity, routes)
+    src/ tests/ Dockerfile
+    deploy/{chart/ | base/} deploy/envs/{kind,dev,prod}/
+  agents/<agent>/
+    charter.yaml               #   governance (🔒 CODEOWNERS)
+    agent.yaml | prompts/ | skills/ | evals/
+    deploy/envs/<env>/
+  mcp/<server>/                # Rust (default) / Go / Python MCP servers
+    mcp.yaml                   #   tool inventory, side-effect class, identity mode (actorJwt | tokenPassthrough)
+    src/ tests/ Dockerfile deploy/
+  harnesses/<name>/            # BYO kagent harness images (adapters), e.g. copilot/ wrapping the Copilot SDK (§1.11a)
+  services/<svc>/              # non-agent runtime services: agent-waker, hitl-hub, matrix-bridge
+  workflows/archistrate.dev/{templates,sensors,eventsources}/   # Argo Workflows/Events
+  events/
+    schemas/archistrate.dev/<type>.v1.json                      # CloudEvents data schemas
+    topics/archistrate.dev.yaml                                 # KafkaTopic/KafkaUser claims
+  systems/<system>/            # compositions: e.g. agentic-sdlc = which agents, mcp, workflows, topics, bindings
+    system.yaml  bindings.yaml (trigger -> agent/workflow)  runbooks/
+  models/model-policy.yaml     # LLM routing + memory policy
+  libs/rust/{ae-mcp,ae-events,ae-auth,ae-testkit}  libs/go/  libs/python/
+  tools/{charter,scaffold}/    # charter compiler, deterministic scaffolder (Rust CLIs)
+  templates/                   # unit templates used by the scaffolder (app, agent, mcp, service); harvested from examples/
+  examples/                    # PORTFOLIO: script-deployable identity & governance cases (Phase E); never auto-discovered by Argo
+    README.md                  #   catalog: what each example proves, which AUTH.md layer, how to run
+    _lib/                      #   shared bash: kind-context guard, argocd app create/wait/delete, keycloak + registry helpers, leftover check
+    <NN-name>/
+      README.md  deploy.sh  verify.sh  teardown.sh
+      prereq/                  #   admin-applied: namespace, Argo CD RBAC, objects in platform namespaces (until Phase 1)
+      manifests/               #   Argo CD–synced: Agent, RemoteMCPServer, MCP server, policies, routes
+      src/                     #   optional: tiny Rust MCP server or client used by the example
+  docs/  docs/adr/
+  Cargo.toml (workspace)  go.work  pyproject.toml (uv workspace)  justfile
+```
+Why this layout:
+* **Units are self-contained** (code, deploy, governance, tests), so each deploys and is reviewed on its own, and path
+  filters keep CI cheap.
+* **Type-first** matches governance differences: agents and MCP servers have charters, apps don't.
+* **`systems/`** composes reusable agents and MCP servers into solutions without copying them. This is your
+  reusability requirement.
+
+Alternative: domain-first (`domains/sdlc/{agents,mcp,…}`). It scales better with many teams but hides reuse.
+
+**Argo discovery:** the platform's tenant ApplicationSet matrix-generates one Application per `*/*/deploy/envs/<env>`
+(plus `systems/*/deploy/envs/<env>`). `examples/` is **excluded**. Examples are deployed on demand by their scripts,
+which create their own Argo CD Applications (Phase E).
+
+### 3.3 devenv (personal, under `senglehardt`)
+`docker/ docs/{README,kagent,omo}.md dotfiles/ helm/ python/ scripts/{configure-*.sh, workstation installs}` plus a
+README. Its history is carried over with `git filter-repo`.
+
+### 3.4 Generated app repos (the exception, D20)
+* The default is a new unit inside autonomous-workloads. A separate repo is created only when a human asks for one,
+  or when an app needs an independent lifecycle, owner or visibility.
+* An `autonomous-app-template` template repo in the org has the same unit layout and CI.
+* Discovery: either a tenant file per repo (explicit), or an Argo CD **SCM-provider generator** filtered by a GitHub
+  topic, still bound to a tenant project (★ explicit first).
+
+---
+
+## 4. Phased plan
+
+**Critical path to "agentic SDLC MVP on kind":** 0 → **E (first examples)** → 1 → 2 → 3.1–3.2 → 4.1–4.4 → 5.1–5.3 →
+7.0–7.6. Phase E runs alongside Phase 1 after its first examples.
+Realistic estimate: **5–7 weeks** of focused sessions (Phase E adds about a week but de-risks everything after it).
+Pushback on scope: the Copilot harness (3.3–3.4), Matrix (Phase 8) and the recovery-aware SRE agents (Phase 9) will
+likely land in **month 2**. The plan is ordered so each phase ships something demoable.
+
+**Why examples come before the SDLC scaffolding (your question).** I considered moving the SDLC scaffolding
+(golden-path charts 1.6, scaffolder 2.5) earlier and recommend **against** it. A scaffolder freezes patterns into
+templates, and the patterns aren't proven yet. The canonical approach is to *pave the cowpath*:
+
+```
+hand-written examples (Phase E) → golden-path charts (1.6) → scaffolder templates (2.5) → SDLC agents use them (Phase 7)
+```
+
+What *does* move earlier is the **autonomous-workloads repo skeleton** (Step E.0, formerly part of 2.1), because the
+examples need a home. Each example also feeds the SDLC directly:
+* its manifests seed the golden-path charts
+* its `verify.sh` positive and negative checks become eval fixtures
+* its README is indexed into the platform-docs RAG that the Planner and Coder read
+
+```mermaid
+flowchart LR
+  P0[0 Repos] --> PE[E Examples: scripted agents + teardown] --> P1[1 Tenancy] --> P2[2 Workloads + golden path]
+  PE -. patterns harvested .-> P2
+  P1 --> P3[3 LLM routing] --> P7
+  P2 --> P4[4 Events] --> P5[5 Governance + HITL] --> P6[6 MCP servers] --> P7[7 Agentic SDLC]
+  P5 --> P9[9 Recovery-aware SRE]
+  P5 --> P8[8 Matrix chat]
+  P7 --> PD[D dev on EKS - on-demand]
+  P7 --> P10[10 Observability/evals] --> P11[11 Portfolio/product] --> P12[12 Deferred follow-ups]
+```
+
+### Phase 0: Repository restructuring
+**0.1 Pre-flight & freeze** · S · E · deps: none
+* *Context pack:* this plan §1.3, `.gitignore`, `git status`.
+* *Tasks:*
+  * Land or park the uncommitted work on `se3/fix_remove_patches_to_charts`.
+  * Prune merged remote branches (there are ~90 `se3/*`).
+  * Back up `local_mount/` (especially `rustfs-data`) and the untracked `tls.*` files out of the tree.
+  * Produce a **move manifest** (path → destination), and grep every reference for each moved path.
+  * Inventory every embedded identifier (repo URL, `platform.devenv/`, `devenv-<env>`, `ghcr.io/senglehardt`,
+    `/home/steve/repos/devenv` paths in scripts and memories).
+* *Done when:* clean tree on `main`; manifest and inventory saved under `docs/roadmap/`.
+
+**0.2 🔒 Create org; transfer + rename** · S · E (human-led checklist) · deps: 0.1, D3a (org name). The domain (D4a) is
+not needed until 0.3a, so Phase E can start without it.
+* *Tasks:*
+  * ~~Create the org~~ ✅ done 2026-12-12 (`archistrate`). Set the display name "Archistrate" and require 2FA for members.
+  * Transfer `senglehardt/devenv` → `archistrate/devenv`, then rename it to `autonomous-platform`. Issues, PRs, stars and
+    history are preserved, and redirects are created.
+  * Verify the heat map still shows past commits.
+  * Update the local remote and move `/home/steve/repos/devenv` → `/home/steve/repos/autonomous-platform` (VS Code
+    workspace, scripts with absolute paths).
+  * Re-create the Actions secrets and variables, and reconfigure GHCR package access.
+* *Done when:* `git push` works to the new remote, and Actions runs green on a no-op PR.
+* ⚠ Don't create the new `devenv` repo until 0.3 has replaced every repo URL, because creating it breaks the redirect.
+
+**0.3a Identifier migration, mechanical** · L · E · deps: 0.2
+* Replace repo URLs (87 files), `platform.devenv/` → `archistrate.dev/` (51 files), `devenv-<env>` → `autonomous-<env>`
+  (213 files, including Terraform `name_prefix`, the state bucket name, and AWS SM paths). Terraform state is not
+  initialized yet, so this is cheap now.
+* Set the GHCR namespace in `registry.yaml` to the org, then re-mirror and re-build all images. Make the 3 harness
+  packages and the actor images **public** again (the substrate requirement).
+* Update the docs.
+* *Done when:* `scripts/staging/validate-helm.sh` passes; `terraform validate` passes; no `devenv` matches outside an
+  allow-list.
+
+**0.3b Live kind rebuild verification** · M · R (debugging) · deps: 0.3a
+* Full kind rebuild from the renamed repo, restoring DBs from the RustFS backups, then the identities script.
+* *Done when:* every ApplicationSet is Healthy, SSO works for Argo CD, kagent and Grafana, and a kagent RAG agent answers.
+
+**0.4 Create `senglehardt/devenv` with history** · S · E · deps: 0.3a
+* `git filter-repo --path docker --path docs/README.md --path docs/kagent.md --path docs/omo.md --path dotfiles --path python --path scripts/configure-debian.sh …` on a
+  fresh clone → push to the new personal repo.
+* In the platform repo:
+  * remove the moved paths (including `helm/`, which now lives in devenv)
+  * split `scripts/local_installs` into `scripts/prereqs`
+  * **keep `deprecated/`**: re-run the owner audit from §1.3. Every current file is platform material, so nothing
+    moves. Update docs that point into it.
+
+**0.5 Portfolio hygiene for the platform repo** · M · E · deps: 0.4
+* README rewrite (what, why, architecture diagram, demo GIF placeholder), `AGENTS.md` and
+  `.github/copilot-instructions.md`, CODEOWNERS, rulesets (require PR and checks on `main`), `SECURITY.md`.
+* Retro ADRs: environment-first layout, ApplicationSets, actor-JWT MCP auth, product-owned Keycloak clients, vendored
+  charts and patch policy.
+* Link this plan (`docs/roadmap/PLAN.md`) from the README.
+
+**0.6 Apple Silicon (arm64) readiness** · M · R · deps: 0.3a · (can run in parallel with 0.4–0.5)
+* Every image the kind nodes pull must have a `linux/arm64` variant. The Linux host is x86_64 today, and
+  `build-images.sh` defaults `build.platforms` to `linux/amd64`. Only `opensearch`, `opensearch-mcp-server`, `spark`
+  and `substrate` declare `linux/amd64,linux/arm64`.
+* *Tasks:*
+  * Audit every `images/*/images.yaml` source for an arm64 manifest (`crane manifest`). Add `linux/arm64` to every
+    `build:` block.
+  * Make `mirror-images.sh` multi-arch safe: its `skopeo` fallback needs `--all` (`crane copy` already copies the full
+    index).
+  * Spike Agent Substrate on arm64: gVisor runsc, atelet, harness images and actor images.
+  * Choose the Mac container VM (OrbStack, Docker Desktop or Colima). Size its CPU and RAM, and move the host
+    prerequisites (`vm.max_map_count` etc., see ADDING-A-PRODUCT "Host kernel prerequisites") into the VM.
+  * Port `kind/scripts/*` and `use-cluster.sh` to macOS (BSD `sed`/`date`, Homebrew paths).
+  * Replace `*.local` hostnames with `*.kind.archistrate.dev`. On macOS, `.local` is reserved for mDNS (Bonjour), and
+    `/etc/hosts` entries under it can resolve slowly.
+* *Done when:* a full kind bootstrap is Healthy on the Mac mini with zero `exec format error`/`ImagePullBackOff`.
+* Note: keep the x86_64 Linux host as the "remote" cluster until the Mac is proven; `use-cluster.sh` already switches
+  between them.
+
+**0.7 Domain, DNS and tunnel** · S · E (human-led) · deps: D3a, D4a
+* ~~Register the domain at Cloudflare Registrar and use Cloudflare DNS~~ ✅ done 2026-12-12 (`archistrate.dev`).
+* Create the DNS records:
+  * `*.kind.archistrate.dev`: an A record to `127.0.0.1` (single machine) or the Mac's LAN IP. It's DNS-only, not proxied, so
+    in-cluster traffic and the browser never leave the LAN.
+  * Email authentication for SES or another sender (SPF/DKIM/DMARC) in Phase 5.
+* cert-manager gets a Let's Encrypt `ClusterIssuer` using the **DNS-01** solver (Cloudflare API token scoped to this
+  zone). Real certificates for `*.kind.archistrate.dev` retire the self-signed gateway cert and
+  `oidc.tls.insecure.skip.verify`.
+* Cloudflare Tunnel (`cloudflared` in-cluster) exposes only selected public hostnames: the GitHub webhook receiver
+  (D17), and later the HITL approval page and ntfy, behind Cloudflare Access or Keycloak.
+* Verify the domain on the GitHub org (verified badge).
+* For dev/prod EKS later: delegate `aws.archistrate.dev` (or `dev.`/`prod.`) to a Route 53 hosted zone with NS records, and
+  have ExternalDNS manage that zone.
+
+### Phase E: Examples. Scripted, Argo CD–integrated agents you can deploy and tear down (starts right after 0.2)
+**Goal:** experiment with real agents, MCP servers, policies and identity integrations **now**, before tenancy, the
+compiler and the SDLC exist. Every example is a portfolio piece in `autonomous-workloads/examples/` (§3.2) with four
+entry points:
+
+| Script | Contract |
+|---|---|
+| `deploy.sh` | idempotent; applies `prereq/` with your admin kubeconfig, then creates an Argo CD Application `ex-<NN>-<name>` (with the resources finalizer) that syncs `manifests/` from autonomous-workloads; waits until Healthy |
+| `verify.sh` | **positive and negative** checks (the allowed call succeeds; the forbidden tool, route or origin is refused with the expected 401/403/JSON-RPC error) |
+| `teardown.sh` | idempotent; deletes the Application (cascade), then the prereqs, the Keycloak clients and roles, registry entries, topics, buckets and namespaces; then runs the leftover check |
+| `README.md` | what it proves, which AUTH.md/IDENTITIES.md layer, a diagram, the expected `verify.sh` output |
+
+**Rules for all examples:**
+* `_lib/guard.sh` refuses to run unless the current kube context is a kind cluster on an allow-list (it respects
+  `KUBECONFIG`, e.g. `~/.kube/config-remote`).
+* Every object is labelled `examples.platform.archistrate.dev/name=<NN-name>`, so `_lib/leftovers.sh` can prove teardown is
+  complete.
+* Namespaces are `ex-<NN>-<name>`.
+* No secrets are committed beyond kind `change-me-*` placeholders.
+* The label domain comes from `_lib/config.sh`, so the Step 0.3a migration is a one-line change.
+* Examples run on whichever kind cluster `use-cluster.sh` selects (today's x86_64 host is fine). They don't wait for
+  Step 0.6.
+
+**How examples compare with `substrate-book-src` and the kagent repo.**
+* **Same shape as the Substrate book:** one folder with its code, a Dockerfile, manifests and deploy/cleanup scripts.
+* **Two differences:**
+  1. Examples deploy into the **shared platform cluster** and reuse its Keycloak, agentgateway, kgateway, Substrate
+     and Agent Registry. Demonstrating those integrations is the point.
+  2. Argo CD applies each example's manifests (the book uses `kubectl apply`).
+* **Not like the kagent repo,** whose `make create-kind-cluster` builds a throwaway cluster per checkout. A per-example
+  cluster would need all ~16 platform tiers.
+* **Nothing runs as "one big container."** kind runs each Kubernetes *node* as a Docker container. Inside it:
+  * every example component is its own pod
+  * the agent itself runs as a Substrate actor in a gVisor sandbox on a shared worker pod
+* **A dev container is a separate thing.** It packages the *tools* (Rust, kubectl, argocd, yq), not the deployment.
+  kagent's `.devcontainer/` is one; your `docker/` folder (moving to devenv) is another. E.0 may add one to
+  autonomous-workloads so the examples can be built from a clean machine or Codespaces.
+
+**Pre-tenancy compromise (explicit and temporary).** Until Phase 1 lands:
+* Objects that belong in platform namespaces are applied **imperatively** by `deploy.sh`, with your admin credentials:
+  * `KeycloakOIDCClient` in `keycloak`, plus `sync-keycloak-realm.sh` for service-account roles
+  * `KafkaTopic`/`KafkaUser` in `kafka`
+  * Agent Registry entries
+* Argo CD syncs only the example's own `ex-*` namespace, under a restricted `examples` AppProject.
+
+Step E.9 removes this compromise.
+
+**E.0 Workloads repo skeleton + examples harness + one-time platform enabler** · M · E · deps: 0.2
+* Create `archistrate/autonomous-workloads` with the §3.2 layout (empty unit folders), README, AGENTS.md, CODEOWNERS and
+  rulesets. Basic CI: shellcheck, yamllint, kubeconform, and `cargo fmt`/`clippy` when Rust appears.
+* `examples/_lib/` with `guard.sh`, `argocd.sh` (create/wait/delete an Application), `keycloak.sh` (wrapping the
+  platform's `sync-keycloak-realm.sh` and kcadm helpers), `registry.sh`, `leftovers.sh` and `config.sh`.
+* **Platform PR (once):** add an `examples` entry to `additionalProjects` in `environments/kind/bootstrap/values.yaml`.
+  This is platform config, added once, not a per-app edit. Settings:
+  * `sourceRepos`: the workloads repo only
+  * destinations: `ex-*`
+  * `clusterResourceWhitelist: []`
+  * an explicit `namespaceResourceWhitelist` of the kinds examples use
+* Add Argo CD repo credentials if the workloads repo is private (D18).
+* *Spike (record the findings for 1.4b):*
+  * Can kagent run Agents in a namespace other than `kagent` (Harness/WorkerPool scope, atespace creation)?
+  * Can `ex-*` HTTPRoutes attach to the agentgateway `Gateway` (its `allowedRoutes`)?
+  * If not, examples start in `kagent` with the `ex-` name prefix, and the gap goes to Phase 1.
+* CI renders every example and unit for **kind, dev and prod** overlays (portability rule 1, §1.18).
+* *Done when:* `examples/00-smoke/deploy.sh` (a ConfigMap via Argo CD), `verify.sh` and `teardown.sh` round-trip with
+  zero leftovers.
+
+**E.1 `01-hello-agent`: declarative kagent Agent** · M · E · deps: E.0
+* Agent and ModelConfig. The model is OpenAI or Anthropic through the existing provider secret, or optionally Ollama
+  (D35).
+* `verify.sh` invokes the agent through the existing `scripts/kagent/invoke-agent-as.sh` and checks the Substrate
+  actor exists.
+* Proves: Agent → Substrate actor lifecycle, Argo CD ownership, and clean teardown (actors and snapshots gone).
+
+**E.2 `02-mcp-actor-jwt`: your first Rust MCP server behind agentgateway** · L · R · deps: E.1
+* A tiny `rmcp` server with one *read* tool and one *write* tool.
+* `RemoteMCPServer` with `actorJwt`; an `HTTPRoute` plus `AgentgatewayPolicy` (issuer and atespace CEL); backend
+  `mcp.authorization` allow-listing only the read tool; a NetworkPolicy allowing only agentgateway.
+* First image build in workloads CI (linux/amd64 + linux/arm64 → GHCR, digest-pinned).
+* `verify.sh`: read succeeds; write is rejected at layer 4; a direct pod call is blocked.
+* Proves: AUTH.md §4.5 and IDENTITIES.md §7.4 layers 2–4.
+
+**E.3 `03-per-user-tools`: user token passthrough (Pattern A)** · M · R · deps: E.2
+* Two kind test users with different realm roles; `tokenPassthrough: true`.
+* `verify.sh`: user A sees and calls the tools; user B gets 403.
+* Proves: IDENTITIES.md §7.6, and documents the "not OAuth OBO" caveat.
+
+**E.4 `04-registry`: publish and discover** · S · E · deps: E.2
+* Publish the agent and MCP server to Agent Registry (publisher token, device flow). A second agent discovers them via
+  the read-only registry MCP. Teardown unpublishes.
+
+**E.5 `05-edge-exposure`: kgateway edge with Keycloak JWT** · M · R · deps: E.2
+* Expose the example MCP server (and the agent's A2A endpoint) to an external client through kgateway, with JWT
+  validation, CEL RBAC and a device-flow CLI token. A NetworkPolicy makes the gateway the only path.
+* Proves: AUTH.md §3.7 and §3.10 patterns for your own workloads.
+
+**E.6 `06-egress-and-secrets`: Substrate egress control** · M · R · deps: E.1
+* An `EgressPolicy` allowing one external origin, with credential injection (the sandbox holds only a placeholder).
+* `verify.sh`: the allowed origin works and the secret never appears in the sandbox; any other origin is blocked.
+
+**E.7 `07-ambient-agent`: an event-woken and a scheduled agent** · L · R · deps: E.1
+* A `KafkaTopic` (prereq), and an Argo Events Kafka EventSource plus Sensor that calls the agent's A2A endpoint
+  through agentgateway with an M2M client. A kagent scheduled-run variant.
+* `verify.sh` produces an event and asserts the agent acted.
+* This is the precursor to `agent-waker` (4.4).
+
+**E.8 `08-approval-gate`: agents propose, workflows dispose** · M · R · deps: E.7
+* An Argo WorkflowTemplate with a `suspend` approval step and an ntfy notification. The agent can only *submit* it
+  (via a workflow-submit tool or a script stub); you resume or reject.
+* The precursor to the HITL hub (5.3) and approval-gated actions (5.4).
+
+**E.9 Migrate examples onto tenancy** · M · E · deps: 1.2–1.4
+* Point the examples' Applications at the `tenant-workloads` project with sync impersonation.
+* Replace the imperative platform-namespace prereqs with grant-checked claims.
+* Delete the `examples` AppProject.
+* *Done when:* every example still passes `deploy`/`verify`/`teardown`, with no admin-only steps beyond creating the
+  namespace.
+
+**E.10 (optional) `10-raw-substrate-actor`: port the Substrate book's Repo Workbench** · M · E · deps: E.0
+* Bring the `substrate-book-src` workbench (ActorTemplate, WorkerPool, credential-brokering source-control service)
+  under the examples harness with Argo CD.
+* It shows Substrate *without* kagent: actors you create directly, suspend/resume, durable files. Its existing
+  `workbench-secrets` AppProject destination then moves out of the platform values.
+
+**E.0 extra (optional):** an `autonomous-workloads/.devcontainer/` with the toolchains the examples need (Rust,
+kubectl, argocd, helm, yq, crane), so the repo builds on any machine or in Codespaces.
+
+Examples E.1–E.4 are the **minimum** before Phase 1. The rest can interleave with Phases 1–4, whenever you want to
+explore something.
+
+### Phase 1: Platform multi-tenancy (the bridge)
+**1.1 🔒 ADR: tenancy & delivery contract** · M · R · deps: Phase 0
+* *Context pack:* this plan §1.5–1.6, `ADDING-A-PRODUCT.md` (sections: ApplicationSet path, Scoped tenant AppProject,
+  Application-owned identity clients, Jaeger "shipping into a namespace"), `bootstrap/templates/*`, AUTH.md §9.
+* *Output:*
+  * ADR plus the `tenant.yaml` JSON Schema: grants for namespaces (prefix), quotas, Kafka prefix/ACL ops, OpenSearch
+    index pattern, Keycloak client prefix and allowed realm roles, buckets, egress origins, gateway hostnames, autonomy
+    ceiling, environments
+  * the namespace convention (D10)
+  * the impersonation model
+  * the contract versioning scheme
+
+**1.2 Argo CD tenancy plumbing** · M · E · deps: 1.1
+* Enable sync impersonation in the Argo CD values.
+* Add the `platform-tenant` chart, `tenants/`, and the `kind-tenants.yaml` ApplicationSet (matrix: tenant files ×
+  tenant repo directories). Add it to the include list once.
+* Create a dummy tenant to prove a tenant Application can't write outside its namespaces (negative tests).
+
+**1.3 Guardrail policies (VAP/MAP)** · M · R · deps: 1.2, D11
+* Policies:
+  * claims within grants (KafkaTopic/KafkaUser names and ACLs, KeycloakOIDCClient prefix/redirects/roles annotation,
+    HTTPRoute hostnames/parents)
+  * pod security baseline
+  * allowed image registries
+  * required labels
+  * **protected-delete** for CNPG/backup kinds
+* Parameters come from the tenant grants (`paramKind`).
+* CI: run the `kyverno` CLI against VAPs offline. Then verify live with allowed and denied fixtures.
+
+**1.4a De-imperative Keycloak for tenants** · M · R · deps: 1.1
+* Run keycloak-config-cli as a PostSync step (AUTH.md backlog), or a tiny reconciler, so tenant service-account roles
+  and the device grant need no script. Set `no-delete` for product-owned clients.
+
+**1.4b Selector-driven platform allow-lists** · M · E · deps: 1.1
+* Move the Jaeger OTLP NetworkPolicy, gateway `allowedRoutes`, RustFS web-identity opt-in and `iam.yaml` grants,
+  OpenSearch per-tenant roles, and the trust-bundle labels to tenant labels and grants (generated by the tenant chart).
+* Spike: kagent and substrate in tenant namespaces (watch scope, Harness/WorkerPool per namespace vs. shared, atespace
+  = namespace).
+
+**1.5 CNPG backups GitOps-native for any DB** · L · R · deps: 1.1
+* Replace the hardcoded list and host-storage detection in `cnpg-backups.sh` with a design that works for tenant
+  clusters: a generation recorded in Git, a MAP-assigned `serverName`, or a small Rust controller. Spike first.
+* Add golden-path defaults: backups on, data checksums, prune and delete protection, scheduled restore drill.
+* *Done when:* a tenant DB can be backed up, PITR-restored into a new generation, and switched over through a workflow,
+  with no laptop script.
+
+**1.6 Golden-path charts v1** · L · E (R for review) · deps: 1.2–1.5, E.1–E.4
+* **Harvested from the Phase E examples:** their manifests become chart templates, and their `verify.sh` checks become
+  chart tests.
+* `platform-app`: Deployment/Service, HTTPRoute, KeycloakOIDCClient + ESO, CNPG via `platform-db`, KafkaTopic/User,
+  OpenSearch index/ISM via a tenant-scoped config Job, ServiceMonitor (capability-guarded), OTLP env, NetworkPolicies.
+* `platform-agent`: Agent, RemoteMCPServers, EgressPolicy, AgentgatewayPolicy.
+* `platform-mcp`: Deployment, agentgateway route/backend, tool allow-list, actor JWT.
+* Publish to GHCR OCI. Add chainsaw tests on an ephemeral kind in CI.
+
+**1.7 Docs: `ADDING-A-TENANT.md`, AUTH/IDENTITIES updates** · S · E · deps: 1.6 · then run **E.9** (examples onto
+tenancy).
+
+### Phase 2: Workloads repo and golden-path proof (done manually before automating)
+**2.1 Complete autonomous-workloads CI** (the skeleton already exists from E.0) · M · E · deps: 1.6
+* Toolchains (Cargo workspace, `go.work`, uv), justfile.
+* CI: path-filtered lint/test/build; image build → **cosign keyless sign + SBOM (syft) + provenance** → GHCR; run the
+  compiler and fail if `deploy/generated/` is stale (D32); policy check against the pinned contract.
+
+**2.2 🔒 Register tenant `workloads`** · S · E · deps: 2.1 · *Done when:* Argo CD discovers units and the deny tests pass.
+
+**2.3 Reference app `ledger` (financial-services flavored)** · L · R+E (pair with you) · deps: 2.2
+* A Rust/axum service plus a small UI:
+  * owns a CNPG DB
+  * emits `wl.ledger.transactions.v1`
+  * indexes into OpenSearch `wl-ledger-*`
+  * Keycloak SSO (UI) and M2M (API)
+  * kgateway route, traces, metrics, backups, a restore drill
+* This becomes the template agents copy.
+
+**2.4 Preview environments** · M · R · deps: 2.3, D17
+* Argo CD **pull-request generator** → `<unit>-pr-<n>` namespaces on kind, with TTL, quotas and cleanup.
+* GitHub event ingress decision: polling first, then a tunnel.
+
+**2.5 Deterministic scaffolder + unit templates** · M · E · deps: 2.3
+* `tools/scaffold` turns an `AppSpec` into a new unit (the default) or repo (the exception, D20). No LLM. This is the
+  Planner→Coder hand-off tool. Its templates are harvested from the examples and the `ledger` app.
+
+### Phase 3: LLM access and model routing
+**3.1 agentgateway LLM routes for all providers** · M · E · deps: Phase 1
+* OpenAI and Anthropic keys via ESO, in every environment.
+* **Optional, EKS: AWS Bedrock** (Pod Identity, no keys) as an alternative provider for the same profiles (D35).
+* **Optional, kind: Ollama (self-hosted custom LLM).** Run it natively on macOS, not in kind: the Docker VM has no Metal
+  GPU access, so in-cluster Ollama would be CPU-only. agentgateway routes to the host (`host.docker.internal:11434`,
+  or the Mac mini's LAN IP from the MacBook). The 128 GB MacBook can serve large quantized models. Use them where
+  they're good enough (triage, summaries, eval judging) to save budget.
+* **Copilot is not an agentgateway route.** The Copilot harness talks to GitHub's Copilot API directly through
+  Substrate egress (token injected there). Its spend is governed by the Copilot premium-request limit, not
+  agentgateway budgets.
+* Per-actor **token budgets and rate limits**, usage metrics, a Grafana cost dashboard, and GenAI traces without
+  payloads.
+* **$1,000/month budget (D29), starting allocation:**
+
+  | Bucket | $/month | Enforced by |
+  |---|---|---|
+  | Copilot (seat + premium requests used by the in-cluster harness) | ~60 | GitHub billing + premium-request spending limit |
+  | Agentic SDLC runs (plan, code, review, verify) | 550 | agentgateway per-actor budgets + charter `usdPerRun`/`usdPerDay` |
+  | Ambient/SRE agents | 100 | same |
+  | Evals and red-team suites | 150 | same, on scheduled runs |
+  | Experiments / headroom | ~140 | same |
+  * Alerts at 50/80/100 % (Prometheus on agentgateway usage metrics → HITL hub). At 100 %, a hard stop on
+    autonomous triggers; human-initiated runs stay allowed.
+  * Backstop caps at the providers: OpenAI project budget, Anthropic workspace spend limit, AWS Budgets for Bedrock
+    (if used), and a Copilot premium-request spending limit.
+  * Keep a price table (USD per 1M input/output tokens per model) in `models/model-policy.yaml`, so token budgets
+    convert to dollars.
+
+**3.2 ModelPolicy schema + compiler (part of the charter tool)** · M · E · deps: 3.1, 5.1 (schema only)
+* Define `ModelPolicy` in the `ae-contract` crate and generate its JSON Schema (§1.16). Per-environment overrides
+  compile to different `ModelConfig`/Harness choices per env overlay (Copilot harness on kind, optional Ollama on
+  kind, optional Bedrock in EKS).
+
+**3.3 🔒 Spike: Copilot SDK in the cluster** · M · R · deps: 3.1, E.1
+* *Context pack:* this plan §1.11 and §1.11a; kagent `docs/architecture/{configuration-and-compilation,process-configuration,
+  runtime-and-lifecycle,credential-injection,human-in-the-loop,telemetry-contract}.md`; `proto/kagent/config/v1/adk.proto`;
+  the Copilot SDK Rust README.
+* *Questions to answer (each one gets a yes/no and evidence):*
+  1. Does the `copilot-sdk` crate (bundled runtime) start inside a Substrate gVisor sandbox, on amd64 **and** arm64?
+  2. Does the Copilot runtime honour the egress trust bundle (CA environment variables), and authenticate with a
+     **placeholder** token that Substrate's egress gateway replaces with your Copilot token?
+  3. Does BYOK mode work through agentgateway for Anthropic/OpenAI (the EKS mode)?
+  4. Is kagent's BYO contract implementable from its docs and protos: bootstrap bundle, A2A gRPC :80, `/readyz` :8081?
+     Is a reference BYO image available, and how often has the contract changed recently?
+  5. Can SDK permission requests map cleanly to A2A input-required/approval flows?
+  6. Do MCP tools from the bundle map cleanly to SDK tool definitions?
+* *Method:* a minimal adapter (bootstrap fetch, `/readyz`, an echo turn through the SDK) as a throwaway branch of
+  `examples/11-copilot-harness`.
+* *Output:* an ADR with a go/no-go for 3.4, a measured size estimate, and the list of contract points that need
+  conformance tests.
+
+**3.4 Copilot BYO harness (Rust adapter)** · L · R · deps: 3.3 go
+* Implement every row of the §1.11a contract table in `autonomous-workloads/harnesses/copilot/`.
+* Image pinned by digest (amd64 + arm64); a `Harness` (`byo`) plus an example Agent.
+* **Conformance tests** against a real kagent on kind: bootstrap, readiness, an A2A turn, an MCP tool call, an
+  approval round-trip, suspend/resume with the workspace preserved, telemetry attributes, no secret in the sandbox.
+* Two auth modes: Copilot subscription (kind) and BYOK via agentgateway (dev/prod).
+* Add a "BYO harness" row to UPGRADING.md: re-run the conformance tests on every kagent or copilot-sdk upgrade.
+* Ship it as `examples/11-copilot-harness`. Consider proposing it upstream.
+
+### Phase 4: Event backbone
+**4.1 🔒 ADR: event contracts** · M · R
+* CloudEvents mode, topic naming, keys and partitions, retention, DLQ, audit topic, schema location (D16), trace
+  propagation, idempotency, PII rules.
+
+**4.2 Platform → Kafka bridges** · M · E · deps: 4.1
+* Alertmanager, Kubernetes events, Argo CD notifications, and GitHub (via ingress) → Kafka, using Argo Events
+  (webhook EventSource + Kafka trigger).
+
+**4.3 Rust shared crates** · M · E · deps: 4.1 · `ae-events`, `ae-auth`, `ae-mcp`, `ae-testkit`
+
+**4.4 `agent-waker` service** · L · R · deps: 4.3, 5.1
+* Bindings from `systems/*/bindings.yaml`: CEL filter → A2A agent or WorkflowTemplate.
+* Idempotency store (Postgres), concurrency limits, budget pre-check, DLQ.
+* Its identity: an M2M client allowed to invoke specific agents only, enforced by agentgateway CEL on the A2A route
+  (this works around kagent's `NoopAuthorizer`).
+
+### Phase 5: Governance and HITL core
+**5.1 🔒 ADR + schemas: AgentCharter, McpManifest, autonomy levels, side-effect taxonomy** · M · R
+* Create the `ae-contract` crate (Rust types → JSON Schema via `schemars`) for `Tenant`, `AgentCharter`, `McpManifest`,
+  `ModelPolicy` and `AppSpec` under `config.autonomous.archistrate.dev/v1alpha1`.
+* Publish the schemas to `autonomous-platform/infrastructure/schemas/v1alpha1/`. **No CRDs** (D31, §1.16).
+* Record the "every LLM-driven agent is a kagent Agent on Substrate" invariant (§1.17).
+
+**5.2 Charter compiler (Rust CLI)** · L · R · deps: 5.1, 1.6
+* Generates the kagent, Substrate and agentgateway objects, budgets, and the registry entry. The output is committed
+  under `deploy/generated/` (D32).
+* Runs the trifecta risk check. Runs as a CI gate.
+* Rulesets make charter and grant changes non-auto-mergeable.
+
+**5.3 HITL hub v1 (Rust)** · L · R · deps: 4.3
+* Notifications, approvals (request, decide, expire, signed decision record), threads, audit to Kafka and Postgres.
+* An approval web page behind Keycloak SSO (you must log in to approve).
+* Adapters: **ntfy** and **email** (Mailpit on kind).
+* `hitl-mcp` façade.
+
+**5.4 Approval-gated action pattern** · M · R · deps: 5.3, 1.3
+* WorkflowTemplates with a `suspend` gate resumed only by a hub-signed decision. VAP protected-delete annotations are
+  verified against the hub.
+
+**5.5 Registry integration** · S · E · deps: 5.2 · CI publishes agents and MCP servers to Agent Registry.
+
+### Phase 6: MCP servers
+**6.0 Inventory & adopt** · M · E
+* Verify the kagent-tools list. Deploy the GitHub MCP with GitHub App installation tokens from the **ESO GitHub access
+  token generator**, with a per-agent `permissions`/`repositories` scope.
+* Evaluate an Argo CD MCP and community Argo Workflows MCPs.
+* Write an `mcp.yaml` with side-effect classes for each adopted server.
+
+**6.1 `platform-mcp`** · M · E · **6.2 `cnpg-mcp`** · L · R · **6.3 `kafka-mcp`** · M · E · **6.4 `workflows-mcp`** (if not adopted) · M · E
+* Each server: `ae-mcp` scaffold, actor-JWT auth behind agentgateway, a tool allow-list, contract tests, and a
+  golden-path deploy.
+
+### Phase 7: Agentic software developer (sub-plan)
+**7.0 🔒 ADR: SDLC state machine** · M · R
+* States: `requested → planned → (approved) → repo-ready → implementing → pr-open → ci → preview-verified → reviewed →
+  merged → deployed → verified → done`. Failures can lead to `revert` or `escalate`.
+* Covers: max iterations, budgets, prompt-injection model (issue and PR text are untrusted), branch and lock strategy
+  (one run per repo/unit, using an Argo `synchronization` mutex), and auto-merge rules per environment.
+
+**7.1 🔒 GitHub App + rulesets** · S · R
+* App `autonomous-builder`: contents, PRs, checks:read, issues, and administration:write for repo creation **only**.
+  **No `workflows` permission**, so it can't weaken CI.
+* Rulesets: required checks, merge queue, CODEOWNERS paths are never auto-mergeable, and only the App can auto-merge
+  non-prod paths.
+
+**7.2 Workflow skeleton with fake agents** · L · E · deps: 7.0, 2.4, 4.4, 5.3
+* `feature-delivery` WorkflowTemplate runs end to end with deterministic stubs, proving orchestration, notifications
+  and the revert path before any LLM is involved.
+
+**7.3 Planner agent** · M · R · deps: 7.2, 3.2
+* Charter, prompts, platform-docs RAG (index `ADDING-A-*.md`, AUTH, the golden-path docs), evals. Outputs an `AppSpec`.
+  Asks clarifying questions through HITL.
+
+**7.4 Coder agent** · L · R · deps: 7.3
+* **kind:** the built-in `claude`/`codex` harness as the baseline, swapped to the **Copilot BYO harness** (Copilot
+  subscription) when 3.4 is ready.
+* **dev/prod:** Anthropic/OpenAI, or optionally Bedrock. Either the same Copilot harness in BYOK mode ★ or the built-in
+  harness (D34).
+* Skills for golden-path recipes, sandboxed test runs, and `platform-mcp` validation before pushing.
+
+**7.5 Reviewer + Verifier agents** · M · R · deps: 7.4
+* The Reviewer uses a different model family. The Verifier checks Argo CD health and preview e2e results through
+  `workflows-mcp`. Both produce structured verdicts.
+
+**7.6 Loop control, revert, completion report** · M · E · deps: 7.5
+* Bounded retries, an automatic revert PR on post-merge failure, and a run report (links, cost, tokens, duration)
+  sent through the HITL hub. *This is MVP done.*
+
+**7.7 New-repo path (the exception)** · M · R · deps: 7.6
+* The default stays a new unit inside autonomous-workloads (D20). Only when the AppSpec, or you, requires an
+  independent lifecycle: `create_repository` from the template, then a tenant-registration PR to the platform
+  (🔒 you approve), then discovery.
+
+**7.8 Evals & red team** · M · R · deps: 7.6
+* A golden-task suite ("add endpoint", "new app with topic + DB", "fix failing test").
+* Prompt-injection tests through issue and PR text. Cost and latency regression gates whenever prompts or models
+  change.
+
+### Phase D: dev on EKS. First cloud bring-up (after the kind MVP; on-demand)
+**Goal:** prove the kind-built platform and the agentic SDLC run on EKS with only environment overlays changing. Then
+add **kind → dev promotion**. prod stays design-only (D5) until you decide otherwise.
+* *Context pack (every D step):* §1.18, `environments/dev/README.md`, `terraform/README.md`, `terraform/TODO.md`, and
+  ADDING-A-PRODUCT "Adding a product to dev/prod (EKS)".
+
+**D.0 🔒 Cost & account guardrails** · S · E (human-led)
+* AWS account and region, AWS Budgets with alerts (D49), an IAM admin role for Terraform (no long-lived keys; SSO or
+  Identity Center), and the Route 53 delegation of `dev.archistrate.dev` from Cloudflare (Step 0.7).
+
+**D.1 Terraform substrate** · L · R · deps: D.0
+* Initialize remote state (the `global/remote-state` S3 bucket and lock table, with the `autonomous-` prefix from 0.3a).
+* `terraform apply` dev: VPC, EKS ≥ 1.37, node groups (**Graviton arm64 ★**, D48), Pod Identity roles, ECR repos,
+  buckets.
+* Script `apply`/`destroy` for on-demand use.
+
+**D.2 Out-of-band cluster prerequisites** · M · E · deps: D.1
+* kgateway + Gateway API CRDs, AWS Load Balancer Controller, ExternalDNS (scoped to `dev.archistrate.dev`). Script them as the
+  dev analog of `kind/scripts/deploy-kgateway.sh`.
+
+**D.3 Images & assets to ECR/S3** · M · E · deps: D.1, 0.6
+* Add an ECR target to `mirror-images.sh` and `build-images.sh` (multi-arch).
+* `mirror-substrate-assets.sh dev`.
+* Credential-provider ECR pulls for atelet.
+
+**D.4 Secrets seeding** · S · E · deps: D.1
+* `scripts/bootstrap/seed-aws-secrets.sh dev` creates the AWS SM entries from the table in
+  `environments/dev/README.md` (values from your password manager or `openssl rand`). It's idempotent and never
+  prints values.
+
+**D.5 Platform bring-up, tier by tier** · L · R · deps: D.2–D.4
+* `deploy-argo-cd.sh dev` with a **slim include list** first: shared-infra, cert-manager, postgres, keycloak, substrate,
+  kagent, agentgateway. Then the rest.
+* Replace the placeholders (issuer ID, account, buckets, domain).
+* Run the same smoke checks as Step 0.3b.
+
+**D.6 dev backups and restore** · M · R · deps: D.5, 1.5
+* Enable the Step 1.5 GitOps-native CNPG backups to S3 for every dev database, and run one PITR drill.
+* Close the "no backups in dev/prod" gap.
+
+**D.7 Workloads on dev + promotion** · M · R · deps: D.5, E.9, 7.6
+* Register the `workloads` tenant for dev and deploy the examples (post-E.9) and the MVP SDLC.
+* Implement **kind → dev promotion** (a PR that bumps the dev overlay's image digests; human or rule-gated per D27).
+* The Coder runs the BYO harness in **BYOK** mode (Anthropic/OpenAI or **Bedrock**).
+
+**D.8 Teardown & cost review** · S · E · deps: D.7
+* `terraform destroy` works cleanly (no orphaned LBs, ENIs or buckets). Compare actual spend with the estimate, and
+  decide whether dev stays on-demand or always-on.
+
+### Phase 8: Chat interface: Matrix (D14)
+**8.1 🔒 Matrix homeserver spike & decision** · M · R
+* Compare **tuwunel** (preferred: Rust, Apache-2.0, light) and **Synapse** (Python, + MAS, AGPL; mature fallback) on:
+  * Keycloak SSO, and Element X mobile login and push with a self-hosted homeserver
+  * sliding sync
+  * bot E2EE via `matrix-rust-sdk`
+  * arm64 images and footprint on kind
+  * license (AGPL vs. Apache-2.0) for goal 3
+* Federation stays **off**.
+* *Output:* an ADR, plus the room model: one room per incident or run, a team room, and DMs.
+
+**8.2 Matrix homeserver as a workload** · M · E · deps: 8.1
+* The chosen homeserver: tuwunel (embedded DB on a PVC, with backups) or Synapse (+ a CNPG DB, + MAS if needed).
+  Behind kgateway, with Keycloak SSO.
+* Reach it from your phone through Cloudflare Tunnel (Step 0.7) or the LAN.
+* The usual golden-path claims: DB, backups, Keycloak client, NetworkPolicies.
+
+**8.3 Element, the app you actually use (nothing exists yet)** · M · E · deps: 8.2
+No Element client exists on the platform today. We **deploy and configure** the official open-source Element apps
+(AGPL-3.0); we don't build a client.
+* **Element Web (self-hosted in kind):**
+  * mirror the official image (arm64 + amd64) through `images.yaml`
+  * ship a `config.json` that pins your homeserver as the default and **only** server, uses SSO-only login (Keycloak),
+    disables guests, disables external integration managers and Jitsi, and carries your branding
+  * serve it at `chat.kind.archistrate.dev` through kgateway (real TLS, Step 0.7), with NetworkPolicies
+* **Element X on iPhone and Android:**
+  * install from the app stores and sign in to `https://matrix.kind.archistrate.dev`
+  * requires: a publicly trusted TLS certificate; the homeserver reachable from the phone (LAN, or Cloudflare Tunnel
+    for away-from-home); native sliding sync; and an SSO/OIDC flow Element X supports (checked in 8.1)
+  * push notifications go through Element's push gateway. Its contents are minimal (event IDs, no message text when
+    configured). Self-hosting the push gateway would mean building your own app, so it's out of scope.
+* **Desktop:** use Element Web in the browser (installable as a PWA). The separate `element-desktop` repo was archived
+  in 2026, so verify the current desktop distribution before recommending a native app.
+* **Seeding:** bot accounts (`@sre-agent`, `@sdlc`) for the `matrix-bridge`, a team room, and an alerts room. Each
+  is declared in Git and created by an idempotent config Job.
+* *Done when:* you can sign in with Keycloak from a browser and an iPhone or Android phone, see the seeded rooms,
+  and receive a push notification for a test message posted by a bot account.
+
+**8.4 `matrix-bridge` service (Rust, `matrix-rust-sdk`)** · L · R · deps: 8.3, 5.3
+* Rooms ↔ HITL hub ↔ agents (A2A through agentgateway).
+* Agent-initiated alert rooms and threads; in-flight status by message edits; approvals by reaction or command, or a
+  link to the hub approval page.
+* **Multiplayer:** several humans plus agents in one room. Every message carries the sender's Keycloak-mapped identity.
+* **Ambient listening** for recovery-aware agents (§1.15).
+* **Authorization model (D38):**
+  * ★ room membership plus the agent's own identity: the room is the authorization boundary, and destructive actions
+    still need an approval from an authorized human
+  * alternative: Keycloak token exchange to act on behalf of the speaker
+
+**8.5 Backlog adapters:** Slack (bridge or hub adapter), voice (Amazon Connect), SES email in AWS. SMS is the last step
+of the plan (12.1).
+
+### Phase 9: Recovery-aware SRE agents (Postgres first, then general; §1.15)
+**9.0 Recovery inventory & gap audit** · M · R
+* For every stateful store (CNPG, RustFS/S3, Kafka, OpenSearch, Keycloak, Substrate snapshots, vault/AWS SM, Git):
+  its recovery source, RPO/RTO, and whether a restore has been tested.
+* Decide on gaps: Kafka backup or replay strategy, getting RustFS data off-host, OpenSearch snapshot policy, and
+  Velero for namespaces and PVs (D37).
+* Output: an ADR plus the machine-readable inventory schema that the agents read.
+
+**9.1 Signals** · M · E
+* CNPG PrometheusRules, checksum and log detection (needs the **D21 logging pipeline**), backup-age and
+  snapshot-failure alerts for the other stores, and alert routing to Kafka.
+
+**9.2 Restore workflows + scheduled drills** · L · R · deps: 1.5, 5.4, 9.0
+* `cnpg-pitr-restore` first, then a WorkflowTemplate per store from 9.0. Weekly drills report the "last verified"
+  date.
+
+**9.3 DB-guardian agent (A1→A2)** · M · R · deps: 6.2, 9.2
+* Diagnoses, computes the recoverability window, sends do/don't advice, and requests approval for restores.
+
+**9.4 Recovery-aware conversation agent** · L · R · deps: 9.3, 8.4
+* Listens in incident rooms via the `matrix-bridge`, evaluates proposed actions for reversibility and recovery
+  foreclosure across the 9.0 inventory, and interjects with options and approval requests. This is the Rogo-style
+  scenario.
+* Evals: scripted incident transcripts where the correct answer is "stop, recovery is still possible".
+
+**9.5 General SRE triage agent** · M · R · Kubernetes and Argo CD drift, Kafka lag, gateway denials. Uses kagent-tools
+read-only.
+
+### Phase 10: Observability, cost, evals (cross-cutting)
+**10.1 Agent dashboards** · M · E
+* Per agent and tenant: tokens and $, success rate, tool calls, **policy denials as signals**, run duration, and
+  end-to-end traces from event to agent to tool.
+
+**10.2 Logging pipeline (D21)** · M · E · Fluent Bit → OpenSearch (reuses the existing tier) with retention and PII
+redaction.
+
+### Phase 11: Portfolio & productization
+* **11.1** Docs site (mkdocs-material on GitHub Pages) across the repos, an ADR index, architecture diagrams.
+* **11.2** Demo scripts and recordings, plus write-ups:
+  * "Per-agent identity for MCP with actor JWTs"
+  * "Agent charters: governance as code"
+  * "Copilot SDK harness for kagent in Rust"
+  * "Agents propose, workflows dispose"
+  * "Recovery-aware agents in a multiplayer incident room"
+  * the `examples/` catalog as the portfolio entry point
+* **11.3** Upstream contributions: kagent per-agent authorization or an OpenFGA authorizer, the Copilot harness, MCP
+  servers.
+* **11.4** Product framing: brand, license strategy (Apache-2.0 core vs. open-core), dependency license audit (Grafana
+  AGPL, Synapse/MAS AGPL if chosen in 8.1), packaging as an OCI "distribution", SaaS vs. self-hosted, multi-tenant
+  realms, whether to promote config documents to CRDs (§1.16), and a custom agent console UI (D33).
+
+### Phase 12: Deferred follow-ups (consider later)
+**12.1 🔒 SMS and voice channels: follow up with you** · S · E (human-led)
+* Decide whether you want texts or phone calls at all. If yes:
+  * register a brand and campaign for **US 10DLC** (AWS End User Messaging SMS; approval typically takes **weeks**)
+  * add a HITL-hub SMS adapter (and optionally an Amazon Connect voice adapter) with opt-in and STOP handling
+* Note: starting registration only at this step means SMS arrives weeks after the rest. Pull just the
+  *registration* earlier if you change your mind.
+
+
+---
+
+## 5. Things you may have missed (now covered or flagged)
+1. **Agents modifying the cluster they run on.** Agents never merge platform changes. Tenant isolation, impersonation
+   and break-glass access (the Argo CD local admin already exists) contain the damage.
+2. **Supply chain for agent-written code:** signing (cosign), SBOM, provenance, admission image-registry allow-list,
+   CodeQL, Dependabot, secret-scanning push protection, trivy. (2.1)
+3. **Prompt injection and the "lethal trifecta":** treat issue, PR, log and web text as untrusted; restrict egress;
+   never put secrets in context. The charter risk check catches the trifecta. (5.2, 7.8)
+4. **GitHub → kind event ingress:** webhooks can't reach kind. Use the Cloudflare Tunnel from Step 0.7; polling is
+   the fallback. (D17)
+5. **Centralized logs:** traces and metrics exist, logs don't, and DB corruption detection needs them. (D21)
+6. **Tenant secrets:** per-tenant SecretStore / AWS SM prefix `autonomous-<env>/tenants/<t>/*`, so a tenant can't read
+   platform secrets.
+7. **Concurrency:** two runs editing the same repo or unit. Use Argo `synchronization` mutexes and one branch per run.
+8. **Evals before autonomy:** don't raise an agent's autonomy level without an eval pass rate on golden tasks.
+9. **kind capacity and architecture:** substrate, Kafka, OpenSearch, Keycloak, preview environments and agents
+   together. Set quotas per tenant. The Mac hosts are **arm64**, so every image needs an arm64 variant. (D25, Step 0.6)
+10. **A real DNS domain:** label/annotation prefixes, SES email, real TLS on kind via DNS-01, a Cloudflare Tunnel for
+    webhooks, GitHub org verification, the docs site, the product. (D4a, Step 0.7)
+11. **Public repos:** good for the portfolio, but use GitHub-hosted runners only (never self-hosted runners on public
+    repos). kind's committed `change-me-*` placeholders are fine; real secrets never are. (D18)
+12. **LLM spend control:** a monthly ceiling enforced at agentgateway, plus a daily digest. (D29)
+13. **Contract versioning between repos** (`platform-contract.lock`), so platform changes can't silently break
+    workloads.
+14. **Data retention:** chat transcripts, traces and approval records, especially for the product story.
+15. **SMS 10DLC lead time** (weeks). It's deliberately the last step (12.1), so pull the registration earlier if you
+    change your mind.
+16. **Example teardown completeness:** the Keycloak clients and roles, registry entries, Kafka topics, Substrate actors
+    and snapshots, and RustFS buckets that a quick script forgets. `_lib/leftovers.sh` makes "clean" testable (Phase E).
+17. **Recovery gaps outside Postgres:** Kafka, RustFS host data and OpenSearch snapshots have no verified restore
+    path today (Step 9.0).
+
+---
+
+## 6. Decision log (open; ★ = recommended default this plan assumes)
+Resolved decisions are in the tables at the top of this file. No open decision blocks Phase 0 or Phase E.
+
+| ID | Decision | Options | ★ Recommendation |
+|---|---|---|---|
+| D8 | Tenant delivery mechanics | platform matrix ApplicationSet + impersonation ★ / apps-in-any-namespace | ★ now; revisit when a second human team exists |
+| D10 | Namespace granularity | per unit ★ (and separate namespaces for agents with different privileges) / per system | ★, because authorization is per namespace/atespace today |
+| D11 | Admission policy engine | native VAP/MAP + kyverno CLI in CI ★ / Kyverno in-cluster / Gatekeeper | ★ (no new product; CEL like agentgateway) |
+| D12 | MCP language | Rust ★ / Go / Python | ★ Rust; Go for upstream contributions |
+| D15 | First notification channels | ntfy + email ★, Matrix in Phase 8 | ★ |
+| D16 | Event schema registry | JSON Schema in Git + CI ★ / Apicurio | ★ now, Apicurio later |
+| D17 | GitHub event ingress to kind | Cloudflare Tunnel ★ / polling / smee | ★ (comes with the domain, Step 0.7); polling as fallback |
+| D18 | Repo visibility | platform + workloads (incl. `examples/`) **public** ★ / private | ★ (portfolio); GitHub-hosted runners only |
+| D19 | Reference app domain | financial-services ledger ★ / other | ★ (your FS background) |
+| D21 | Logging pipeline | Fluent Bit → OpenSearch ★ / Loki | ★ (reuses OpenSearch; recovery agents need logs) |
+| D22 | CNPG generation strategy | decided by the 1.5 spike | — |
+| D23 | Per-agent authorization | namespace-per-agent now ★ + upstream contribution later | ★ |
+| D24 | Who can approve | only you ★ / groups / quorum | ★ |
+| D26 | "Prod" on kind-only | simulated `prod` overlay with a manual-sync gate ★ / design-only | ★ so the HITL prod gate is demoable |
+| D27 | Autonomy defaults | kind A3, dev A2, prod A1 ★ | ★ |
+| D30a | How the Copilot token reaches the kind harness | your user token injected at Substrate egress ★ / env var in the sandbox | ★ (the sandbox never holds the secret) |
+| D31 | Contract types | **config documents validated by JSON Schema** ★ / CRDs + controller now | ★ (§1.16); promote to CRDs only for in-cluster behaviour |
+| D32 | How compiler output reaches Argo CD | rendered manifests committed by CI ★ / Argo CD plugin (CMP) / Source Hydrator | ★ reviewable, no repo-server plugin |
+| D33 | Custom React chat/console UI | not now ★ (Matrix + kagent UI + hub pages) / build now | ★; revisit for the product (Phase 11) |
+| D34 | Coder runtime in dev/prod EKS | the same Copilot harness in **BYOK** mode (Anthropic/OpenAI/Bedrock) ★ / built-in claude/codex harness | ★ same code path in every environment |
+| D36 | Argo CD project for examples before tenancy | one-time restricted `examples` AppProject ★ / use the privileged `kind` project | ★ examples should demonstrate governance, not bypass it (explained in Phase E) |
+| D37 | Recovery gaps (Kafka, RustFS host data, OpenSearch, Velero) | decided in 9.0 | — |
+| D38 | Matrix room → agent authorization | room membership + agent identity, approvals for destructive actions ★ / token exchange on behalf of the speaker | ★ simpler, auditable |
+| D47 | When to first deploy dev EKS | after the kind MVP (7.6) ★ / right after Phase 1 as an early platform-only spike / never | ★ CI renders dev continuously in the meantime (§1.18) |
+| D48 | EKS node architecture | **Graviton arm64** ★ / x86_64 / mixed | ★ same arch as the Macs, cheaper; multi-arch images anyway |
+| D49 | dev EKS cost model | on-demand apply/destroy with AWS Budgets ★ / always-on | ★ until spend is measured in D.8 |
+| D45 | Matrix homeserver | **tuwunel** (Rust, Apache-2.0) ★ / Synapse (Python, + MAS, AGPL) kept in the comparison | ★ tuwunel if it passes the 8.1 checks; Synapse remains a live option |
+
+---
+
+## 7. Risks
+| Risk | Mitigation |
+|---|---|
+| kagent BYO harness contract is private and may change | spike first (3.3); claude/codex baseline; keep the Coder pluggable |
+| kind can't host everything at once | quotas, preview TTLs, scale-to-zero agents (Substrate snapshots), D25 sizing |
+| Scope creep beyond one month | MVP cut at 7.6; phases 8 and 9 are month 2; Phase E examples are capped at E.1–E.4 before Phase 1 |
+| kagent can't run Agents outside the `kagent` namespace without platform changes | E.0 spike; examples fall back to `kagent` with an `ex-` prefix; fix in 1.4b |
+| The pre-tenancy imperative prereqs in examples become permanent | E.9 is a scheduled step with a done-when check; the `examples` AppProject is deleted there |
+| Element X needs features a homeserver lacks (SSO, sliding sync) | 8.1 compares both homeservers against an explicit checklist before building |
+| dev EKS surprises on first bring-up (never deployed) | CI renders dev from day one; slim include list; tier-by-tier bring-up in D.5 |
+| EKS cost competes with the LLM budget | on-demand dev, AWS Budgets before the first apply (D.0), measured in D.8 |
+| Phones can't reach a kind cluster at home | LAN first; Cloudflare Tunnel (Step 0.7) for away-from-home access, behind Keycloak |
+| Agent escapes guardrails via CI edits | App without `workflows` permission; CODEOWNERS; rulesets |
+| Identifier migration breaks live selectors | full kind rebuild in 0.3b; backups taken in 0.1 |
+| Cost runaway | agentgateway budgets per actor, plus a global ceiling and alerts |
+
+---
+
+## 8. Status tracker
+| Step | Status | Notes |
+|---|---|---|
+| 0.1 – 0.7 | not started | |
+| E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
+| 1.1 – 12.1 | not started | update as sessions complete |
+| D.0 – D.8 | not started | after the kind MVP (D47) |
