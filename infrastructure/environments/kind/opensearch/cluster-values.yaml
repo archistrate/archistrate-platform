@@ -128,9 +128,12 @@ cluster:
   initHelper:
     image: ghcr.io/senglehardt/images/busybox
     version: "1.37.0"
+    # The operator also applies these to the `keystore` init container, which
+    # runs the JVM-based opensearch-keystore (general.keystore above) and is
+    # OOM-killed at 64Mi. Same size as the s3-truststore keytool container.
     resources:
-      requests: { cpu: 10m, memory: 16Mi }
-      limits: { memory: 64Mi }
+      requests: { cpu: 10m, memory: 128Mi }
+      limits: { memory: 256Mi }
 
   nodePools:
     - component: nodes

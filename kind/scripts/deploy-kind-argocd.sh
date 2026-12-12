@@ -86,44 +86,6 @@ chmod 777 \
     "$LOCAL_MOUNT/agentregistry-db-data/instance-1" \
     "$LOCAL_MOUNT/rustfs-data"
 
-# Wipe persisted local data that cannot survive a from-scratch recreate. The pods
-# write these dirs as NON-ROOT UIDs (Kafka 1001, NATS 1000, Postgres 26), so a
-# host-side `rm -rf` by the invoking user silently fails on permission (the old
-# `2>/dev/null` hid it) and leaves stale state -> CrashLoop on redeploy. Wipe as
-# root via a throwaway container that mounts LOCAL_MOUNT. Reasons per dir:
-#   * Kafka KRaft records a cluster ID; a fresh Kafka CR mints a new one that
-#     mismatches persisted metadata -> "Invalid cluster.id".
-#   * Argo Events JetStream persists NATS peer/cluster identity a fresh EventBus
-#     mismatches -> NATS CrashLoop.
-#   * CNPG databases (keycloak, kagent, polaris, grafana, substrate,
-#     agentregistry): a fresh
-#     Cluster cannot reuse another cluster's PGDATA. Their DATA is not lost:
-#     every cluster continuously archives to RustFS (Barman Cloud plugin), and
-#     scripts/argocd/deploy-applicationsets.sh restores each one from its newest
-#     completed backup (scripts/bootstrap/cnpg-backups.sh; CNPG_RESTORE=0 for
-#     empty databases). Credentials stay valid because the local vaults are
-#     persisted too (scripts/bootstrap/local-vaults.sh). Grafana: keep
-#     dashboards as code anyway (grafana_dashboard ConfigMaps).
-#   * OpenSearch persists its cluster UUID + security index; a fresh
-#     OpenSearchCluster bootstraps a NEW cluster (new admin certs/passwords) and
-#     the old data nodes would refuse to join it. (Index data: restore from the
-#     platform-s3 snapshot repository in RustFS.)
-# NOT wiped: local_mount/rustfs-data, the shared RustFS object store (kind S3
-# stand-in: database backups, the lakehouse, Substrate snapshots, Argo
-# artifacts, OpenSearch snapshots). It must outlive the cluster; delete it by
-# hand to start empty. The lakehouse lives there too, so a restored polaris-db
-# finds every file its catalog references.
-docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c "
-  rm -rf /data/strimzi-kafka-data/node-0/* /data/strimzi-kafka-data/node-1/* /data/strimzi-kafka-data/node-2/* \
-         /data/argo-events-jetstream-data/node-0/* /data/argo-events-jetstream-data/node-1/* /data/argo-events-jetstream-data/node-2/* \
-         /data/keycloak-db-data/instance-1/* /data/keycloak-db-data/instance-2/* \
-         /data/kagent-db-data/instance-1/* /data/kagent-db-data/instance-2/* \
-         /data/opensearch-data/node-0/* /data/opensearch-data/node-1/* /data/opensearch-data/node-2/* \
-         /data/polaris-db-data/instance-1/* \
-         /data/grafana-db-data/instance-1/* \
-         /data/substrate-db-data/instance-1/* /data/substrate-db-data/instance-2/* \
-         /data/agentregistry-db-data/instance-1/*" 2>/dev/null || true
-
 # --- Host kernel prerequisite: vm.max_map_count (OpenSearch) ----------------
 # kind nodes share the HOST kernel and vm.max_map_count is not namespaced, so
 # OpenSearch's mmap requirement (>= 262144) must be met on the host itself. The
@@ -160,6 +122,47 @@ export CLUSTER=distributed-cluster
 
 "$SCRIPT_DIR/shutdown-kind.sh" #cluster
 kind delete cluster --name "$CLUSTER"
+
+# Wipe persisted local data that cannot survive a from-scratch recreate. Runs
+# AFTER `kind delete`: wiping while the old cluster still runs lets its pods
+# re-create state (a restarting Kafka broker re-formats its emptied dir with
+# the OLD cluster ID -> "Invalid cluster.id" in the new cluster). The pods
+# write these dirs as NON-ROOT UIDs (Kafka 1001, NATS 1000, Postgres 26), so a
+# host-side `rm -rf` by the invoking user silently fails on permission (the old
+# `2>/dev/null` hid it) and leaves stale state -> CrashLoop on redeploy. Wipe as
+# root via a throwaway container that mounts LOCAL_MOUNT. Reasons per dir:
+#   * Kafka KRaft records a cluster ID; a fresh Kafka CR mints a new one that
+#     mismatches persisted metadata -> "Invalid cluster.id".
+#   * Argo Events JetStream persists NATS peer/cluster identity a fresh EventBus
+#     mismatches -> NATS CrashLoop.
+#   * CNPG databases (keycloak, kagent, polaris, grafana, substrate,
+#     agentregistry): a fresh
+#     Cluster cannot reuse another cluster's PGDATA. Their DATA is not lost:
+#     every cluster continuously archives to RustFS (Barman Cloud plugin), and
+#     scripts/argocd/deploy-applicationsets.sh restores each one from its newest
+#     completed backup (scripts/bootstrap/cnpg-backups.sh; CNPG_RESTORE=0 for
+#     empty databases). Credentials stay valid because the local vaults are
+#     persisted too (scripts/bootstrap/local-vaults.sh). Grafana: keep
+#     dashboards as code anyway (grafana_dashboard ConfigMaps).
+#   * OpenSearch persists its cluster UUID + security index; a fresh
+#     OpenSearchCluster bootstraps a NEW cluster (new admin certs/passwords) and
+#     the old data nodes would refuse to join it. (Index data: restore from the
+#     platform-s3 snapshot repository in RustFS.)
+# NOT wiped: local_mount/rustfs-data, the shared RustFS object store (kind S3
+# stand-in: database backups, the lakehouse, Substrate snapshots, Argo
+# artifacts, OpenSearch snapshots). It must outlive the cluster; delete it by
+# hand to start empty. The lakehouse lives there too, so a restored polaris-db
+# finds every file its catalog references.
+docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c "
+  rm -rf /data/strimzi-kafka-data/node-0/* /data/strimzi-kafka-data/node-1/* /data/strimzi-kafka-data/node-2/* \
+         /data/argo-events-jetstream-data/node-0/* /data/argo-events-jetstream-data/node-1/* /data/argo-events-jetstream-data/node-2/* \
+         /data/keycloak-db-data/instance-1/* /data/keycloak-db-data/instance-2/* \
+         /data/kagent-db-data/instance-1/* /data/kagent-db-data/instance-2/* \
+         /data/opensearch-data/node-0/* /data/opensearch-data/node-1/* /data/opensearch-data/node-2/* \
+         /data/polaris-db-data/instance-1/* \
+         /data/grafana-db-data/instance-1/* \
+         /data/substrate-db-data/instance-1/* /data/substrate-db-data/instance-2/* \
+         /data/agentregistry-db-data/instance-1/*" 2>/dev/null || true
 
 # Inject all mount hostPaths (keyed by containerPath) before creating the cluster.
 reset_mounts

@@ -152,13 +152,17 @@ spec:
                   list="{ \"Effect\": \"Allow\", \"Action\": [\"s3:ListBucket\", \"s3:GetBucketLocation\", \"s3:ListBucketMultipartUploads\"], \"Resource\": [\"arn:aws:s3:::$b\"] }"
                   res="\"arn:aws:s3:::$b/*\""
                 else
-                  conds=""; res=""
+                  # S3A HEADs the bare prefix key ("spark-events") before
+                  # listing it, so prefix grants also get GetObject on it.
+                  conds=""; res=""; marks=""
                   for x in $(echo "$p" | tr ',' ' '); do
                     conds="$conds${conds:+, }\"${x%/}\", \"$x*\""; res="$res${res:+, }\"arn:aws:s3:::$b/$x*\""
+                    marks="$marks${marks:+, }\"arn:aws:s3:::$b/${x%/}\""
                   done
                   list="{ \"Effect\": \"Allow\", \"Action\": [\"s3:GetBucketLocation\"], \"Resource\": [\"arn:aws:s3:::$b\"] },
                         { \"Effect\": \"Allow\", \"Action\": [\"s3:ListBucket\", \"s3:ListBucketMultipartUploads\"], \"Resource\": [\"arn:aws:s3:::$b\"],
-                          \"Condition\": { \"StringLike\": { \"s3:prefix\": [$conds] } } }"
+                          \"Condition\": { \"StringLike\": { \"s3:prefix\": [$conds] } } },
+                        { \"Effect\": \"Allow\", \"Action\": [\"s3:GetObject\"], \"Resource\": [$marks] }"
                 fi
                 printf '{ "Version": "2012-10-17", "Statement": [ %s,\n  { "Effect": "Allow", "Action": [%s], "Resource": [%s] } ] }\n' "$list" "$obj" "$res"
               }

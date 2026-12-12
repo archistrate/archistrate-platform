@@ -933,6 +933,13 @@ data "aws_iam_policy_document" "spark_history" {
     actions   = ["s3:GetObject", "s3:DeleteObject"]
     resources = ["${aws_s3_bucket.spark_lakehouse.arn}/spark-events/*"]
   }
+  # S3A's getFileStatus HEADs the bare key "spark-events" before listing the
+  # prefix; HeadObject is authorized as s3:GetObject, and a 403 there is fatal.
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.spark_lakehouse.arn}/spark-events"]
+  }
 }
 
 module "spark_history_role" {

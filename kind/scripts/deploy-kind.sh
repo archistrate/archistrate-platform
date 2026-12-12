@@ -60,20 +60,6 @@ chmod 777 \
     "$LOCAL_MOUNT/argo-events-jetstream-data/node-2" \
     "$LOCAL_MOUNT/kagent"
 
-# Wipe persisted local data that cannot survive a from-scratch recreate. The pods
-# write these dirs as NON-ROOT UIDs (Kafka 1001, NATS 1000), so a host-side
-# `rm -rf` by the invoking user silently fails on permission (the old
-# `2>/dev/null` hid it) and leaves stale state -> CrashLoop on redeploy. Wipe as
-# root via a throwaway container that mounts LOCAL_MOUNT. Reasons per dir:
-#   * Kafka KRaft records a cluster ID; a fresh Kafka CR mints a new one that
-#     mismatches persisted metadata -> "Invalid cluster.id".
-#   * Argo Events JetStream persists NATS peer/cluster identity a fresh EventBus
-#     mismatches -> NATS CrashLoop.
-# (kagent data is left intact — it has no cluster-ID coupling.)
-docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c '
-  rm -rf /data/strimzi-kafka-data/node-0/* /data/strimzi-kafka-data/node-1/* /data/strimzi-kafka-data/node-2/* \
-         /data/argo-events-jetstream-data/node-0/* /data/argo-events-jetstream-data/node-1/* /data/argo-events-jetstream-data/node-2/*' 2>/dev/null || true
-
 # --- Host kernel prerequisite: inotify limits (multi-node kind) --------------
 # Every kind node's containerd/kubelet takes inotify instances from the HOST
 # kernel; the common Linux/WSL default of 128 runs out with 4 nodes (+ any other
@@ -98,6 +84,23 @@ export CLUSTER=distributed-cluster
 
 "$SCRIPT_DIR/shutdown-kind.sh" #cluster
 kind delete cluster --name "$CLUSTER"
+
+# Wipe persisted local data that cannot survive a from-scratch recreate. Runs
+# AFTER `kind delete`: wiping while the old cluster still runs lets its pods
+# re-create state (a restarting Kafka broker re-formats its emptied dir with
+# the OLD cluster ID -> "Invalid cluster.id" in the new cluster). The pods
+# write these dirs as NON-ROOT UIDs (Kafka 1001, NATS 1000), so a host-side
+# `rm -rf` by the invoking user silently fails on permission (the old
+# `2>/dev/null` hid it) and leaves stale state -> CrashLoop on redeploy. Wipe as
+# root via a throwaway container that mounts LOCAL_MOUNT. Reasons per dir:
+#   * Kafka KRaft records a cluster ID; a fresh Kafka CR mints a new one that
+#     mismatches persisted metadata -> "Invalid cluster.id".
+#   * Argo Events JetStream persists NATS peer/cluster identity a fresh EventBus
+#     mismatches -> NATS CrashLoop.
+# (kagent data is left intact — it has no cluster-ID coupling.)
+docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c '
+  rm -rf /data/strimzi-kafka-data/node-0/* /data/strimzi-kafka-data/node-1/* /data/strimzi-kafka-data/node-2/* \
+         /data/argo-events-jetstream-data/node-0/* /data/argo-events-jetstream-data/node-1/* /data/argo-events-jetstream-data/node-2/*' 2>/dev/null || true
 
 # Inject all mount hostPaths (keyed by containerPath) before creating the cluster.
 reset_mounts
