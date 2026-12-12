@@ -63,7 +63,10 @@ coreDns:
       matchLabels:
         k8s-app: kube-dns
     relabelings:
-      - targetLabel: job
+      # action is explicit: the CRD defaults it to replace on the server, and
+      # leaving it out keeps the app OutOfSync forever (blocks later waves).
+      - action: replace
+        targetLabel: job
         replacement: coredns
 defaultRules:
   rules:
