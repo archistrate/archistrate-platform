@@ -87,9 +87,9 @@ cluster:
                 path: token
     # --- Snapshots: repository `platform-s3` (same name as dev/prod) ----------
     # kind: the platform-shared RustFS over HTTPS, bucket opensearch-snapshots,
-    # with NO keys: web identity (projected ServiceAccount token -> RustFS STS,
-    # keystore settings in manifests/rustfs-credentials.yaml). dev/prod: S3 +
-    # EKS Pod Identity.
+    # with NO keys: web identity (projected ServiceAccount token -> RustFS STS;
+    # role keystore settings in manifests/rustfs-credentials.yaml, token file
+    # in additionalConfig below). dev/prod: S3 + EKS Pod Identity.
     keystore:
       - secret:
           name: opensearch-s3-client
@@ -114,6 +114,10 @@ cluster:
       s3.client.default.endpoint: "rustfs-svc.rustfs.svc.cluster.local:9000"
       s3.client.default.protocol: "https"
       s3.client.default.path_style_access: "true"
+      # Web identity token (relative to the config dir; repository-s3 may only
+      # read under it). A node setting, not a keystore one — role_arn and
+      # role_session_name are in the keystore (manifests/rustfs-credentials.yaml).
+      s3.client.default.identity_token_file: "rustfs-sts/token"
       # (audit.type internal_opensearch, restapi roles, cert hot-reload and the
       # TLS file paths are set by the operator.)
 
