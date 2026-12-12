@@ -166,7 +166,9 @@ done
 # the dedicated script also seeds the per-product LOCAL secrets that Argo cannot
 # (kagent vault, kafka /etc/hosts). ARGOCD_TARGET_REVISION / OPENAI_API_KEY are
 # inherited via the env. When self-managed, run it seed-only so kubectl does not
-# fight Argo for ownership of the generator resources.
+# fight Argo for ownership of the generator resources. The seeders run in
+# parallel, each waiting for its tier's namespace, so this step lasts until the
+# last ApplicationSet wave has started (~30 min on a fresh kind build).
 SELF_MANAGED="$(yq -r '.applicationSets.selfManaged // true' "$VALUES_FILE" 2>/dev/null)"
 SKIP_CNPG_STEP=""; [[ -n "$CNPG_PID" ]] && SKIP_CNPG_STEP=1
 if [[ "$SELF_MANAGED" == "true" ]]; then

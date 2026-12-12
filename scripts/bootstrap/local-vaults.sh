@@ -14,17 +14,20 @@
 #              GitOps-managed keycloak vault) to $LOCAL_VAULTS_DIR
 #   restore    re-create each saved vault Secret that does not exist yet,
 #              waiting (bounded) for its namespace from the Argo CD prereq
-#              waves. Run BEFORE the seeders: seed_if_absent then keeps the
-#              restored values.
+#              waves. Optional namespace arguments restore only those
+#              namespaces. Run BEFORE the seeder writes: seed_if_absent then
+#              keeps the restored values.
 #
-# scripts/argocd/deploy-applicationsets.sh runs `restore` before and `snapshot`
-# after the seeders. Snapshots are plaintext (like the in-cluster mock vault):
+# Each seeder restores its own namespace right after it appears
+# (seed-namespace.sh), and scripts/argocd/deploy-applicationsets.sh runs
+# `snapshot` after the seeders. Snapshots are plaintext (like the in-cluster mock vault):
 # kept under the gitignored local_mount/, directory 0700, files 0600. Delete
 # $LOCAL_VAULTS_DIR to start with fresh credentials (then do not restore
 # databases from backups taken with the old ones).
 #
 # Usage:
-#   scripts/bootstrap/local-vaults.sh snapshot|restore [environment]   # kind
+#   scripts/bootstrap/local-vaults.sh snapshot [environment]                 # kind
+#   scripts/bootstrap/local-vaults.sh restore [environment] [namespace...]  # kind
 # Env:
 #   LOCAL_VAULTS_DIR      default <repo>/local_mount/local-vaults
 #   LOCAL_VAULTS_TIMEOUT  restore: seconds to wait for namespaces (default 300)
@@ -33,6 +36,7 @@ set -euo pipefail
 
 ACTION="${1:-}"
 ENVIRONMENT="${2:-kind}"
+ONLY_NAMESPACES=" ${*:3} "
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIR="${LOCAL_VAULTS_DIR:-$REPO_ROOT/local_mount/local-vaults}"
 TIMEOUT="${LOCAL_VAULTS_TIMEOUT:-300}"
@@ -65,7 +69,10 @@ snapshot() {
 restore() {
   [[ -d "$DIR" ]] || { echo "==> local-vaults: no snapshot in $DIR (fresh credentials will be seeded)."; return 0; }
   local deadline=$((SECONDS + TIMEOUT)) f ns name restored=0 pending=()
-  for f in "$DIR"/*.yaml; do [[ -e "$f" ]] && pending+=("$f"); done
+  for f in "$DIR"/*.yaml; do
+    [[ -e "$f" ]] || continue
+    [[ -z "${ONLY_NAMESPACES// /}" || "$ONLY_NAMESPACES" == *" $(yq '.metadata.namespace' "$f") "* ]] && pending+=("$f")
+  done
   while ((${#pending[@]})); do
     local next=()
     for f in ${pending[@]+"${pending[@]}"}; do
@@ -91,5 +98,5 @@ restore() {
 case "$ACTION" in
   snapshot) snapshot ;;
   restore) restore ;;
-  *) echo "Usage: $0 snapshot|restore [environment]"; exit 1 ;;
+  *) echo "Usage: $0 snapshot [environment] | restore [environment] [namespace...]"; exit 1 ;;
 esac

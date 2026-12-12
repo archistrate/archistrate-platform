@@ -164,11 +164,13 @@ alternative.
 
   Put a new tier in the lowest wave above everything it needs. If one element
   needs a later tier than its own (RustFS's console client needs Keycloak, but
-  Keycloak needs RustFS), move that element to `<env>-integrations.yaml`
+  Keycloak needs RustFS; agentgateway's LLM egress credentials read the kagent
+  and opensearch vaults), move that element to `<env>-integrations.yaml`
   instead of raising the whole tier; never let a tier depend on a later wave,
-  or the gate deadlocks. Keep every app free of permanent drift too: an app
-  that stays OutOfSync or Progressing never finishes its rollout and blocks
-  every later wave.
+  or the gate deadlocks. This includes a `SecretStore` whose
+  `remoteNamespace` (or source vault) belongs to a later tier. Keep every app
+  free of permanent drift too: an app that stays OutOfSync or Progressing never
+  finishes its rollout and blocks every later wave.
    For shared operators that manage per-app workloads (e.g. CloudNativePG), ship
    the operator cluster-wide and let each consuming app own its cluster in its
    own namespace (see `kind-keycloak.yaml` / `kind-argo-workflows.yaml`).
@@ -1370,9 +1372,13 @@ Script folders (by purpose):
 - **True secrets:** if the product needs vault keys / `/etc/hosts` (image pull
   auth is node-level, so NOT pull secrets), add/keep
   `scripts/bootstrap/deploy-<product>.sh` (secret-seeder, modeled on
-  `deploy-kagent.sh`) and run it once after the namespace exists. Cluster-scoped
-  kinds the product creates (e.g. PersistentVolumes) must be allowed in
-  `bootstrap/templates/cluster-rbac.yaml`.
+  `deploy-kagent.sh`) and run it once after the namespace exists. Do the
+  `/etc/hosts` step first, then wait with `wait_for_seed_namespace` from
+  `scripts/bootstrap/seed-namespace.sh` before writing the vault: the bootstrap
+  runs every seeder in parallel and the helper handles the long wave wait,
+  `SEED_HOSTS_ONLY`, and restoring the namespace's saved kind local vaults.
+  Cluster-scoped kinds the product creates (e.g. PersistentVolumes) must be
+  allowed in `bootstrap/templates/cluster-rbac.yaml`.
 - **Imperative (optional):** `scripts/manual/deploy-<product>.sh` for a non-GitOps
   install path.
 - **Legacy app-of-apps:** merge to `main`; apply the relevant grouped root under

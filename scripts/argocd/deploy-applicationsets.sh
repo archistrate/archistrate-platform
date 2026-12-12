@@ -34,6 +34,9 @@
 #                    Used when the app-of-applicationsets self-manages them from
 #                    git (bootstrap values applicationSets.selfManaged=true), so
 #                    Argo CD — not kubectl — owns the generator resources.
+#   SEED_NAMESPACE_TIMEOUT  seconds each seeder waits for its namespace
+#                    (default 3600: the ApplicationSet waves create the last
+#                    tiers' namespaces 20-30 min into a bootstrap).
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -157,32 +160,46 @@ fi
 
 [[ -n "$CNPG_ONLY" ]] && exit 0
 
-# --- kind: restore persisted local vaults (before the seeders) ----------------
-# The seeders only fill ABSENT keys, so restoring last cluster's vault Secrets
-# first keeps every credential stable across recreates — required for restored
-# databases. See scripts/bootstrap/local-vaults.sh.
-if [[ "$ENVIRONMENT" == "kind" ]]; then
-  bash "$REPO_ROOT/scripts/bootstrap/local-vaults.sh" restore "$ENVIRONMENT" \
-    || echo "==> WARNING: local vault restore failed; seeders will generate fresh values."
-fi
-
 # --- Auto-seed per-product "true secrets" via each product's dedicated seeder -
 # Delegate to scripts/bootstrap/deploy-<product>.sh so the seeding logic (vault
-# keys, /etc/hosts, namespace-wait) lives in ONE place and can't drift. Run only
-# for products whose ApplicationSet is present AND in the active subset
-# (applicationSets.include/exclude): excluded products are never seeded, and
-# since their prereq namespace is never created, the seeders' namespace-wait
-# can't block. Local env (OPENAI_API_KEY, KUBECONFIG) is inherited by the child.
-# A seeder hiccup (e.g. namespace not yet reconciled) warns but never aborts the
-# handover — re-run that product's seeder once its namespace exists.
+# keys, /etc/hosts, namespace-wait, kind local-vault restore) lives in ONE place
+# and can't drift. Run only for products whose ApplicationSet is present AND in
+# the active subset (applicationSets.include/exclude): excluded products are
+# never seeded, and since their prereq namespace is never created, the seeders'
+# namespace-wait can't block. Local env (OPENAI_API_KEY, KUBECONFIG) is
+# inherited by the child.
+#
+# The ApplicationSet waves create each tier only after the earlier tiers are
+# Healthy, and a tier is only Healthy once its vault is seeded. So every seeder
+# must wait for its namespace for as long as the bootstrap takes, all at once:
+#   1. SEED_HOSTS_ONLY=1, one at a time: just the /etc/hosts edits, so sudo
+#      prompts are serial and up front.
+#   2. All seeders in parallel, each waiting up to SEED_NAMESPACE_TIMEOUT for its
+#      namespace, then restoring that namespace's saved vaults (kind) and seeding.
+# A seeder failure warns but never aborts the handover — re-run that product's
+# seeder once its namespace exists.
+SEED_PRODUCTS=()
 for product in rustfs substrate kagent kafka opensearch polaris spark monitoring jaeger agentregistry; do
   asfile="${ENVIRONMENT}-${product}.yaml"
-  seeder="$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh"
-  if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile" && [[ -f "$seeder" ]]; then
-    echo "==> Seeding '$product' via scripts/bootstrap/deploy-${product}.sh..."
-    bash "$seeder" "$ENVIRONMENT" \
-      || echo "==> WARNING: seeding '$product' failed; re-run scripts/bootstrap/deploy-${product}.sh once its namespace exists."
+  if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile" && [[ -f "$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh" ]]; then
+    SEED_PRODUCTS+=("$product")
   fi
+done
+for product in ${SEED_PRODUCTS[@]+"${SEED_PRODUCTS[@]}"}; do
+  SEED_HOSTS_ONLY=1 bash "$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh" "$ENVIRONMENT" >/dev/null \
+    || echo "==> WARNING: /etc/hosts step of '$product' failed."
+done
+SEED_PIDS=()
+for product in ${SEED_PRODUCTS[@]+"${SEED_PRODUCTS[@]}"}; do
+  echo "==> Seeding '$product' via scripts/bootstrap/deploy-${product}.sh (background)..."
+  ( NAMESPACE_WAIT_TIMEOUT="${SEED_NAMESPACE_TIMEOUT:-3600}" \
+      bash "$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh" "$ENVIRONMENT" 2>&1 | sed "s/^/    [$product] /"
+    exit "${PIPESTATUS[0]}" ) &
+  SEED_PIDS+=($!)
+done
+for i in ${SEED_PIDS[@]+"${!SEED_PIDS[@]}"}; do
+  wait "${SEED_PIDS[$i]}" \
+    || echo "==> WARNING: seeding '${SEED_PRODUCTS[$i]}' failed; re-run scripts/bootstrap/deploy-${SEED_PRODUCTS[$i]}.sh once its namespace exists."
 done
 
 if [[ "$ENVIRONMENT" == "kind" ]]; then

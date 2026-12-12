@@ -47,16 +47,10 @@ else
 fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
-echo "==> Waiting for namespace '$NAMESPACE' (created by the Argo CD prereq wave)..."
-deadline=$((SECONDS + 180))
-until kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; do
-  if (( SECONDS >= deadline )); then
-    echo "Error: namespace '$NAMESPACE' did not appear within 180s."
-    echo "Bootstrap Argo CD + the substrate ApplicationSet first: scripts/bootstrap/deploy-argo-cd.sh $ENVIRONMENT"
-    exit 1
-  fi
-  sleep 3
-done
+# Wait for the namespace, then restore its saved local vaults (seed-namespace.sh).
+# shellcheck source=scripts/bootstrap/seed-namespace.sh
+source "$(dirname "${BASH_SOURCE[0]}")/seed-namespace.sh"
+wait_for_seed_namespace "$NAMESPACE" substrate "$ENVIRONMENT"
 
 kubectl -n "$NAMESPACE" get secret "$VAULT" >/dev/null 2>&1 \
   || kubectl -n "$NAMESPACE" create secret generic "$VAULT" >/dev/null

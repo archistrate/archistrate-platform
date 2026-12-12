@@ -52,16 +52,10 @@ fi
 
 # The namespace is a GitOps prereq (kagent ApplicationSet, sync-wave "-3"), NOT
 # created here. Wait for Argo CD to create it before seeding the vault Secret.
-echo "==> Waiting for namespace '$NAMESPACE' (created by the Argo CD prereq wave)..."
-deadline=$((SECONDS + 180))
-until kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; do
-  if (( SECONDS >= deadline )); then
-    echo "Error: namespace '$NAMESPACE' did not appear within 180s."
-    echo "Bootstrap Argo CD + the kagent ApplicationSet first: scripts/bootstrap/deploy-argo-cd.sh $ENVIRONMENT"
-    exit 1
-  fi
-  sleep 3
-done
+# Wait for the namespace, then restore its saved local vaults (seed-namespace.sh).
+# shellcheck source=scripts/bootstrap/seed-namespace.sh
+source "$(dirname "${BASH_SOURCE[0]}")/seed-namespace.sh"
+wait_for_seed_namespace "$NAMESPACE" kagent "$ENVIRONMENT"
 
 # kagent-local-vault is the local mock "vault" ESO reads; it holds the true
 # out-of-band secrets Argo CD can't put in Git. Ensure it exists, then seed keys
