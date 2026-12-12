@@ -97,10 +97,16 @@ atenetRouter:
 # Secret's namespace; everything else is denied. [kagent] kagent compiles
 # ModelConfig API keys (kagent-openai) into ate-secret:// references in the
 # Agent's namespace, and its atespace IS that namespace — so the kagent
-# atespace may read Secrets in `kagent` only. chart-patches/substrate/0001 makes
-# Kubernetes RBAC mirror these grants (a namespaced Role per allowed namespace
-# instead of upstream's cluster-wide Secret reader). Add a grant per tenant.
+# atespace may read Secrets in `kagent` only. Kubernetes RBAC mirrors these
+# grants with one Secret-reader Role per allowed namespace (instead of upstream's
+# cluster-wide Secret reader), shipped OUTSIDE this chart
+# (secretReaderRbac: false, chart-patches/substrate/0001) because a granted
+# namespace may not exist when this control plane syncs. Add a grant per tenant
+# HERE and its Role + RoleBinding in substrate/manifests/credential-provider-rbac*.yaml,
+# deployed by applicationsets/prod-kagent.yaml
+# (kagent is a later tier).
 credentialProvider:
+  secretReaderRbac: false
   namespacePolicies:
     - atespace: kagent
       allowedNamespaces:

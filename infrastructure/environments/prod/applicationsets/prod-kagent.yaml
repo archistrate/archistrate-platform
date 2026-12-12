@@ -98,6 +98,17 @@ spec:
             type: path
             path: infrastructure/environments/prod/kagent/manifests
             directoryInclude: external-secrets.yaml
+          - name: prod-kagent-substrate-credential-provider
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/substrate/manifests
+            directoryInclude: credential-provider-rbac-kagent.yaml
           - name: prod-kagent-modelconfig
             namespace: kagent
             wave: "0"

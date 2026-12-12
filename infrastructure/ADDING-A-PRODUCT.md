@@ -168,7 +168,12 @@ alternative.
   and opensearch vaults), move that element to `<env>-integrations.yaml`
   instead of raising the whole tier; never let a tier depend on a later wave,
   or the gate deadlocks. This includes a `SecretStore` whose
-  `remoteNamespace` (or source vault) belongs to a later tier. Keep every app
+  `remoteNamespace` (or source vault) belongs to a later tier, and any object
+  a Helm chart renders into a later tier's namespace (substrate's credential
+  provider Role in `kagent`): render the chart with its values to check, and
+  if the chart can't skip it, add a value with a chart patch and ship the
+  object from the tier that owns that namespace (substrate's Role ships with
+  kagent, whose agents need it) or from `<env>-integrations.yaml`. Keep every app
   free of permanent drift too: an app that stays OutOfSync or Progressing never
   finishes its rollout and blocks every later wave.
    For shared operators that manage per-app workloads (e.g. CloudNativePG), ship

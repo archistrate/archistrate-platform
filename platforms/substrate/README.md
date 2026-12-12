@@ -317,7 +317,12 @@ Substrate's own policies are authoritative. This platform never widens them:
   credential provider with a namespaced Role per
   `credentialProvider.namespacePolicies[].allowedNamespaces` (today only
   `kagent`). No grant means no Secret access, enforced by Kubernetes RBAC as
-  well as by the provider.
+  well as by the provider. The platform sets `secretReaderRbac: false` and
+  ships those Roles itself (`substrate/manifests/credential-provider-rbac*.yaml`):
+  the `kagent` namespace belongs to a later ApplicationSet wave, so its Role
+  is deployed by the kagent tier (`<env>-kagent.yaml`, step w0), before any
+  agent needs it. A new grant needs both the
+  `namespacePolicies` entry and its Role + RoleBinding.
 - **Admin.** No shared `ate-client` owner. The bootstrap owners are the kagent
   controller's SPIFFE ID and the break-glass `substrate-admin` ServiceAccount.
   The bootstrap Job's RBAC is pinned by `resourceNames` wherever it reads or

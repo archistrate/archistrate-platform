@@ -16,6 +16,10 @@
 #    1 pod certificate controller; substrate-db (CNPG); NetworkPolicies; RustFS
 #    2 db-setup Sync-hook Job (upstream setup.sql); atelet (substrate-atelet)
 #    3 control plane (substrate chart, atelet.enabled=false, rustfs disabled)
+#      + the credential provider's Secret-reader Role in workbench-secrets
+#      (credential-provider-rbac.yaml; the chart skips it, secretReaderRbac:
+#      false). Its `kagent` Role is deployed by kind-kagent.yaml: kagent is
+#      a later tier.
 # Snapshots: the platform-shared RustFS (kind-rustfs.yaml; bucket ate-snapshots,
 # IAM user substrate). substrate-db backups: Barman Cloud -> RustFS too.
 #
@@ -207,6 +211,17 @@ spec:
             chart: infrastructure/charts/substrate
             releaseName: substrate
             valuesFile: infrastructure/environments/kind/substrate/substrate-values.yaml
+          - name: kind-substrate-credential-provider-rbac
+            namespace: workbench-secrets
+            wave: "3"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/substrate/manifests
+            directoryInclude: credential-provider-rbac.yaml
   template:
     metadata:
       name: kind-substrate-placeholder

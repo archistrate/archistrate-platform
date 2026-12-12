@@ -106,6 +106,17 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: external-secrets.yaml
+          - name: kind-kagent-substrate-credential-provider
+            namespace: kagent
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/substrate/manifests
+            directoryInclude: credential-provider-rbac-kagent.yaml
           - name: kind-kagent-modelconfig
             namespace: kagent
             wave: "0"
