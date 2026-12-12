@@ -143,16 +143,32 @@ alternative.
   its `ExternalSecret` at wave `0` so RollingSync gates the workload until ESO
   materialises the secret.
 
-  Across ApplicationSets, RollingSync cannot order anything. The platform base
-  layer carries `argocd.argoproj.io/sync-wave` on the ApplicationSet itself:
-  `<env>-cert-manager` at `-2`, then `<env>-shared-infra` (ESO, whose webhook
-  certificate cert-manager issues) and `<env>-postgres` at `-1`. The
-  `<env>-applicationsets` app creates each wave only after the previous one's
-  rollouts finish, and the product tiers last (ESO / cert-manager / CNPG
-  webhooks serving). Give a new
-  ApplicationSet that wave only if every tier needs it and it needs no product
-  tier, and keep its apps free of permanent drift: an app that stays OutOfSync
-  never finishes the rollout and blocks every product tier.
+  **ApplicationSet waves.** RollingSync orders elements only within one
+  ApplicationSet. Across tiers, each ApplicationSet carries
+  `argocd.argoproj.io/sync-wave` on itself, and the `<env>-applicationsets` app
+  creates a wave only after every lower wave's rollout finished (Argo CD's
+  built-in ApplicationSet health is Progressing until then):
+
+  | Wave | ApplicationSets | Why |
+  |---|---|---|
+  | -2 | cert-manager | issues every certificate, incl. ESO's webhook |
+  | -1 | shared-infra (ESO), postgres (CNPG) | secrets + database operators |
+  | 0 | rustfs (kind) | storage; every CNPG database backs up to / restores from it |
+  | 1 | keycloak | identity for every product |
+  | 2 | monitoring, kafka, agentgateway | Prometheus CRDs before any tier that ships monitors (Argo CD renders them only if the CRDs exist and never re-renders); agentgateway CRDs for later tiers |
+  | 3 | argo-workflows, substrate, polaris | |
+  | 4 | kagent, spark | kagent needs substrate; spark needs kafka, polaris, argo-workflows |
+  | 5 | opensearch | data-prepper needs kafka; RAG resources need kagent |
+  | 6 | jaeger, agentregistry | jaeger stores in opensearch; agentregistry needs kagent |
+  | 7 | integrations (kind) | cross-tier links that point to a LATER tier than their owner |
+
+  Put a new tier in the lowest wave above everything it needs. If one element
+  needs a later tier than its own (RustFS's console client needs Keycloak, but
+  Keycloak needs RustFS), move that element to `<env>-integrations.yaml`
+  instead of raising the whole tier; never let a tier depend on a later wave,
+  or the gate deadlocks. Keep every app free of permanent drift too: an app
+  that stays OutOfSync or Progressing never finishes its rollout and blocks
+  every later wave.
    For shared operators that manage per-app workloads (e.g. CloudNativePG), ship
    the operator cluster-wide and let each consuming app own its cluster in its
    own namespace (see `kind-keycloak.yaml` / `kind-argo-workflows.yaml`).

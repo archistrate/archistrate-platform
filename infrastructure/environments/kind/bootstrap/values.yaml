@@ -28,7 +28,7 @@ global:
 # Empty/absent `include` = all files under applicationsets/ are deployed; add the
 # other product files back to the brace-list to bring them up too.
 applicationSets:
-  include: "{kind-shared-infra.yaml,kind-cert-manager.yaml,kind-postgres.yaml,kind-keycloak.yaml,kind-substrate.yaml,kind-agentgateway.yaml,kind-kagent.yaml,kind-kafka.yaml,kind-opensearch.yaml,kind-argo-workflows.yaml,kind-polaris.yaml,kind-spark.yaml,kind-monitoring.yaml,kind-jaeger.yaml,kind-rustfs.yaml,kind-agentregistry.yaml}"
+  include: "{kind-shared-infra.yaml,kind-cert-manager.yaml,kind-postgres.yaml,kind-keycloak.yaml,kind-substrate.yaml,kind-agentgateway.yaml,kind-kagent.yaml,kind-kafka.yaml,kind-opensearch.yaml,kind-argo-workflows.yaml,kind-polaris.yaml,kind-spark.yaml,kind-monitoring.yaml,kind-jaeger.yaml,kind-rustfs.yaml,kind-agentregistry.yaml,kind-integrations.yaml}"
   exclude: ""
 
 # AppProject destination namespaces for kind (must include argocd).

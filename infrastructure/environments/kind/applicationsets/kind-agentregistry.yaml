@@ -63,6 +63,11 @@ kind: ApplicationSet
 metadata:
   name: kind-agentregistry
   namespace: argocd
+  annotations:
+    # Tier order (ADDING-A-PRODUCT.md "ApplicationSet waves"): the
+    # <env>-applicationsets app creates this ApplicationSet only after every
+    # lower wave's rollout finished. Wave 6: needs kagent, agentgateway, substrate.
+    argocd.argoproj.io/sync-wave: "6"
   labels:
     app.kubernetes.io/part-of: argocd-bootstrap
     argocd.argoproj.io/environment: kind

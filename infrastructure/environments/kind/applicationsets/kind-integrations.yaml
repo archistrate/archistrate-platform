@@ -1,0 +1,109 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — cross-tier integrations (kind). EXPLICIT / static.
+#
+# Elements that link two tiers in the direction OPPOSITE to the tier order
+# (ADDING-A-PRODUCT.md "ApplicationSet waves"): the owning tier is deployed
+# before the tier the element needs, so the element cannot live in its owner's
+# ApplicationSet without deadlocking the wave gate. This ApplicationSet is the
+# last wave, so everything it needs already exists.
+#
+#   kind-rustfs-keycloak-client  KeycloakOIDCClient `rustfs` (+ its secret) in
+#                                `keycloak` — RustFS console SSO. RustFS is wave
+#                                0 because Keycloak's database backs up to and
+#                                restores from it; the client needs Keycloak.
+#                                Manifest stays with its product
+#                                (rustfs/manifests/keycloak-client.yaml).
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-integrations
+  namespace: argocd
+  annotations:
+    # Tier order (ADDING-A-PRODUCT.md "ApplicationSet waves"): LAST — cross-tier
+    # links whose owning tier precedes the tier they need.
+    argocd.argoproj.io/sync-wave: "7"
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: integrations
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+  generators:
+    - list:
+        elements:
+          - name: kind-rustfs-keycloak-client
+            namespace: keycloak
+            wave: "0"
+            repoURL: https://github.com/senglehardt/devenv.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/rustfs/manifests
+            directoryInclude: keycloak-client.yaml
+  template:
+    metadata:
+      name: kind-rustfs-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: rustfs
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 100, backoff: { duration: 5s, factor: 2, maxDuration: 30s } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

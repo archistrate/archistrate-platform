@@ -22,19 +22,17 @@
 #                             with the S3 consumer allow-list
 #   wave  2  iam              buckets / IAM policies / least-privilege users
 #                             (rustfs-iam PostSync Job, rc admin CLI)
-#   wave  2  keycloak-client  KeycloakOIDCClient `rustfs` (+ its secret) in
-#                             `keycloak` — console SSO. AFTER the server: every
-#                             CNPG database (keycloak-db too) backs up to and
-#                             restores from RustFS, so the server must never
-#                             wait for Keycloak (RustFS starts fine with the
-#                             OIDC provider unreachable).
+#   (console SSO client: kind-integrations.yaml, the last wave — Keycloak's
+#    database backs up to and restores from RustFS, so RustFS never waits on
+#    Keycloak)
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
 #   - kind-shared-infra.yaml   External Secrets Operator
 #   - kind-cert-manager.yaml   ClusterIssuer platform-internal-ca + the
 #                              platform-ca-bundle trust bundle
-#   - kind-keycloak.yaml       realm `platform` (rustfs-admin / rustfs-viewer);
-#                              console SSO only, the S3 API never needs it
+#   - kind-keycloak.yaml +     realm `platform` (rustfs-admin / rustfs-viewer)
+#     kind-integrations.yaml   and the console SSO client; the S3 API never
+#                              needs them
 # kgateway is out-of-band (kind/scripts/deploy-kgateway.sh, rustfs.local SAN).
 # Local secrets: scripts/bootstrap/deploy-rustfs.sh (auto-run by
 # scripts/argocd/deploy-applicationsets.sh).
@@ -48,6 +46,11 @@ kind: ApplicationSet
 metadata:
   name: kind-rustfs
   namespace: argocd
+  annotations:
+    # Tier order (ADDING-A-PRODUCT.md "ApplicationSet waves"): the
+    # <env>-applicationsets app creates this ApplicationSet only after every
+    # lower wave's rollout finished. Wave 0: storage (S3) — every CNPG database backs up to / restores from it.
+    argocd.argoproj.io/sync-wave: "0"
   labels:
     app.kubernetes.io/part-of: argocd-bootstrap
     argocd.argoproj.io/environment: kind
@@ -109,19 +112,6 @@ spec:
             type: path
             path: infrastructure/environments/kind/rustfs/manifests
             directoryInclude: consumer-access.yaml
-          - name: kind-rustfs-keycloak-client
-            namespace: keycloak
-            # After the server: the client is only console SSO, and Keycloak can
-            # restore its database from RustFS, so RustFS must never wait on it.
-            wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
-            targetRevision: main
-            project: kind
-            server: https://kubernetes.default.svc
-            valuesRef: values
-            type: path
-            path: infrastructure/environments/kind/rustfs/manifests
-            directoryInclude: keycloak-client.yaml
           - name: kind-rustfs-server
             namespace: rustfs
             wave: "1"

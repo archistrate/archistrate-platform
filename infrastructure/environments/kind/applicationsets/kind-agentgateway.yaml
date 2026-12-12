@@ -44,6 +44,11 @@ kind: ApplicationSet
 metadata:
   name: kind-agentgateway
   namespace: argocd
+  annotations:
+    # Tier order (ADDING-A-PRODUCT.md "ApplicationSet waves"): the
+    # <env>-applicationsets app creates this ApplicationSet only after every
+    # lower wave's rollout finished. Wave 2: needs keycloak; its CRDs are used by kagent, opensearch, jaeger, agentregistry.
+    argocd.argoproj.io/sync-wave: "2"
   labels:
     app.kubernetes.io/part-of: argocd-bootstrap
     argocd.argoproj.io/environment: kind

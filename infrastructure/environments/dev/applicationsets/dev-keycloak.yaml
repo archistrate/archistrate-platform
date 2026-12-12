@@ -21,6 +21,11 @@ kind: ApplicationSet
 metadata:
   name: dev-keycloak
   namespace: argocd
+  annotations:
+    # Tier order (ADDING-A-PRODUCT.md "ApplicationSet waves"): the
+    # <env>-applicationsets app creates this ApplicationSet only after every
+    # lower wave's rollout finished. Wave 1: identity — needs rustfs (keycloak-db backups/restore).
+    argocd.argoproj.io/sync-wave: "1"
   labels:
     app.kubernetes.io/part-of: argocd-bootstrap
     argocd.argoproj.io/environment: dev
