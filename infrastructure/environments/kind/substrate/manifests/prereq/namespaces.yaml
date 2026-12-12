@@ -35,3 +35,19 @@ metadata:
     app.kubernetes.io/part-of: substrate-platform
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
+---
+# Secrets namespace of the solo.io book's Repo Workbench (atespace
+# book-workbench). The credential provider's namespacePolicies
+# (substrate-values.yaml) render a Secret-reader Role here, so the namespace
+# must exist before the control plane syncs; without it the control-plane app
+# never syncs on a fresh cluster. Prune=false: the book lab owns its contents,
+# so dropping this entry (roadmap E.10) must never delete them.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: workbench-secrets
+  labels:
+    kubernetes.io/metadata.name: workbench-secrets
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/sync-options: Prune=false

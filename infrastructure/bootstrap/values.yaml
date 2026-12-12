@@ -264,6 +264,21 @@ argo-cd:
           - '.spec.dashboards.tls.secret | select((.name // "") == "")'
 
       # -------------------------------------------------------------------
+      # CNPG Cluster drift in recovery mode: the cluster chart renders
+      # externalClusters[].plugin without `enabled` / `isWALArchiver`, and
+      # CNPG's defaulting webhook stores enabled: true, isWALArchiver: false
+      # inside that list entry. Argo CD's predicted state lacks them, so every
+      # RESTORED database (kind restore-on-bootstrap) stays OutOfSync forever
+      # and RollingSync never leaves its database step (kagent controller,
+      # substrate control plane never deploy). Ignore them only at their
+      # webhook defaults, so a real change still diffs.
+      # -------------------------------------------------------------------
+      resource.customizations.ignoreDifferences.postgresql.cnpg.io_Cluster: |
+        jqPathExpressions:
+          - '.spec.externalClusters[]?.plugin | select(. != null) | .enabled | select(. == true)'
+          - '.spec.externalClusters[]?.plugin | select(. != null) | .isWALArchiver | select(. == false)'
+
+      # -------------------------------------------------------------------
       # SparkApplication (spark.apache.org/v1, Apache Spark K8s Operator) has
       # no built-in Argo health check. Only LONG-RUNNING apps are GitOps-managed
       # (Spark Connect); batch jobs are submitted by Argo Workflows. Healthy
