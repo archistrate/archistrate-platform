@@ -115,11 +115,12 @@ fi
 # Cluster: a Cluster created first starts EMPTY instead of restored. Argo CD
 # syncs within a minute of starting, while `helm --wait` below takes minutes,
 # so start the step now, in the background; it waits for each database
-# Application to appear and patches it within seconds.
+# Application to appear and patches it within seconds. Timeout 60 min: with
+# the ApplicationSet waves, the last databases (wave 6) appear ~25+ min in.
 CNPG_PID=""
 if [[ "$ENVIRONMENT" == "kind" ]]; then
   echo "==> Starting the CNPG generation/restore step in the background..."
-  ( CNPG_BOOTSTRAP_TIMEOUT="${CNPG_BOOTSTRAP_TIMEOUT:-1200}" CNPG_ONLY=1 \
+  ( CNPG_BOOTSTRAP_TIMEOUT="${CNPG_BOOTSTRAP_TIMEOUT:-3600}" CNPG_ONLY=1 \
       "$REPO_ROOT/scripts/argocd/deploy-applicationsets.sh" "$ENVIRONMENT" 2>&1 | sed 's/^/    [cnpg] /' ) &
   CNPG_PID=$!
 fi
