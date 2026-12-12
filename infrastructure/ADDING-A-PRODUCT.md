@@ -142,6 +142,15 @@ alternative.
   workload CRs in their workload namespace. Put the workload at wave `1` and
   its `ExternalSecret` at wave `0` so RollingSync gates the workload until ESO
   materialises the secret.
+
+  Across ApplicationSets, RollingSync cannot order anything. The platform base
+  layer (`<env>-shared-infra`, `<env>-cert-manager`, `<env>-postgres`) carries
+  `argocd.argoproj.io/sync-wave: "-1"` on the ApplicationSet itself, so the
+  `<env>-applicationsets` app creates the product tiers only after those
+  rollouts finish (ESO / cert-manager / CNPG webhooks serving). Give a new
+  ApplicationSet that wave only if every tier needs it and it needs no product
+  tier, and keep its apps free of permanent drift: an app that stays OutOfSync
+  never finishes the rollout and blocks every product tier.
    For shared operators that manage per-app workloads (e.g. CloudNativePG), ship
    the operator cluster-wide and let each consuming app own its cluster in its
    own namespace (see `kind-keycloak.yaml` / `kind-argo-workflows.yaml`).

@@ -16,20 +16,25 @@
 #                             rustfs-iam-users, rustfs-oidc (local mock vault)
 #   wave  0  consumer-access  per-consumer ESO grants on their IAM user's
 #                             vault Secret (resourceNames)
-#   wave  0  keycloak-client  KeycloakOIDCClient `rustfs` (+ its secret) in
-#                             `keycloak` — console SSO
 #   wave  1  server           RustFS (chart) — https://rustfs-svc.rustfs.svc:9000
 #   wave  1  networking       console route https://rustfs.local (kgateway,
 #                             BackendTLSPolicy) + default-deny NetworkPolicies
 #                             with the S3 consumer allow-list
 #   wave  2  iam              buckets / IAM policies / least-privilege users
 #                             (rustfs-iam PostSync Job, rc admin CLI)
+#   wave  2  keycloak-client  KeycloakOIDCClient `rustfs` (+ its secret) in
+#                             `keycloak` — console SSO. AFTER the server: every
+#                             CNPG database (keycloak-db too) backs up to and
+#                             restores from RustFS, so the server must never
+#                             wait for Keycloak (RustFS starts fine with the
+#                             OIDC provider unreachable).
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
 #   - kind-shared-infra.yaml   External Secrets Operator
 #   - kind-cert-manager.yaml   ClusterIssuer platform-internal-ca + the
 #                              platform-ca-bundle trust bundle
-#   - kind-keycloak.yaml       realm `platform` (rustfs-admin / rustfs-viewer)
+#   - kind-keycloak.yaml       realm `platform` (rustfs-admin / rustfs-viewer);
+#                              console SSO only, the S3 API never needs it
 # kgateway is out-of-band (kind/scripts/deploy-kgateway.sh, rustfs.local SAN).
 # Local secrets: scripts/bootstrap/deploy-rustfs.sh (auto-run by
 # scripts/argocd/deploy-applicationsets.sh).
@@ -106,7 +111,9 @@ spec:
             directoryInclude: consumer-access.yaml
           - name: kind-rustfs-keycloak-client
             namespace: keycloak
-            wave: "0"
+            # After the server: the client is only console SSO, and Keycloak can
+            # restore its database from RustFS, so RustFS must never wait on it.
+            wave: "2"
             repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
@@ -167,7 +174,7 @@ spec:
         # false when omitted, which silently disables auto-sync/prune/self-heal.
         automated: { enabled: true, prune: true, selfHeal: true }
         syncOptions: [CreateNamespace=true, ServerSideApply=true]
-        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+        retry: { limit: 100, backoff: { duration: 5s, factor: 2, maxDuration: 30s } }
   # Per-element fields (name, wave label, destination namespace, sources). The
   # sources block is conditional (helm multi-source vs path) — the only place
   # goTemplate control flow is legal, so it lives in this string patch.

@@ -241,7 +241,7 @@ spec:
         # false when omitted, which silently disables auto-sync/prune/self-heal.
         automated: { enabled: true, prune: true, selfHeal: true }
         syncOptions: [CreateNamespace=true, ServerSideApply=true]
-        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+        retry: { limit: 100, backoff: { duration: 5s, factor: 2, maxDuration: 30s } }
   # Per-element fields (name, wave label, destination namespace, sources). The
   # sources block is conditional (helm multi-source vs path) — the only place
   # goTemplate control flow is legal, so it lives in this string patch.

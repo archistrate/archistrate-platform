@@ -11,6 +11,12 @@ kind: ApplicationSet
 metadata:
   name: prod-postgres
   namespace: argocd
+  annotations:
+    # Platform base layer: the <env>-applicationsets app creates this
+    # ApplicationSet first and waits until its rollout is complete (built-in
+    # ApplicationSet health) before creating the product tiers, whose first
+    # syncs need the ESO / cert-manager / CNPG webhooks to be serving.
+    argocd.argoproj.io/sync-wave: "-1"
   labels:
     app.kubernetes.io/part-of: argocd-bootstrap
     argocd.argoproj.io/environment: prod
@@ -65,7 +71,7 @@ spec:
       syncPolicy:
         automated: { enabled: true, prune: true, selfHeal: true }
         syncOptions: [CreateNamespace=true, ServerSideApply=true]
-        retry: { limit: 20, backoff: { duration: 5s, factor: 2, maxDuration: 3m } }
+        retry: { limit: 100, backoff: { duration: 5s, factor: 2, maxDuration: 30s } }
   templatePatch: |
     metadata:
       name: {{ .name }}

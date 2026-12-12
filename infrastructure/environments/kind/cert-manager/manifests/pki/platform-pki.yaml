@@ -92,6 +92,8 @@ spec:
     additionalFormats:
       jks:
         key: truststore.jks
+        # trust-manager's default, declared so Argo CD sees no drift.
+        password: changeit
     namespaceSelector:
       matchLabels:
         platform.devenv/trust-bundle: "true"

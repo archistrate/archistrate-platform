@@ -82,6 +82,33 @@ echo "Chart       : $CHART (-f $(basename "$VALUES_FILE"))"
 echo "==> Ensuring argocd namespace..."
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 
+# --- Git repository credential (private GitOps repo) ------------------------
+# Argo CD must read the repo BEFORE it can sync anything. Bootstrap-tier secret,
+# created out-of-band here from an env var (same as the GHCR pull secret).
+# Created BEFORE the Helm install: Argo CD picks repository Secrets up live, so
+# it syncs as soon as its controller is up. Created after `helm --wait` (which
+# waits for the serial redis-ha StatefulSet), every repo read failed for ~4 min
+# and the first sync waited for the next retry — ~6 min with nothing deploying.
+REPO_URL="${ARGOCD_REPO_URL:-$(yq -r '.global.repoURL // ""' "$VALUES_FILE" 2>/dev/null)}"
+[[ -z "$REPO_URL" || "$REPO_URL" == "null" ]] && REPO_URL="$(yq -r '.global.repoURL // ""' "$CHART/values.yaml" 2>/dev/null)"
+REPO_USER="${ARGOCD_REPO_USER:-$LOGIN_USER}"
+REPO_TOKEN="${ARGOCD_REPO_TOKEN:-$LOGIN_TOKEN}"
+if [[ -n "$REPO_URL" && "$REPO_URL" != "null" && -n "$REPO_TOKEN" ]]; then
+  REPO_SECRET_NAME="${ARGOCD_REPO_SECRET_NAME:-repo-$(basename "${REPO_URL%.git}")}"
+  echo "==> Creating Argo CD repository credential '$REPO_SECRET_NAME' for $REPO_URL..."
+  kubectl -n argocd create secret generic "$REPO_SECRET_NAME" \
+    --from-literal=type=git \
+    --from-literal=url="$REPO_URL" \
+    --from-literal=username="${REPO_USER:-git}" \
+    --from-literal=password="$REPO_TOKEN" \
+    --dry-run=client -o yaml \
+    | kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml \
+    | kubectl apply -f -
+else
+  echo "==> No Argo CD repo credential (ARGOCD_REPO_TOKEN/GHCR_TOKEN unset or repoURL unresolved);"
+  echo "    assuming the GitOps repo is public or a credential already exists."
+fi
+
 # --- Vendor the argo-cd subchart into the bootstrap chart --------------------
 echo "==> helm dependency build (vendor argo-cd subchart)..."
 helm dependency build "$CHART" >/dev/null
@@ -115,29 +142,6 @@ for host in cd.argo.local workflows.argo.local events.argo.local iam.local agent
     echo "$HOST_ENTRY" | sudo tee -a /etc/hosts > /dev/null
   fi
 done
-
-# --- Git repository credential (private GitOps repo) ------------------------
-# Argo CD must read the repo BEFORE it can sync anything. Bootstrap-tier secret,
-# created out-of-band here from an env var (same as the GHCR pull secret).
-REPO_URL="${ARGOCD_REPO_URL:-$(yq -r '.global.repoURL // ""' "$VALUES_FILE" 2>/dev/null)}"
-[[ -z "$REPO_URL" || "$REPO_URL" == "null" ]] && REPO_URL="$(yq -r '.global.repoURL // ""' "$CHART/values.yaml" 2>/dev/null)"
-REPO_USER="${ARGOCD_REPO_USER:-$LOGIN_USER}"
-REPO_TOKEN="${ARGOCD_REPO_TOKEN:-$LOGIN_TOKEN}"
-if [[ -n "$REPO_URL" && "$REPO_URL" != "null" && -n "$REPO_TOKEN" ]]; then
-  REPO_SECRET_NAME="${ARGOCD_REPO_SECRET_NAME:-repo-$(basename "${REPO_URL%.git}")}"
-  echo "==> Creating Argo CD repository credential '$REPO_SECRET_NAME' for $REPO_URL..."
-  kubectl -n argocd create secret generic "$REPO_SECRET_NAME" \
-    --from-literal=type=git \
-    --from-literal=url="$REPO_URL" \
-    --from-literal=username="${REPO_USER:-git}" \
-    --from-literal=password="$REPO_TOKEN" \
-    --dry-run=client -o yaml \
-    | kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml \
-    | kubectl apply -f -
-else
-  echo "==> No Argo CD repo credential (ARGOCD_REPO_TOKEN/GHCR_TOKEN unset or repoURL unresolved);"
-  echo "    assuming the GitOps repo is public or a credential already exists."
-fi
 
 # --- Hand over to GitOps: ApplicationSets -----------------------------------
 # The ApplicationSet generators are either self-managed by an Argo CD

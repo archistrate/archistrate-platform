@@ -51,9 +51,9 @@ spec:
     syncOptions:
       - ServerSideApply=true
     retry:
-      limit: 20
+      limit: 100
       backoff:
         duration: 5s
         factor: 2
-        maxDuration: 3m
+        maxDuration: 30s
 {{- end }}
