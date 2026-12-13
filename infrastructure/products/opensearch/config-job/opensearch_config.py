@@ -301,10 +301,15 @@ def apply_connector(name: str, body) -> None:
         print(f"  unchanged: ml_connector {name}", flush=True)
         return
     # A connector used by a deployed model can't be updated: undeploy first.
+    # connector_id is an analyzed text field, so `term` never matches: use
+    # `match` and keep only exact hits.
     status, hits = call("POST", f"{ML}/models/_search",
-                        {"query": {"term": {"connector_id": cid}}, "size": 100})
-    users = [h["_id"] for h in hits.get("hits", {}).get("hits", [])] if status == 200 else []
-    redeploy = [m for m in users if model_state(m) == "DEPLOYED"]
+                        {"query": {"match": {"connector_id": cid}}, "size": 100})
+    if status != 200:
+        raise RuntimeError(f"find models using connector {name} failed: HTTP {status}: {hits}")
+    users = [h["_id"] for h in hits.get("hits", {}).get("hits", [])
+             if h.get("_source", {}).get("connector_id") == cid]
+    redeploy = [m for m in users if model_state(m) in ("DEPLOYED", "PARTIALLY_DEPLOYED", "DEPLOYING")]
     for model_id in redeploy:
         undeploy_model(model_id, model_id)
     must(call("PUT", f"{ML}/connectors/{cid}", desired), f"update ml_connector {name}")
