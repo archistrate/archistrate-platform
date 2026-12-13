@@ -71,5 +71,5 @@ COPY --chown=185:185 jobs/ /opt/spark/platform/jobs/
 
 USER 185
 
-LABEL org.opencontainers.image.source="https://github.com/archistrate/archistrate-platform" \
-      org.opencontainers.image.description="Apache Spark ${SPARK_BASE_TAG} + Delta 4.2.0 + Iceberg 1.11/Polaris 1.8 client + S3A + Kafka (archistrate-platform build)"
+LABEL org.opencontainers.image.source="https://github.com/senglehardt/devenv" \
+      org.opencontainers.image.description="Apache Spark ${SPARK_BASE_TAG} + Delta 4.2.0 + Iceberg 1.11/Polaris 1.8 client + S3A + Kafka (devenv platform build)"

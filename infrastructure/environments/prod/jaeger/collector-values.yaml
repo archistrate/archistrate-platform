@@ -36,7 +36,7 @@ jaeger:
     rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
   image:
     registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-    repository: archistrate-prod/jaeger
+    repository: devenv-prod/jaeger
     tag: "2.23.0" # keep in sync with images/jaeger/images.yaml
   serviceAccount:
     automountServiceAccountToken: false

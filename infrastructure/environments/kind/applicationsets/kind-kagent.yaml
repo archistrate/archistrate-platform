@@ -66,7 +66,7 @@ spec:
           - name: kind-kagent-prereq
             namespace: kagent-system
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -76,7 +76,7 @@ spec:
           - name: kind-kagent-crds
             namespace: kagent-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -87,7 +87,7 @@ spec:
           - name: kind-kagent-storage
             namespace: kagent
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -98,7 +98,7 @@ spec:
           - name: kind-kagent-secrets
             namespace: kagent
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -109,7 +109,7 @@ spec:
           - name: kind-kagent-substrate-credential-provider
             namespace: kagent
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -120,7 +120,7 @@ spec:
           - name: kind-kagent-modelconfig
             namespace: kagent
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -131,7 +131,7 @@ spec:
           - name: kind-kagent-builtin-prompts
             namespace: kagent
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -142,7 +142,7 @@ spec:
           - name: kind-kagent-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -153,7 +153,7 @@ spec:
           - name: kind-kagent-db
             namespace: kagent-system
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -168,7 +168,7 @@ spec:
           - name: kind-kagent-db-setup
             namespace: kagent-system
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -178,7 +178,7 @@ spec:
           - name: kind-kagent-controller
             namespace: kagent
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -192,7 +192,7 @@ spec:
           - name: kind-kagent-runtime
             namespace: kagent
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -202,7 +202,7 @@ spec:
           - name: kind-kagent-networking
             namespace: kagent-system
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -213,7 +213,7 @@ spec:
           - name: kind-kagent-controller-gateway
             namespace: kagent-system
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc

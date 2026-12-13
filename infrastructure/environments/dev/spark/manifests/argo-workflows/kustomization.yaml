@@ -9,7 +9,7 @@
 #   ConfigMap spark-platform-defaults (defaults.json) — the dev platform
 #   defaults every Argo-submitted SparkApplication starts from:
 #     ECR image spark:4.0.4-1; drivers AND executors run as SA `spark`
-#     (Pod Identity: S3 lakehouse archistrate-dev-spark-lakehouse); drivers on the on-demand
+#     (Pod Identity: S3 lakehouse devenv-dev-spark-lakehouse); drivers on the on-demand
 #     `general` nodes, executors on the SPOT `spark` node group (nodeSelector
 #     workload=spark + toleration) with decommissioning; dynamic allocation
 #     0..10; Iceberg + Delta extensions, `lakehouse` catalog = Polaris
@@ -28,7 +28,7 @@ resources:
   - ../../../../../products/spark/argo-workflows
 images:
   - name: python
-    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/python
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/python
     newTag: "3.13-slim"
 configMapGenerator:
   - name: spark-platform-defaults

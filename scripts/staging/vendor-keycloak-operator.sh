@@ -53,7 +53,7 @@ done
 # --- Resolve version + mirror image references from the tracked manifests -----
 VERSION="${1:-$(yq -r '.images[0].tag' "$OPERATOR_IMAGES")}"
 SERVER_TAG="$(yq -r '.images[0].tag' "$SERVER_IMAGES")"
-TARGET_REGISTRY="$(yq -r '.registry.target' "$REGISTRY_FILE")"   # e.g. ghcr.io/archistrate
+TARGET_REGISTRY="$(yq -r '.registry.target' "$REGISTRY_FILE")"   # e.g. ghcr.io/senglehardt
 
 UPSTREAM_OPERATOR_IMAGE="quay.io/keycloak/keycloak-operator"
 MIRROR_OPERATOR_IMAGE="${TARGET_REGISTRY}/images/keycloak-operator"

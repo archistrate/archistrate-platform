@@ -10,5 +10,5 @@ resources:
   - ../../../../../products/polaris/bootstrap-job
 images:
   - name: apache/polaris-admin-tool
-    newName: ghcr.io/archistrate/images/polaris-admin-tool
+    newName: ghcr.io/senglehardt/images/polaris-admin-tool
     newTag: "1.8.0"

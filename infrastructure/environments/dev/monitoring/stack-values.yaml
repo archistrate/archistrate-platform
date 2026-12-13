@@ -22,10 +22,10 @@
 # alerting is HA-ready, so scaling out is a values change. Break-glass local
 # admin at https://grafana.dev.example.com/login?disableAutoLogin=true.
 #
-# Alertmanager -> SNS topic archistrate-dev-alerts (Terraform module observability,
+# Alertmanager -> SNS topic devenv-dev-alerts (Terraform module observability,
 # KMS-encrypted) with SigV4 credentials from EKS Pod Identity: ServiceAccount
 # monitoring/kube-prometheus-stack-alertmanager -> IAM role
-# archistrate-dev-alertmanager (sns:Publish + kms on that topic only). Same routing
+# devenv-dev-alertmanager (sns:Publish + kms on that topic only). Same routing
 # as the former AMP Alertmanager (terraform/modules/observability/templates).
 #
 # EKS: the managed control plane (etcd, kube-controller-manager,
@@ -81,14 +81,14 @@ prometheus:
   prometheusSpec:
     image:
       registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-      repository: archistrate-dev/prometheus
+      repository: devenv-dev/prometheus
       tag: "v3.16.0-distroless"
     # HA pair: two identical replicas scrape the same targets.
     replicas: 2
     retention: 15d
     retentionSize: 45GB
     externalLabels:
-      cluster: archistrate-dev
+      cluster: devenv-dev
     serviceMonitorSelector:
       matchExpressions:
         - key: release
@@ -117,7 +117,7 @@ alertmanager:
   alertmanagerSpec:
     image:
       registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-      repository: archistrate-dev/alertmanager
+      repository: devenv-dev/alertmanager
       tag: "v0.35.0"
     replicas: 2
     podAntiAffinity: hard
@@ -149,7 +149,7 @@ alertmanager:
       - name: "null"
       - name: sns
         sns_configs:
-          - topic_arn: arn:aws:sns:us-east-1:111122223333:archistrate-dev-alerts
+          - topic_arn: arn:aws:sns:us-east-1:111122223333:devenv-dev-alerts
             sigv4:
               region: us-east-1
             send_resolved: true
@@ -159,25 +159,25 @@ alertmanager:
 kube-state-metrics:
   image:
     registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-    repository: archistrate-dev/kube-state-metrics
+    repository: devenv-dev/kube-state-metrics
     tag: "v2.20.0"
 
 prometheus-node-exporter:
   image:
     registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-    repository: archistrate-dev/node-exporter
+    repository: devenv-dev/node-exporter
     # The subchart appends "-distroless" (mirrored tag: v1.12.1-distroless).
     tag: "v1.12.1"
 
 grafana:
   image:
     registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-    repository: archistrate-dev/grafana
+    repository: devenv-dev/grafana
     tag: "13.3.1-distroless"
   sidecar:
     image:
       registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-      repository: archistrate-dev/k8s-sidecar
+      repository: devenv-dev/k8s-sidecar
       tag: "2.14.3"
   testFramework:
     enabled: false

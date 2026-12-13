@@ -153,7 +153,7 @@ logins**, each assuming a NOLOGIN role after connecting, in schema `kagent`:
   the passwords each sync, so rotating them in the vault converges.
 - **Passwords** — kind: generated once into `kagent-local-vault`
   (`kagent-db-owner-password`, `kagent-db-readwrite-password`); dev/prod: AWS SM
-  `archistrate-<env>/kagent` (`KAGENT_DB_OWNER_PASSWORD`, `KAGENT_DB_READWRITE_PASSWORD`).
+  `devenv-<env>/kagent` (`KAGENT_DB_OWNER_PASSWORD`, `KAGENT_DB_READWRITE_PASSWORD`).
   ESO templates the connection strings (`sslmode=require`; no role in the URL).
 - **Separate from substrate's database** on purpose (decoupled products) — the
   dev CLI (`kagent install`) shares one database between the two.
@@ -439,7 +439,7 @@ grafana-mcp. Upstream ships no migration path, so the upgrade is a **re-install*
 
 Tracked/mirrored in
 [images/kagent/images.yaml](../../infrastructure/images/kagent/images.yaml)
-(mirrored to `ghcr.io/archistrate/images/<name>:<tag>`; the values files reference
+(mirrored to `ghcr.io/senglehardt/images/<name>:<tag>`; the values files reference
 the mirror). Image-pull auth is node-level (kubelet `config.json`), so no
 `imagePullSecrets` are used.
 

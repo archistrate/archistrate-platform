@@ -21,7 +21,7 @@
 #
 # The database credentials are NOT seeded: CNPG generates agentregistry-db-app.
 # dev/prod do NOT use this script (it exits as a no-op there): the same keys
-# live in the AWS Secrets Manager entry archistrate-<env>/agentregistry (shared
+# live in the AWS Secrets Manager entry devenv-<env>/agentregistry (shared
 # ClusterSecretStore).
 #
 # Usage:
@@ -35,7 +35,7 @@ VAULT="agentregistry-local-vault"
 
 if [[ "$ENVIRONMENT" != "kind" ]]; then
   echo "==> agentregistry [$ENVIRONMENT]: nothing to seed — secrets come from AWS Secrets Manager"
-  echo "    entry archistrate-${ENVIRONMENT}/agentregistry (keys: environments/${ENVIRONMENT}/agentregistry/manifests/external-secrets.yaml)."
+  echo "    entry devenv-${ENVIRONMENT}/agentregistry (keys: environments/${ENVIRONMENT}/agentregistry/manifests/external-secrets.yaml)."
   exit 0
 fi
 

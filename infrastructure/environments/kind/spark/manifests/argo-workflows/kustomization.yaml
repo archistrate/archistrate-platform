@@ -8,7 +8,7 @@
 # spark_submit.py runner). This overlay adds:
 #   ConfigMap spark-platform-defaults (defaults.json) — the kind platform
 #   defaults every Argo-submitted SparkApplication starts from:
-#     image ghcr.io/archistrate/images/spark:4.0.4-1, SA `spark`, kind-sized
+#     image ghcr.io/senglehardt/images/spark:4.0.4-1, SA `spark`, kind-sized
 #     driver/executors (512m + 256m overhead, dynamic allocation 1..2),
 #     Iceberg + Delta extensions, `lakehouse` catalog = Polaris (Keycloak
 #     client-credentials via oauth2-server-uri), event logs + streaming
@@ -25,7 +25,7 @@ resources:
   - ../../../../../products/spark/argo-workflows
 images:
   - name: python
-    newName: ghcr.io/archistrate/images/python
+    newName: ghcr.io/senglehardt/images/python
     newTag: "3.13-slim"
 configMapGenerator:
   - name: spark-platform-defaults

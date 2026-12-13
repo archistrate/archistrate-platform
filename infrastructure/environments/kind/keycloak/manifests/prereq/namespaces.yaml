@@ -35,6 +35,6 @@ metadata:
     kubernetes.io/metadata.name: keycloak
     app.kubernetes.io/part-of: keycloak-platform
     app.kubernetes.io/component: data-plane
-    platform.archistrate.dev/trust-bundle: "true"
+    platform.devenv/trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"

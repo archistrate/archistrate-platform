@@ -16,7 +16,7 @@
 # ---------------------------------------------------------------------------
 manager:
   image:
-    repository: "ghcr.io/archistrate/images/opensearch-operator"
+    repository: "ghcr.io/senglehardt/images/opensearch-operator"
     tag: "3.0.0"
     pullPolicy: IfNotPresent
   loglevel: info

@@ -85,7 +85,7 @@ metadata:
   name: spark
   namespace: keycloak
   annotations:
-    platform.archistrate.dev/service-account-realm-roles: "polaris-lakehouse-writer"
+    platform.devenv/service-account-realm-roles: "polaris-lakehouse-writer"
 spec:
   keycloakCRName: keycloak
   realm: platform

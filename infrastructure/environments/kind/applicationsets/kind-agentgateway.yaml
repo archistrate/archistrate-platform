@@ -69,7 +69,7 @@ spec:
           - name: kind-agentgateway-prereq
             namespace: agentgateway-system
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -79,7 +79,7 @@ spec:
           - name: kind-agentgateway-crds
             namespace: agentgateway-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -90,7 +90,7 @@ spec:
           - name: kind-agentgateway-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -101,7 +101,7 @@ spec:
           - name: kind-agentgateway-ui-secrets
             namespace: agentgateway
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -112,7 +112,7 @@ spec:
           - name: kind-agentgateway-controller
             namespace: agentgateway-system
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -124,7 +124,7 @@ spec:
           - name: kind-agentgateway-gateway
             namespace: agentgateway
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -135,7 +135,7 @@ spec:
           - name: kind-agentgateway-jwt-policy
             namespace: agentgateway
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -146,7 +146,7 @@ spec:
           - name: kind-agentgateway-ui
             namespace: agentgateway
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -157,7 +157,7 @@ spec:
           - name: kind-agentgateway-llm-egress
             namespace: agentgateway
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc

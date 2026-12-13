@@ -11,7 +11,7 @@
 installCRDs: true
 
 image:
-  repository: "ghcr.io/archistrate/images/external-secrets"
+  repository: "ghcr.io/senglehardt/images/external-secrets"
   tag: "v2.8.0"
 
 # No imagePullSecrets: registry auth is node-level (kubelet config.json, set by
@@ -27,7 +27,7 @@ image:
 # cert-manager tier first (its ApplicationSet is sync-wave -2, this one -1).
 webhook:
   image:
-    repository: "ghcr.io/archistrate/images/external-secrets"
+    repository: "ghcr.io/senglehardt/images/external-secrets"
     tag: "v2.8.0"
   certManager:
     enabled: true

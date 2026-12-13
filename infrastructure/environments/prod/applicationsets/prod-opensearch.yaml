@@ -10,7 +10,7 @@
 #   wave  0  operator        opensearch-operator chart (CRDs, webhook)
 #   wave  0  keycloak-client product-owned KeycloakOIDCClient (Dashboards SSO),
 #                            lands in `keycloak`
-#   wave  0  secrets         ExternalSecrets (AWS SM archistrate-prod/opensearch via the
+#   wave  0  secrets         ExternalSecrets (AWS SM devenv-prod/opensearch via the
 #                            shared ClusterSecretStore): admin / kibanaserver /
 #                            Dashboards OIDC / LLM-gateway key
 #   wave  0  certificates    cert-manager Certificates (node, admin, config client)
@@ -46,7 +46,7 @@
 #   - prod-agentgateway.yaml    East/West Gateway (MCP routes) + OpenAI LLM
 #                              egress (ML connectors; config Job wave 2)
 #   - prod-kagent.yaml          kagent CRDs + Harness, the OpenAI
-#                              key (AWS SM archistrate-prod/kagent; wave 4 element)
+#                              key (AWS SM devenv-prod/kagent; wave 4 element)
 #   - prod-substrate.yaml       agents' actor identity (Actor JWT issuer) +
 #                               substrate-ca-bundle (agentgateway substrate-idp backend)
 #   - prod-kafka.yaml           `internal` listener, rag-documents, KafkaUser
@@ -54,9 +54,9 @@
 # AWS prerequisites (Terraform, infrastructure/terraform): the dedicated
 # `opensearch` node group (label workload=opensearch, taint
 # dedicated=opensearch:NoSchedule, AL2023 => vm.max_map_count 524288), the S3
-# bucket archistrate-prod-opensearch-snapshots + Pod Identity role for
+# bucket devenv-prod-opensearch-snapshots + Pod Identity role for
 # opensearch/opensearch, and the ECR repos. Secrets: AWS SM entry
-# archistrate-prod/opensearch (keys in manifests/external-secrets.yaml) — there is NO
+# devenv-prod/opensearch (keys in manifests/external-secrets.yaml) — there is NO
 # local seeder on EKS.
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
@@ -96,7 +96,7 @@ spec:
           - name: prod-opensearch-prereq
             namespace: opensearch
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -106,7 +106,7 @@ spec:
           - name: prod-opensearch-operator
             namespace: opensearch-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -120,7 +120,7 @@ spec:
           - name: prod-opensearch-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -131,7 +131,7 @@ spec:
           - name: prod-opensearch-secrets
             namespace: opensearch
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -142,7 +142,7 @@ spec:
           - name: prod-opensearch-certificates
             namespace: opensearch
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -153,7 +153,7 @@ spec:
           - name: prod-opensearch-security
             namespace: opensearch
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -163,7 +163,7 @@ spec:
           - name: prod-opensearch-cluster
             namespace: opensearch
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -176,7 +176,7 @@ spec:
           - name: prod-opensearch-config
             namespace: opensearch
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -188,7 +188,7 @@ spec:
           - name: prod-opensearch-mcp-server
             namespace: opensearch
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -199,7 +199,7 @@ spec:
           - name: prod-opensearch-networking
             namespace: opensearch
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -211,7 +211,7 @@ spec:
           - name: prod-opensearch-agentgateway-mcp
             namespace: opensearch
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -222,7 +222,7 @@ spec:
           - name: prod-opensearch-data-prepper
             namespace: opensearch
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -234,7 +234,7 @@ spec:
           - name: prod-opensearch-kagent
             namespace: kagent
             wave: "4"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc

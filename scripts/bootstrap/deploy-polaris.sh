@@ -17,7 +17,7 @@
 #   token-broker-public.pem   shared by every replica
 #
 # dev/prod do NOT use this script (it exits as a no-op there): the same keys
-# live in the AWS Secrets Manager entry archistrate-<env>/polaris (shared
+# live in the AWS Secrets Manager entry devenv-<env>/polaris (shared
 # ClusterSecretStore).
 #
 # Usage:
@@ -31,7 +31,7 @@ VAULT="polaris-local-vault"
 
 if [[ "$ENVIRONMENT" != "kind" ]]; then
   echo "==> polaris [$ENVIRONMENT]: nothing to seed — secrets come from AWS Secrets Manager"
-  echo "    entry archistrate-${ENVIRONMENT}/polaris (keys: environments/${ENVIRONMENT}/polaris/manifests/external-secrets.yaml)."
+  echo "    entry devenv-${ENVIRONMENT}/polaris (keys: environments/${ENVIRONMENT}/polaris/manifests/external-secrets.yaml)."
   exit 0
 fi
 

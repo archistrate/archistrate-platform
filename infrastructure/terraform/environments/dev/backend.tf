@@ -13,10 +13,10 @@
 
 # terraform {
 #   backend "s3" {
-#     bucket         = "archistrate-terraform-state"
+#     bucket         = "devenv-terraform-state"
 #     key            = "environments/dev/terraform.tfstate"
 #     region         = "us-east-1"
-#     dynamodb_table = "archistrate-terraform-locks"
+#     dynamodb_table = "devenv-terraform-locks"
 #     encrypt        = true
 #   }
 # }

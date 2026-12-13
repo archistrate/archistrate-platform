@@ -17,7 +17,7 @@
 #
 # The OpenSearch client identities are NOT seeded: cert-manager issues them.
 # dev/prod do NOT use this script (it exits as a no-op there): the same keys
-# live in the AWS Secrets Manager entry archistrate-<env>/jaeger (shared
+# live in the AWS Secrets Manager entry devenv-<env>/jaeger (shared
 # ClusterSecretStore).
 #
 # Usage:
@@ -31,7 +31,7 @@ VAULT="jaeger-local-vault"
 
 if [[ "$ENVIRONMENT" != "kind" ]]; then
   echo "==> jaeger [$ENVIRONMENT]: nothing to seed — secrets come from AWS Secrets Manager"
-  echo "    entry archistrate-${ENVIRONMENT}/jaeger (keys: environments/${ENVIRONMENT}/jaeger/manifests/external-secrets.yaml)."
+  echo "    entry devenv-${ENVIRONMENT}/jaeger (keys: environments/${ENVIRONMENT}/jaeger/manifests/external-secrets.yaml)."
   exit 0
 fi
 

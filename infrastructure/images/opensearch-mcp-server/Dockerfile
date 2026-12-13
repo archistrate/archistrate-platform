@@ -27,5 +27,5 @@ ENTRYPOINT ["python", "-m", "mcp_server_opensearch"]
 # --host defaults to loopback; bind all interfaces so the Service can reach it.
 CMD ["--transport", "stream", "--host", "0.0.0.0", "--port", "9900", "--log-format", "json"]
 
-LABEL org.opencontainers.image.source="https://github.com/archistrate/archistrate-platform" \
-      org.opencontainers.image.description="opensearch-mcp-server-py ${MCP_SERVER_VERSION} (archistrate-platform build)"
+LABEL org.opencontainers.image.source="https://github.com/senglehardt/devenv" \
+      org.opencontainers.image.description="opensearch-mcp-server-py ${MCP_SERVER_VERSION} (devenv platform build)"

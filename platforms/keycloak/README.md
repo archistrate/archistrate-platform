@@ -322,7 +322,7 @@ only). The seeded `platform-admin` is in the group too.
 OpenSearch owns the `opensearch-dashboards` `KeycloakOIDCClient` (STANDARD)
 ([environments/kind/opensearch/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/opensearch/manifests/keycloak-client.yaml)).
 Its secret comes through ESO from the same vault key Dashboards reads
-(`opensearch-local-vault` → AWS SM `archistrate-<env>/opensearch`). Dashboards uses
+(`opensearch-local-vault` → AWS SM `devenv-<env>/opensearch`). Dashboards uses
 native OIDC and requests `microprofile-jwt`. The OpenSearch security plugin then
 reads the `groups` claim as backend roles, both for Dashboards users and for any
 Keycloak JWT sent to the REST API, which includes client-credentials agents.
@@ -349,7 +349,7 @@ The realm import adds the five roles, the three groups (`opensearch-admins`,
 | `spark` (spark tier) | SERVICE_ACCOUNT | `polaris-lakehouse-writer` | Polaris catalog principal `service-account-spark` + Kafka principal `spark` |
 
 Roles are declared on the product-owned client with the annotation
-`platform.archistrate.dev/service-account-realm-roles` and applied by the realm-sync
+`platform.devenv/service-account-realm-roles` and applied by the realm-sync
 script (next section).
 
 The `kagent` client is browser-SSO only (STANDARD). kagent **agents** no longer
@@ -387,7 +387,7 @@ KC=(kubectl -n keycloak exec "$POD" -- /opt/keycloak/bin/kcadm.sh)
 The spark tier owns three `KeycloakOIDCClient`s
 ([environments/kind/spark/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/spark/manifests/keycloak-client.yaml));
 their secrets come through ESO from `spark-local-vault` (AWS SM
-`archistrate-<env>/spark` in dev/prod), shared with the in-cluster consumers:
+`devenv-<env>/spark` in dev/prod), shared with the in-cluster consumers:
 
 | Client | Flows | Used for |
 | --- | --- | --- |
@@ -435,7 +435,7 @@ The monitoring tier ([platforms/monitoring](../monitoring/README.md)) owns the
 `grafana` `KeycloakOIDCClient` (STANDARD)
 ([environments/kind/monitoring/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/monitoring/manifests/keycloak-client.yaml)).
 Its secret comes through ESO from the same vault key Grafana reads
-(`monitoring-local-vault` → AWS SM `archistrate-<env>/monitoring`,
+(`monitoring-local-vault` → AWS SM `devenv-<env>/monitoring`,
 `grafana-oidc-client-secret`). Grafana uses native OIDC (`auth.generic_oauth`,
 PKCE, `auto_login`) and requests `microprofile-jwt`; its `role_attribute_path`
 maps the realm roles in `groups`, re-evaluated at every login:
@@ -461,7 +461,7 @@ The jaeger tier ([platforms/jaeger](../jaeger/README.md)) owns the `jaeger`
 ([environments/kind/jaeger/manifests/keycloak-client.yaml](../../infrastructure/environments/kind/jaeger/manifests/keycloak-client.yaml)).
 Its secret comes through ESO from the same vault key `jaeger-oauth2-proxy`
 reads (`jaeger-local-vault` `jaeger-oidc-client-secret` → AWS SM
-`archistrate-<env>/jaeger` `oidc-client-secret`). The Jaeger UI has no
+`devenv-<env>/jaeger` `oidc-client-secret`). The Jaeger UI has no
 authentication of its own, so oauth2-proxy (PKCE, scope `microprofile-jwt`)
 completes the flow and admits only the realm role in `groups`:
 
@@ -484,7 +484,7 @@ owns two `KeycloakOIDCClient`s
 - `agentregistry` — confidential, STANDARD flow, for
   `agentregistry-oauth2-proxy` in front of the UI. Its secret comes through ESO
   from the same vault key the proxy reads (`agentregistry-local-vault`
-  `agentregistry-oidc-client-secret` → AWS SM `archistrate-<env>/agentregistry`
+  `agentregistry-oidc-client-secret` → AWS SM `devenv-<env>/agentregistry`
   `oidc-client-secret`). Redirect URI:
   `https://agentregistry.<host>/oauth2/callback`.
 - `agentregistry-cli` — public, DEVICE flow, for `arctl`
@@ -554,7 +554,7 @@ scripts/bootstrap/sync-keycloak-realm.sh kind             # apply (dev | prod fo
 | `groups[]` (+ `realmRoles`) | create missing groups; grant their realm roles |
 | `scopeMappings[]` (`clientScope`) | map realm roles into client scopes (e.g. `microprofile-jwt` — operator-created clients have `fullScopeAllowed=false`, so without it the `groups` claim is empty) |
 | `users[]` | **kind only** (or `--with-users`): create missing users (password only on create) and add group memberships; dev/prod users come from a federated IdP |
-| client **service accounts** (from `environments/<env>/*/manifests/**/keycloak-client*.yaml`) | for each `KeycloakOIDCClient` whose `loginFlows` contain `SERVICE_ACCOUNT`: grant the realm roles in its `platform.archistrate.dev/service-account-realm-roles` annotation to its service account (and enable the service account if it isn't). Needed because Keycloak 26.7's client admin API v2 (used by the operator) exposes `serviceAccountRoles` **read-only**. Clients not created yet are skipped (re-run later); unknown roles are reported |
+| client **service accounts** (from `environments/<env>/*/manifests/**/keycloak-client*.yaml`) | for each `KeycloakOIDCClient` whose `loginFlows` contain `SERVICE_ACCOUNT`: grant the realm roles in its `platform.devenv/service-account-realm-roles` annotation to its service account (and enable the service account if it isn't). Needed because Keycloak 26.7's client admin API v2 (used by the operator) exposes `serviceAccountRoles` **read-only**. Clients not created yet are skipped (re-run later); unknown roles are reported |
 | client registration, realm settings, deletions | **not managed** — clients are product-owned `KeycloakOIDCClient`s (plus the bootstrap `argocd` client); remove stale roles/groups/grants by hand |
 
 `scripts/argocd/deploy-applicationsets.sh` (and therefore `deploy-argo-cd.sh`)

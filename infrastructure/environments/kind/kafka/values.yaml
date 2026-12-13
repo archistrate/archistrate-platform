@@ -21,10 +21,10 @@ watchNamespaces: [kafka]
 watchAnyNamespace: false
 
 # The controller image is mirrored through GHCR. These fields form
-# ghcr.io/archistrate/images/strimzi-kafka-operator:1.1.0.
+# ghcr.io/senglehardt/images/strimzi-kafka-operator:1.1.0.
 image:
   registry: "ghcr.io"
-  repository: "archistrate/images"
+  repository: "senglehardt/images"
   name: "strimzi-kafka-operator"
   tag: "1.1.0"
 
@@ -51,7 +51,7 @@ operatorNetworkPolicy:
 kafka:
   image:
     registry: "ghcr.io"
-    repository: "archistrate/images"
+    repository: "senglehardt/images"
     name: "strimzi-kafka"
     tagPrefix: "1.1.0"
 

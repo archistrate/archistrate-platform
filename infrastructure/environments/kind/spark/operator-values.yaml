@@ -20,7 +20,7 @@
 # by the prereq bundle (namespaces.create: false).
 # ---------------------------------------------------------------------------
 image:
-  repository: ghcr.io/archistrate/images/spark-kubernetes-operator
+  repository: ghcr.io/senglehardt/images/spark-kubernetes-operator
   tag: "1.0.0"
 
 operatorDeployment:

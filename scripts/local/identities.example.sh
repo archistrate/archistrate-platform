@@ -78,7 +78,7 @@ POLARIS_NAMESPACE="${POLARIS_NAMESPACE:-polaris}"
 KAFKA_NAMESPACE="${KAFKA_NAMESPACE:-kafka}"
 KAFKA_CLUSTER="${KAFKA_CLUSTER:-kafka}"
 KC_CONFIG="/tmp/kcadm-local-identities.config"
-MANAGED_ATTR="platform.archistrate.dev/managed-by"
+MANAGED_ATTR="platform.devenv/managed-by"
 MANAGED_BY="local-identities"
 
 die() { echo "Error: $*" >&2; exit 1; }
@@ -295,7 +295,7 @@ kafka_user() {
 # DECLARATIONS — edit in your untracked copy (scripts/local/identities.sh).
 # Group → access map: infrastructure/IDENTITIES.md §3. Prefer reading secrets
 # from your password manager or the environment over inlining them, e.g.
-#   "$(pass show archistrate/kind/jdoe)"   or   "${JDOE_PASSWORD:?export JDOE_PASSWORD}"
+#   "$(pass show devenv/kind/jdoe)"   or   "${JDOE_PASSWORD:?export JDOE_PASSWORD}"
 # =============================================================================
 
 # Yourself: SSO into every product.

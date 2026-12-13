@@ -48,7 +48,7 @@ cluster:
   # trivially satisfied.
   instances: 2
 
-  imageName: "ghcr.io/archistrate/images/postgresql:18.4"
+  imageName: "ghcr.io/senglehardt/images/postgresql:18.4"
   imagePullPolicy: IfNotPresent
 
   storage:

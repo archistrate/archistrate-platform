@@ -9,7 +9,7 @@
 # namespace-local auth.secretRef).
 #
 # The client secret comes from the SAME AWS Secrets Manager key Grafana reads
-# (archistrate-dev/monitoring property grafana-oidc-client-secret) through the
+# (devenv-dev/monitoring property grafana-oidc-client-secret) through the
 # shared `aws-secrets-manager` ClusterSecretStore — one source of truth.
 #
 # AUTHZ: Grafana requests the built-in optional `microprofile-jwt` scope; its
@@ -40,7 +40,7 @@ spec:
         conversionStrategy: Default
         decodingStrategy: None
         metadataPolicy: None
-        key: archistrate-dev/monitoring
+        key: devenv-dev/monitoring
         property: grafana-oidc-client-secret
 ---
 apiVersion: k8s.keycloak.org/v2alpha1

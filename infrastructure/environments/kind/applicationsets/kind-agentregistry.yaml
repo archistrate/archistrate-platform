@@ -97,7 +97,7 @@ spec:
           - name: kind-agentregistry-prereq
             namespace: agentregistry
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -107,7 +107,7 @@ spec:
           - name: kind-agentregistry-secrets
             namespace: agentregistry
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -120,7 +120,7 @@ spec:
           - name: kind-agentregistry-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -131,7 +131,7 @@ spec:
           - name: kind-agentregistry-db
             namespace: agentregistry
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -143,7 +143,7 @@ spec:
           - name: kind-agentregistry-server
             namespace: agentregistry
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -155,7 +155,7 @@ spec:
           - name: kind-agentregistry-oauth2-proxy
             namespace: agentregistry
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -167,7 +167,7 @@ spec:
           - name: kind-agentregistry-networking
             namespace: agentregistry
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -182,7 +182,7 @@ spec:
           - name: kind-agentregistry-agentgateway
             namespace: agentregistry
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -194,7 +194,7 @@ spec:
           - name: kind-agentregistry-kagent
             namespace: kagent
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -207,7 +207,7 @@ spec:
           - name: kind-agentregistry-monitoring
             namespace: agentregistry
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc

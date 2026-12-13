@@ -4,7 +4,7 @@ variable "cluster_name" {
 }
 
 variable "role_name" {
-  description = "IAM role name (e.g. archistrate-dev-external-secrets)."
+  description = "IAM role name (e.g. devenv-dev-external-secrets)."
   type        = string
 }
 

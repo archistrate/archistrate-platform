@@ -32,7 +32,7 @@ reset_mounts() {
 #export KUBECONFIG=~/.kube/config_kind
 export KUBECONFIG="$HOME/.kube/config_kind"
 
-# Persistent data lives inside the repo at archistrate-platform/local_mount (2 dirs up from
+# Persistent data lives inside the repo at devenv/local_mount (2 dirs up from
 # kind/scripts), bind-mounted into the worker node.
 LOCAL_MOUNT="$(cd "$SCRIPT_DIR/../../local_mount" && pwd)"
 mkdir -p "$LOCAL_MOUNT"

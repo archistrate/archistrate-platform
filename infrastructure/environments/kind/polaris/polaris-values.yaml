@@ -24,7 +24,7 @@
 # expiry and principal existence are still enforced. dev/prod pin the issuer.
 #
 # STORAGE (kind): S3 — bucket `lakehouse` in the platform-shared RustFS (kind
-# S3 stand-in; dev/prod: archistrate-<env>-spark-lakehouse), exactly like dev/prod.
+# S3 stand-in; dev/prod: devenv-<env>-spark-lakehouse), exactly like dev/prod.
 # The server writes Iceberg metadata and VENDS short-lived, table-scoped
 # credentials to engines via STS AssumeRole with a session policy (catalog
 # storageConfigInfo, manifests/config/files/polaris.json). RustFS lets only a
@@ -37,7 +37,7 @@
 replicaCount: 1
 
 image:
-  repository: ghcr.io/archistrate/images/polaris
+  repository: ghcr.io/senglehardt/images/polaris
   tag: "1.8.0"
 
 serviceAccount:

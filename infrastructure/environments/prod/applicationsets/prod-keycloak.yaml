@@ -49,7 +49,7 @@ spec:
             namespace: keycloak-system
             project: prod
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             server: https://kubernetes.default.svc
             valuesRef: values
@@ -59,7 +59,7 @@ spec:
             namespace: keycloak-system
             project: prod
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             server: https://kubernetes.default.svc
             valuesRef: values
@@ -69,7 +69,7 @@ spec:
             namespace: keycloak
             project: prod
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             server: https://kubernetes.default.svc
             valuesRef: values
@@ -81,7 +81,7 @@ spec:
             namespace: keycloak
             project: keycloak-tenant
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             server: https://kubernetes.default.svc
             valuesRef: values
@@ -92,7 +92,7 @@ spec:
             namespace: keycloak
             project: keycloak-tenant
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             server: https://kubernetes.default.svc
             valuesRef: values
@@ -103,7 +103,7 @@ spec:
             namespace: keycloak
             project: keycloak-tenant
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             server: https://kubernetes.default.svc
             valuesRef: values
@@ -115,7 +115,7 @@ spec:
             namespace: keycloak
             project: keycloak-tenant
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             server: https://kubernetes.default.svc
             valuesRef: values
@@ -126,7 +126,7 @@ spec:
             namespace: keycloak
             project: keycloak-tenant
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             server: https://kubernetes.default.svc
             valuesRef: values
@@ -137,7 +137,7 @@ spec:
             namespace: keycloak
             project: keycloak-tenant
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             server: https://kubernetes.default.svc
             valuesRef: values

@@ -2,7 +2,7 @@
 # Polaris storage (dev / EKS, cluster-scoped, wave -2): ONE dedicated
 # StorageClass for the app-owned CNPG database (polaris-db) — dynamic gp3 via
 # the AWS EBS CSI addon, Retain + encrypted. No static PVs, and no lakehouse
-# volume: the lakehouse is the S3 bucket archistrate-dev-spark-lakehouse (Terraform).
+# volume: the lakehouse is the S3 bucket devenv-dev-spark-lakehouse (Terraform).
 # ---------------------------------------------------------------------------
 apiVersion: storage.k8s.io/v1
 kind: StorageClass

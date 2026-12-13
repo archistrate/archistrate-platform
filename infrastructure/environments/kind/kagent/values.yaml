@@ -34,12 +34,12 @@ global:
     - kagent-system
     - kagent
 
-registry: "ghcr.io/archistrate/images"
+registry: "ghcr.io/senglehardt/images"
 tag: "1.0.0"
 
 controller:
   image:
-    registry: "ghcr.io/archistrate/images"
+    registry: "ghcr.io/senglehardt/images"
     repository: "kagent-controller"
     tag: "1.0.0"
   # Mount the rotating Substrate pod-identity certificate (mTLS client identity
@@ -58,7 +58,7 @@ controller:
 
 ui:
   image:
-    registry: "ghcr.io/archistrate/images"
+    registry: "ghcr.io/senglehardt/images"
     repository: "kagent-ui"
     tag: "1.0.0"
   # Lets share-link tools return absolute URLs.
@@ -73,9 +73,9 @@ config:
   # kagent upgrade.
   harnessImages:
     release: "1.0.0"
-    kagent: "ghcr.io/archistrate/images/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf"
-    claude: "ghcr.io/archistrate/images/kagent-claude-harness@sha256:54629b4e47ad08ab931ae815492d2533f4a3dd6ce007eda06863675afb4f99d2"
-    codex: "ghcr.io/archistrate/images/kagent-codex-harness@sha256:7da600c1bc342b31bccb281dd9a48c6bdbf33d80a20f89e69128f052858fe9f3"
+    kagent: "ghcr.io/senglehardt/images/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf"
+    claude: "ghcr.io/senglehardt/images/kagent-claude-harness@sha256:54629b4e47ad08ab931ae815492d2533f4a3dd6ce007eda06863675afb4f99d2"
+    codex: "ghcr.io/senglehardt/images/kagent-codex-harness@sha256:7da600c1bc342b31bccb281dd9a48c6bdbf33d80a20f89e69128f052858fe9f3"
   server:
     auth:
       # The controller trusts the JWT oauth2-proxy forwards (Keycloak SSO). It
@@ -157,7 +157,7 @@ kagent-tools:
   namespaceOverride: "kagent-system"
   tools:
     image:
-      registry: "ghcr.io/archistrate/images"
+      registry: "ghcr.io/senglehardt/images"
       repository: "kagent-tools"
       tag: "0.3.0"
 
@@ -177,7 +177,7 @@ oauth2-proxy:
   namespaceOverride: "kagent-system"
   image:
     registry: "ghcr.io"
-    repository: "archistrate/images/oauth2-proxy"
+    repository: "senglehardt/images/oauth2-proxy"
     tag: "v7.15.6"
   redis:
     enabled: false

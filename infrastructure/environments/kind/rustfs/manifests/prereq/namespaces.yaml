@@ -15,6 +15,6 @@ metadata:
     app.kubernetes.io/part-of: rustfs-platform
     # trust-manager writes platform-ca-bundle here (rustfs-iam Job, kgateway
     # BackendTLSPolicy for the console).
-    platform.archistrate.dev/trust-bundle: "true"
+    platform.devenv/trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"

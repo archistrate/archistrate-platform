@@ -28,7 +28,7 @@ cluster:
 
   # Mirrored PostgreSQL image from GHCR
   # (infrastructure/images/cloudnative-pg-cluster/images.yaml).
-  imageName: "ghcr.io/archistrate/images/postgresql:18.4"
+  imageName: "ghcr.io/senglehardt/images/postgresql:18.4"
   imagePullPolicy: IfNotPresent
 
   storage:

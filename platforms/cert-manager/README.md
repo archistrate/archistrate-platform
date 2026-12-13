@@ -10,7 +10,7 @@ to the namespaces that need to trust it.
 > - Its **own product/tier** (not folded into shared-infra or opensearch), because
 >   it is a cluster-wide dependency any product may consume.
 > - One root of trust: `ClusterIssuer platform-internal-ca`.
-> - One way to trust it: label your namespace `platform.archistrate.dev/trust-bundle: "true"`
+> - One way to trust it: label your namespace `platform.devenv/trust-bundle: "true"`
 >   and mount ConfigMap `platform-ca-bundle` (key `ca.crt`).
 > - First consumer: **OpenSearch** (operator webhook, node HTTP/transport certs,
 >   admin + client certs). See [platforms/opensearch](../opensearch/README.md).
@@ -45,7 +45,7 @@ Bootstrap ClusterRole additions: `cert-manager.io/clusterissuers`,
 `trust.cert-manager.io/bundles` (cluster-scoped CRs).
 
 Images (`infrastructure/images/cert-manager/images.yaml`, mirrored to GHCR for
-kind and to ECR `archistrate-<env>/<image>` for dev/prod): controller, webhook,
+kind and to ECR `devenv-<env>/<image>` for dev/prod): controller, webhook,
 cainjector, startupapicheck, acmesolver (referenced by flag only), trust-manager.
 
 ### dev / prod (EKS) deltas
@@ -55,7 +55,7 @@ ApplicationSets). Following the
 [ADDING-A-PRODUCT dev/prod transforms](../../infrastructure/ADDING-A-PRODUCT.md#adding-a-product-to-devprod-eks--environment-transforms):
 ECR images (node IAM role pull auth, no `imagePullSecrets`); HA — 2 replicas of
 controller/webhook/cainjector/trust-manager with PodDisruptionBudgets
-(`minAvailable: 1`) and a soft zone spread; root CN `archistrate-<env>-platform-internal-ca`.
+(`minAvailable: 1`) and a soft zone spread; root CN `devenv-<env>-platform-internal-ca`.
 cert-manager calls no AWS API, so there is **no Terraform/Pod Identity** change
 beyond its ECR repositories. The root stays an in-cluster self-signed CA (an
 internal trust domain — public hostnames use ACM/CA-signed certs at the
@@ -80,7 +80,7 @@ spec:
 
 - Put Certificates at **wave 0** of your ApplicationSet so RollingSync gates the
   workload on `Ready` (Argo CD built-in health).
-- Clients: label the namespace `platform.archistrate.dev/trust-bundle: "true"` and mount
+- Clients: label the namespace `platform.devenv/trust-bundle: "true"` and mount
   ConfigMap `platform-ca-bundle`.
 - Java/OpenSearch need **PKCS#8** keys (`encoding: PKCS8`).
 - Keep `<env>-cert-manager.yaml` in `applicationSets.include` whenever a consumer is

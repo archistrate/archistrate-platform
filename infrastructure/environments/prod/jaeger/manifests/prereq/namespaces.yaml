@@ -6,7 +6,7 @@
 #           jaeger-oauth2-proxy (Keycloak SSO). No operator and no CRDs, so
 #           there is no jaeger-system namespace (same as polaris).
 #
-# platform.archistrate.dev/trust-bundle: trust-manager writes ConfigMap
+# platform.devenv/trust-bundle: trust-manager writes ConfigMap
 # platform-ca-bundle here; both Jaeger releases verify the OpenSearch REST
 # certificate (platform-internal-ca) with it.
 # ---------------------------------------------------------------------------
@@ -17,6 +17,6 @@ metadata:
   labels:
     kubernetes.io/metadata.name: jaeger
     app.kubernetes.io/part-of: jaeger-platform
-    platform.archistrate.dev/trust-bundle: "true"
+    platform.devenv/trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"

@@ -19,7 +19,7 @@ a cluster rebootstrap.
 | `platform-admin` | human, **kind test user** | `platform` realm | realm import ([kind realm-import.yaml](environments/kind/keycloak/manifests/realm-import.yaml)) | One SSO identity that is admin in every product. Password `change-me-platform-admin`. |
 | `limited-user` | human, **kind test user** | `platform` realm | realm import | Least privilege (only group `agentgateway-ui-users`). Use it to confirm that other products deny or downgrade access. Password `change-me-limited-user`. |
 | Your own users | human | `platform` realm | **you**, with the untracked [local script](#5-the-local-identities-script) | Personal SSO accounts, never in Git. |
-| Product clients (`agentregistry`, `argo-workflows`, `grafana`, `jaeger`, `kagent`, `rustfs`, `spark`, `kafka-app`, …) | machine / SSO client | `platform` realm | each product's `KeycloakOIDCClient` (Argo CD) | Registered applications. Service-account roles come from the annotation `platform.archistrate.dev/service-account-realm-roles` + [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh). |
+| Product clients (`agentregistry`, `argo-workflows`, `grafana`, `jaeger`, `kagent`, `rustfs`, `spark`, `kafka-app`, …) | machine / SSO client | `platform` realm | each product's `KeycloakOIDCClient` (Argo CD) | Registered applications. Service-account roles come from the annotation `platform.devenv/service-account-realm-roles` + [sync-keycloak-realm.sh](../scripts/bootstrap/sync-keycloak-realm.sh). |
 | Your own M2M clients | machine | `platform` realm | Git (`KeycloakOIDCClient`) **or** the local script | Client-credentials identities for workloads or laptop tools. See §6. |
 | kagent agents (Substrate actors) | workload | Agent Substrate | Substrate, automatically per actor | Actor JWTs (`sub=actor/<atespace>/<actor>`). No Keycloak identity. See §7. |
 | MCP servers | workload | the product's namespace | nothing, by default | Usually **no identity of their own**: they forward the caller's token. A server whose backend can't validate tokens gets its own least-privilege credential. See §7.7. |
@@ -191,7 +191,7 @@ kafka_user rag-ingest topic:rag-documents:Write,Describe group:rag-ingest*:Read,
 | Behaviour | Detail |
 | --- | --- |
 | Users | created if missing (password set on create only; `RESET_PASSWORDS=1` resets existing users); email and name kept in sync; groups joined; prints the user's `sub` |
-| M2M clients | confidential, **client credentials only** (no browser or password flow), `fullScopeAllowed=false` like operator clients, explicit secret (stable across rebootstraps, rotated by changing it), realm roles on `service-account-<clientId>`. Tagged `platform.archistrate.dev/managed-by=local-identities`; it **refuses** to modify a client it didn't create (product clients) |
+| M2M clients | confidential, **client credentials only** (no browser or password flow), `fullScopeAllowed=false` like operator clients, explicit secret (stable across rebootstraps, rotated by changing it), realm roles on `service-account-<clientId>`. Tagged `platform.devenv/managed-by=local-identities`; it **refuses** to modify a client it didn't create (product clients) |
 | Polaris principals | created through the management API with the root credentials (`polaris-root-credentials`, or `POLARIS_ROOT_CLIENT_ID`/`_SECRET`). If `polaris.local` doesn't resolve on your machine (remote kind host), run `kubectl -n polaris port-forward svc/polaris 18181:8181` and set `POLARIS_URL=http://127.0.0.1:18181` |
 | Kafka users | ACL-only `KafkaUser` named after the client id (Kafka principal = token `azp`), labelled `app.kubernetes.io/managed-by=local-identities`, applied with `kubectl` and waited on until Ready. It has no Argo CD tracking, so `kind-kafka-cluster` neither shows nor prunes it. It **refuses** to modify a Git-managed KafkaUser. Topics stay central (a `KafkaTopic` in Git). External clients connect to `kafka-oauth.local:443` (TLS passthrough; the `internal` listener only admits listed pods) |
 | Substrate grants | `substrate_grant` resolves the user's `sub` and calls `scripts/substrate/grant-access.sh` (global or one atespace; idempotent) |
@@ -242,7 +242,7 @@ An M2M identity is a **client**, not a user. It exchanges `client_id` and
 
 | Use | Where to declare the client | Why |
 | --- | --- | --- |
-| An in-cluster workload (anything Argo CD deploys) | **Git**: `KeycloakOIDCClient` in the product's `manifests/keycloak-client.yaml`, `loginFlows: [SERVICE_ACCOUNT]`, annotation `platform.archistrate.dev/service-account-realm-roles`, secret shared with the workload via ESO | It must exist on every rebootstrap without you. The workload and Keycloak read one secret. Follow [ADDING-A-PRODUCT.md](ADDING-A-PRODUCT.md) and [AUTH.md §9](AUTH.md#9-adding-a-product--auth-checklist). Example: `spark` ([keycloak-client.yaml](environments/kind/spark/manifests/keycloak-client.yaml)) |
+| An in-cluster workload (anything Argo CD deploys) | **Git**: `KeycloakOIDCClient` in the product's `manifests/keycloak-client.yaml`, `loginFlows: [SERVICE_ACCOUNT]`, annotation `platform.devenv/service-account-realm-roles`, secret shared with the workload via ESO | It must exist on every rebootstrap without you. The workload and Keycloak read one secret. Follow [ADDING-A-PRODUCT.md](ADDING-A-PRODUCT.md) and [AUTH.md §9](AUTH.md#9-adding-a-product--auth-checklist). Example: `spark` ([keycloak-client.yaml](environments/kind/spark/manifests/keycloak-client.yaml)) |
 | A laptop tool, notebook, CI job or external agent | **local script** `m2m_client` | Personal, not shared, recreated by re-running the script |
 
 Avoid `DIRECT_GRANT` (username/password to token) for new clients. People on a
@@ -856,7 +856,7 @@ bypassed (§7.5, step 1).
   the corporate IdP (identity brokering or LDAP federation, see
   [AUTH.md §0.1](AUTH.md#where-a-domain-controller-or-corporate-idp-would-plug-in))
   and map its groups to the same realm groups. The products don't change.
-- **Break-glass** passwords come from AWS Secrets Manager (`archistrate-<env>/<product>`)
+- **Break-glass** passwords come from AWS Secrets Manager (`devenv-<env>/<product>`)
   through ESO, never from Git.
 - **The local script works** (`scripts/local/identities.sh dev` with
   `KUBECONFIG`), but treat it as an emergency or bootstrap tool there. Workload

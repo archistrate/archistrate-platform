@@ -26,7 +26,7 @@
 #                              whose loginFlows contain SERVICE_ACCOUNT:
 #                              grant the realm roles listed in the client's
 #                              annotation
-#                                platform.archistrate.dev/service-account-realm-roles
+#                                platform.devenv/service-account-realm-roles
 #                              (comma/space separated) to its service-account
 #                              user — the CRD's spec.client.serviceAccountRoles
 #                              is read-only in Keycloak 26.7's client admin API
@@ -280,7 +280,7 @@ elif [[ "$n" != "0" ]]; then
 fi
 
 # --- 5) client service accounts (product-owned KeycloakOIDCClients) -------------
-SA_ROLES_ANNOTATION="platform.archistrate.dev/service-account-realm-roles"
+SA_ROLES_ANNOTATION="platform.devenv/service-account-realm-roles"
 CLIENTS_DIR="${CLIENTS_DIR:-$REPO_ROOT/infrastructure/environments/$ENVIRONMENT}"
 echo "--> client service accounts"
 live_roles="$(kc get roles -r "$REALM" --fields name)"

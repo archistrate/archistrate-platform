@@ -6,7 +6,7 @@
 #
 # dev differs from kind:
 #   * image pulled from the ECR mirror (not GHCR) — repo/account are the
-#     placeholder archistrate-dev ECR registry until the real account is wired.
+#     placeholder devenv-dev ECR registry until the real account is wired.
 #   * NO imagePullSecrets: on EKS the node IAM role carries AmazonEC2Container
 #     RegistryReadOnly, so image pulls from ECR are authenticated at the node.
 #   * the controller ServiceAccount carries an EKS Pod Identity association
@@ -17,7 +17,7 @@
 installCRDs: true
 
 image:
-  repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/external-secrets"
+  repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/external-secrets"
   tag: "v2.8.0"
 
 # EKS Pod Identity: keep the chart's ServiceAccount name stable so the Terraform
@@ -37,7 +37,7 @@ serviceAccount:
 # cert-manager tier first (its ApplicationSet is sync-wave -2, this one -1).
 webhook:
   image:
-    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/external-secrets"
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/external-secrets"
     tag: "v2.8.0"
   certManager:
     enabled: true

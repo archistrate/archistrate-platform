@@ -22,7 +22,7 @@
 replicaCount: 3
 
 image:
-  repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/polaris
+  repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/polaris
   tag: "1.8.0"
 
 serviceAccount:

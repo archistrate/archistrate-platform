@@ -5,7 +5,7 @@
 # the Keycloak operator reconciles clients.
 #
 # The client secret comes from the SAME AWS Secrets Manager property
-# oauth2-proxy reads (archistrate-dev/jaeger oidc-client-secret) through the shared
+# oauth2-proxy reads (devenv-dev/jaeger oidc-client-secret) through the shared
 # `aws-secrets-manager` ClusterSecretStore — one source of truth.
 #
 # AUTHZ: Jaeger has no per-trace permissions; oauth2-proxy admits ONLY holders
@@ -33,7 +33,7 @@ spec:
         conversionStrategy: Default
         decodingStrategy: None
         metadataPolicy: None
-        key: archistrate-dev/jaeger
+        key: devenv-dev/jaeger
         property: oidc-client-secret
 ---
 apiVersion: k8s.keycloak.org/v2alpha1

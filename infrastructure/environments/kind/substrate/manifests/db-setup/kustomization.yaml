@@ -10,5 +10,5 @@ resources:
   - ../../../../../products/substrate/db-setup
 images:
   - name: postgresql
-    newName: ghcr.io/archistrate/images/postgresql
+    newName: ghcr.io/senglehardt/images/postgresql
     newTag: "18.4"

@@ -262,7 +262,7 @@ events into Workflows.
 | | kind | dev / prod |
 | --- | --- | --- |
 | Endpoint | `https://events.argo.local/trigger` | `https://events.dev.example.com/trigger` / `https://events.example.com/trigger` |
-| Token source | local dev `Secret` `argo-events-webhook-auth` (`change-me-argo-events-webhook-token`) — **local only, public in Git** | ESO `ExternalSecret` `argo-events-webhook-auth` from AWS Secrets Manager `archistrate-<env>/argo-workflows` key `webhook-token` (synced before the EventSource) |
+| Token source | local dev `Secret` `argo-events-webhook-auth` (`change-me-argo-events-webhook-token`) — **local only, public in Git** | ESO `ExternalSecret` `argo-events-webhook-auth` from AWS Secrets Manager `devenv-<env>/argo-workflows` key `webhook-token` (synced before the EventSource) |
 | Before first sync | nothing | add `webhook-token` to the AWS SM secret, or the EventSource never becomes Healthy and RollingSync stalls before networking |
 
 Further hardening when a Sensor is added:
@@ -338,7 +338,7 @@ user gets **no access**, the same model as Argo CD (`argocd-admins` /
 | Issuer | `https://iam.local/realms/platform` (CoreDNS rewrite in-cluster) | `https://iam.dev.example.com/realms/platform` / `https://iam.example.com/realms/platform` |
 | UI | `https://workflows.argo.local/argo-workflows` | `https://workflows.dev.example.com/argo-workflows` / `https://workflows.example.com/argo-workflows` |
 | TLS | `insecureSkipVerify: true` (self-signed kgateway cert) | CA-signed, `insecureSkipVerify: false` |
-| Client secret | local dev `Secret`s (`change-me-argo-workflows-oidc-client-secret`) in both namespaces — must match | ESO from AWS Secrets Manager `archistrate-<env>/argo-workflows` key `oidc-client-secret` into **both** `argo-workflows-oidc-client` (keycloak) and `argo-server-sso` |
+| Client secret | local dev `Secret`s (`change-me-argo-workflows-oidc-client-secret`) in both namespaces — must match | ESO from AWS Secrets Manager `devenv-<env>/argo-workflows` key `oidc-client-secret` into **both** `argo-workflows-oidc-client` (keycloak) and `argo-server-sso` |
 | Test user | `platform-admin` / `change-me-platform-admin` (member of `argo-workflows-admins`) | federate/assign real users to `argo-workflows-admins` |
 
 > **Existing realms.** `KeycloakRealmImport` only **creates** a realm — it does
@@ -398,7 +398,7 @@ useStaticCredentials: false
 artifactRepository:
   archiveLogs: false
   s3:
-    bucket: archistrate-<env>-argo-workflows-artifacts
+    bucket: devenv-<env>-argo-workflows-artifacts
     endpoint: s3.amazonaws.com
     region: us-east-1
     insecure: false

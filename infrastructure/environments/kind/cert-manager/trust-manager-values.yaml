@@ -10,7 +10,7 @@
 replicaCount: 1
 
 image:
-  repository: "ghcr.io/archistrate/images/trust-manager"
+  repository: "ghcr.io/senglehardt/images/trust-manager"
   tag: "v0.25.0"
 
 # No public-CA package: bundles carry ONLY the platform CA (no useDefaultCAs),

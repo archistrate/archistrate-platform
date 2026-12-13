@@ -55,7 +55,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp-server
-          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/opensearch-mcp-server:0.12.0
+          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/opensearch-mcp-server:0.12.0
           imagePullPolicy: IfNotPresent
           # Image default CMD: --transport stream --host 0.0.0.0 --port 9900
           # (Streamable HTTP at /mcp).
@@ -110,7 +110,7 @@ spec:
             - { name: tmp, mountPath: /tmp }
       volumes:
         # trust-manager Bundle platform-ca-bundle (namespace opts in via the
-        # platform.archistrate.dev/trust-bundle label).
+        # platform.devenv/trust-bundle label).
         - name: platform-ca
           configMap:
             name: platform-ca-bundle

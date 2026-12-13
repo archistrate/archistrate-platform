@@ -20,14 +20,14 @@ spec:
     server: https://kubernetes.default.svc
     namespace: kagent
   sources:
-    - repoURL: https://github.com/archistrate/archistrate-platform.git
+    - repoURL: https://github.com/senglehardt/devenv.git
       targetRevision: main
       path: infrastructure/charts/kagent
       helm:
         releaseName: kagent
         valueFiles:
           - $values/infrastructure/environments/kind/kagent/values.yaml
-    - repoURL: https://github.com/archistrate/archistrate-platform.git
+    - repoURL: https://github.com/senglehardt/devenv.git
       targetRevision: main
       ref: values
   syncPolicy:

@@ -19,7 +19,7 @@ metadata:
 spec:
   description: "kind environment (postgres, ...)."
   sourceRepos:
-    - https://github.com/archistrate/archistrate-platform.git
+    - https://github.com/senglehardt/devenv.git
   destinations:
     # argocd: where the app-of-apps creates child Application CRs.
     - server: https://kubernetes.default.svc

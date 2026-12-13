@@ -6,8 +6,8 @@
 # ECR), so NO imagePullSecrets here.
 #
 # The chart assembles images as `{image.registry}/{repository}:{tag}`:
-#   controller -> .../archistrate-dev/agentgateway-controller:v1.7.0
-#   proxy      -> .../archistrate-dev/agentgateway:v1.7.0
+#   controller -> .../devenv-dev/agentgateway-controller:v1.7.0
+#   proxy      -> .../devenv-dev/agentgateway:v1.7.0
 # proxy.image.tag MUST be set explicitly: the controller injects the proxy image
 # into each provisioned Gateway via AGW_PROXY_IMAGE_*; an empty tag falls back to
 # the upstream default (bypassing the mirror).
@@ -15,7 +15,7 @@
 
 # Shared registry default for every image the chart renders (the ECR mirror).
 image:
-  registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev
+  registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev
   pullPolicy: IfNotPresent
 
 controller:

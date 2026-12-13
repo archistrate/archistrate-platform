@@ -43,7 +43,7 @@ spec:
           - name: kind-postgres-prereq
             namespace: cnpg-system
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -53,7 +53,7 @@ spec:
           - name: kind-postgres-operator
             namespace: cnpg-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -67,7 +67,7 @@ spec:
           - name: kind-postgres-barman-cloud
             namespace: cnpg-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc

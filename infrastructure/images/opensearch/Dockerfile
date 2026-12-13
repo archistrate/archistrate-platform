@@ -34,5 +34,5 @@ RUN set -eux; \
     fi; \
     ./bin/opensearch-plugin list
 
-LABEL org.opencontainers.image.source="https://github.com/archistrate/archistrate-platform" \
-      org.opencontainers.image.description="OpenSearch ${OPENSEARCH_VERSION} + repository-s3 + prometheus-exporter (archistrate-platform build)"
+LABEL org.opencontainers.image.source="https://github.com/senglehardt/devenv" \
+      org.opencontainers.image.description="OpenSearch ${OPENSEARCH_VERSION} + repository-s3 + prometheus-exporter (devenv platform build)"

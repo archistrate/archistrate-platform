@@ -1,5 +1,5 @@
 variable "name_prefix" {
-  description = "Resource name prefix (e.g. archistrate-dev)."
+  description = "Resource name prefix (e.g. devenv-dev)."
   type        = string
 }
 

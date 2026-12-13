@@ -10,7 +10,7 @@
 
 global:
   # --- shared across ALL environments (generic defaults) ---
-  repoURL: "https://github.com/archistrate/archistrate-platform.git"
+  repoURL: "https://github.com/senglehardt/devenv.git"
   destinationServer: "https://kubernetes.default.svc"
   # Git revision the self-managed app-of-applicationsets tracks (below).
   # deploy-argo-cd.sh overrides via --set global.targetRevision=<branch>.

@@ -220,7 +220,7 @@ spec:
 ---
 # JWKS of substrate's actor-identity issuer, verified with the
 # substrate-ca-bundle ConfigMap trust-manager copies into this namespace
-# (label platform.archistrate.dev/substrate-trust-bundle, prereq/namespaces.yaml).
+# (label platform.devenv/substrate-trust-bundle, prereq/namespaces.yaml).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayBackend
 metadata:

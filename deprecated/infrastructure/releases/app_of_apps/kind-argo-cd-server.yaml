@@ -24,14 +24,14 @@ spec:
     server: https://kubernetes.default.svc
     namespace: argocd
   sources:
-    - repoURL: https://github.com/archistrate/archistrate-platform.git
+    - repoURL: https://github.com/senglehardt/devenv.git
       targetRevision: main
       path: infrastructure/charts/argo-cd
       helm:
         releaseName: argocd
         valueFiles:
           - $values/infrastructure/environments/kind/deprecated/argo-cd/server-values.yaml
-    - repoURL: https://github.com/archistrate/archistrate-platform.git
+    - repoURL: https://github.com/senglehardt/devenv.git
       targetRevision: main
       ref: values
   syncPolicy:

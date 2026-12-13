@@ -53,7 +53,7 @@ spec:
           - name: prod-cert-manager-prereq
             namespace: cert-manager
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -63,7 +63,7 @@ spec:
           - name: prod-cert-manager-cert-manager
             namespace: cert-manager
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -75,7 +75,7 @@ spec:
           - name: prod-cert-manager-trust-manager
             namespace: cert-manager
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -87,7 +87,7 @@ spec:
           - name: prod-cert-manager-pki
             namespace: cert-manager
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc

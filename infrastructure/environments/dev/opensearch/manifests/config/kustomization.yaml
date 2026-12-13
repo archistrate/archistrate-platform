@@ -32,7 +32,7 @@ resources:
   - ../../../../../products/opensearch/config-job
 images:
   - name: python
-    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/python
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/python
     newTag: "3.13-slim"
 configMapGenerator:
   - name: opensearch-config-payloads

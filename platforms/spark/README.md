@@ -42,7 +42,7 @@ generic tables, on a shared volume (kind) or S3 (EKS).
 | Spark History Server + Keycloak SSO | ✅ verified (scripted login) | ✅ 2–3 replicas + PDB | [history-server.yaml](../../infrastructure/environments/kind/spark/manifests/history-server.yaml) |
 | Spark Connect + Keycloak JWT/RBAC at kgateway | ✅ verified (element commented out by default) | ✅ enabled | [spark-connect/](../../infrastructure/environments/kind/spark/manifests/spark-connect) |
 | Metrics: drivers, executors, streaming, operator | PodMonitors + Grafana dashboards ✅ (optional: needs the monitoring tier) | same (in-cluster monitoring tier) | [monitoring/](../../infrastructure/environments/kind/spark/manifests/monitoring) |
-| Lakehouse storage | bucket `lakehouse` in the shared [RustFS](../rustfs/README.md) (S3A; web identity, Polaris-vended credentials for Iceberg) | S3 `archistrate-<env>-spark-lakehouse` (Pod Identity + vended credentials) | [rustfs iam.yaml](../../infrastructure/environments/kind/rustfs/manifests/iam.yaml), Terraform |
+| Lakehouse storage | bucket `lakehouse` in the shared [RustFS](../rustfs/README.md) (S3A; web identity, Polaris-vended credentials for Iceberg) | S3 `devenv-<env>-spark-lakehouse` (Pod Identity + vended credentials) | [rustfs iam.yaml](../../infrastructure/environments/kind/rustfs/manifests/iam.yaml), Terraform |
 | Executor capacity | kind workers | dedicated **Spot** node group, scale from zero, decommissioning | Terraform `node_groups.spark` |
 | Argo CD health for `SparkApplication` | Lua (transition-history aware) | same | [bootstrap/values.yaml](../../infrastructure/bootstrap/values.yaml) |
 
@@ -140,7 +140,7 @@ sequenceDiagram
 
 ### Lakehouse layout
 
-| Path (kind `s3[a]://lakehouse/…` in RustFS, EKS `s3[a]://archistrate-<env>-spark-lakehouse/…`) | Content |
+| Path (kind `s3[a]://lakehouse/…` in RustFS, EKS `s3[a]://devenv-<env>-spark-lakehouse/…`) | Content |
 | --- | --- |
 | `warehouse/<ns>/<table>` | Iceberg tables (Polaris default base location) |
 | `delta/<ns>/<table>` | Delta tables (explicit LOCATION — Polaris requires it) |
@@ -217,7 +217,7 @@ lakehouse/S3.
 
 ```bash
 TOKEN=$(scripts/spark/spark-connect-token.sh)           # device login; needs spark-connect-user
-export GRPC_DEFAULT_SSL_ROOTS_FILE_PATH="${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls/tls.crt"     # kind self-signed gateway cert only
+export GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=$PWD/tls.crt     # kind self-signed gateway cert only
 pyspark --remote "sc://spark-connect.local:443/;use_ssl=true;token=$TOKEN"
 ```
 

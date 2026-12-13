@@ -29,7 +29,7 @@ resources:
   - ../../../../../products/opensearch/config-job
 images:
   - name: python
-    newName: ghcr.io/archistrate/images/python
+    newName: ghcr.io/senglehardt/images/python
     newTag: "3.13-slim"
 configMapGenerator:
   - name: opensearch-config-payloads

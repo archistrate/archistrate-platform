@@ -20,7 +20,7 @@ global:
   domain: cd.argo.local
   # Mirrored Argo CD image — applies to controller/server/repo-server/applicationset/notifications.
   image:
-    repository: "ghcr.io/archistrate/images/argo-cd"
+    repository: "ghcr.io/senglehardt/images/argo-cd"
     tag: "v3.5.1"
   imagePullSecrets:
     - name: ghcr-pull-secret

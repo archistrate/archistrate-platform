@@ -3,7 +3,7 @@
   "name": "platform-rag",
   "body": {
     "_meta": {
-      "managed_by": "opensearch-config Job (archistrate-platform GitOps)"
+      "managed_by": "opensearch-config Job (devenv GitOps)"
     },
     "index_patterns": [
       "rag-*"

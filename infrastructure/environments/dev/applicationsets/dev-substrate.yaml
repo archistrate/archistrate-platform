@@ -16,7 +16,7 @@
 #    1 pod certificate controller; substrate-db (CNPG); NetworkPolicies
 #    2 db-setup Sync-hook Job (upstream setup.sql); atelet (substrate-atelet)
 #    3 control plane (substrate chart, atelet.enabled=false, rustfs disabled)
-# Snapshots: S3 bucket archistrate-dev-substrate-snapshots (Terraform).
+# Snapshots: S3 bucket devenv-dev-substrate-snapshots (Terraform).
 #
 # CROSS-TIER PREREQUISITES: postgres (shared CNPG operator), external-secrets
 # (ESO), keycloak (client CR), agentgateway (its mirrored v1.7.0 image is the
@@ -57,7 +57,7 @@ spec:
           - name: dev-substrate-prereq
             namespace: ate-system
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -69,7 +69,7 @@ spec:
           - name: dev-substrate-crds
             namespace: ate-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -80,7 +80,7 @@ spec:
           - name: dev-substrate-secrets
             namespace: ate-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -93,7 +93,7 @@ spec:
           - name: dev-substrate-bootstrap
             namespace: ate-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -103,7 +103,7 @@ spec:
           - name: dev-substrate-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -112,12 +112,12 @@ spec:
             path: infrastructure/environments/dev/substrate/manifests
             directoryInclude: keycloak-client.yaml
           # trust-manager Bundle: service-DNS CA roots (published by bootstrap) ->
-          # namespaces labelled platform.archistrate.dev/substrate-trust-bundle (actor-JWT
+          # namespaces labelled platform.devenv/substrate-trust-bundle (actor-JWT
           # verifiers fetching substrate's JWKS over TLS).
           - name: dev-substrate-trust-bundle
             namespace: cert-manager
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -129,7 +129,7 @@ spec:
           - name: dev-substrate-podcert
             namespace: podcertificate-controller-system
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -142,7 +142,7 @@ spec:
           - name: dev-substrate-db
             namespace: ate-system
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -154,7 +154,7 @@ spec:
           - name: dev-substrate-networking
             namespace: ate-system
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -166,7 +166,7 @@ spec:
           - name: dev-substrate-db-setup
             namespace: ate-system
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -177,7 +177,7 @@ spec:
           - name: dev-substrate-atelet
             namespace: ate-system
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -190,7 +190,7 @@ spec:
           - name: dev-substrate-control-plane
             namespace: ate-system
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc

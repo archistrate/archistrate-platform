@@ -34,7 +34,7 @@ spec:
   replicas: 1
   # Kubelet-pulled (node-level GHCR auth), so the mirror works on kind. Same
   # release as the substrate tier (images/substrate/images.yaml).
-  workerImage: ghcr.io/archistrate/images/ateworker-gvisor:v1.0.1
+  workerImage: ghcr.io/senglehardt/images/ateworker-gvisor:v1.0.1
   sandboxClasses:
     - name: gvisor
       configRef:

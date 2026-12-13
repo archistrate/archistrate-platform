@@ -10,5 +10,5 @@ resources:
   - ../../../../../products/substrate/db-setup
 images:
   - name: postgresql
-    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/postgresql
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/postgresql
     newTag: "18.4"

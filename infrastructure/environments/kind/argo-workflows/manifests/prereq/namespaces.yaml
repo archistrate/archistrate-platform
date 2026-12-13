@@ -14,6 +14,6 @@ metadata:
   labels:
     kubernetes.io/metadata.name: argo-workflows-system
     app.kubernetes.io/part-of: argo-workflows-platform
-    platform.archistrate.dev/trust-bundle: "true"
+    platform.devenv/trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"

@@ -79,7 +79,7 @@ spec:
           - name: kind-polaris-prereq
             namespace: polaris
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -89,7 +89,7 @@ spec:
           - name: kind-polaris-secrets
             namespace: polaris
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -102,7 +102,7 @@ spec:
           - name: kind-polaris-rustfs-credentials
             namespace: polaris
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -113,7 +113,7 @@ spec:
           - name: kind-polaris-db
             namespace: polaris
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -126,7 +126,7 @@ spec:
           - name: kind-polaris-bootstrap
             namespace: polaris
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -136,7 +136,7 @@ spec:
           - name: kind-polaris-server
             namespace: polaris
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -149,7 +149,7 @@ spec:
           - name: kind-polaris-config
             namespace: polaris
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -159,7 +159,7 @@ spec:
           - name: kind-polaris-networking
             namespace: polaris
             wave: "4"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -171,7 +171,7 @@ spec:
           - name: kind-polaris-monitoring
             namespace: polaris
             wave: "4"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc

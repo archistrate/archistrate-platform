@@ -23,10 +23,10 @@ extraEnvs:
     value: "4000"
 
 # The controller image is mirrored to ECR. These fields form
-# 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/strimzi-kafka-operator:1.1.0.
+# 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/strimzi-kafka-operator:1.1.0.
 image:
   registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com"
-  repository: "archistrate-prod"
+  repository: "devenv-prod"
   name: "strimzi-kafka-operator"
   tag: "1.1.0"
 
@@ -60,7 +60,7 @@ operatorNetworkPolicy:
 kafka:
   image:
     registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com"
-    repository: "archistrate-prod"
+    repository: "devenv-prod"
     name: "strimzi-kafka"
     tagPrefix: "1.1.0"
 

@@ -13,7 +13,7 @@ image:
   # Registry host only (the chart rejects a path here); the mirror path goes in
   # repository. Tag = chart appVersion (images/substrate/images.yaml).
   registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-  repository: archistrate-dev
+  repository: devenv-dev
   tag: v1.0.1
 
 # The ServiceAccount allowed to request postgres login certificates (unused

@@ -4,13 +4,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# Fail before deleting anything: deploy-argo-cd.sh (run at the end) requires it.
-if [[ -z "${ARGOCD_REPO_TOKEN:-}" && "${ARGOCD_REPO_PUBLIC:-0}" != "1" ]]; then
-    echo "Error: ARGOCD_REPO_TOKEN is not set (fine-grained, read-only token for the GitOps repo;" >&2
-    echo "       or ARGOCD_REPO_PUBLIC=1 for a public repo). See scripts/bootstrap/deploy-argo-cd.sh." >&2
-    exit 1
-fi
-
 # sed in-place flags differ between BSD (macOS) and GNU (Linux)
 if [[ "$OSTYPE" == "darwin"* ]]; then
     SED_I_BAK=(-i '.bak')
@@ -41,7 +34,7 @@ reset_mounts() {
 #export KUBECONFIG=~/.kube/config_kind
 export KUBECONFIG="$HOME/.kube/config_kind"
 
-# Persistent data lives inside the repo at archistrate-platform/local_mount (2 dirs up from
+# Persistent data lives inside the repo at devenv/local_mount (2 dirs up from
 # kind/scripts), bind-mounted into the worker node.
 LOCAL_MOUNT="$(cd "$SCRIPT_DIR/../../local_mount" && pwd)"
 mkdir -p "$LOCAL_MOUNT"

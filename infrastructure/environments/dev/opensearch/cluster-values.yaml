@@ -24,7 +24,7 @@
 #     its replica in different AZs.
 #   - Storage: dynamic gp3 (manifests/prereq/storage.yaml), Retain for data.
 #   - Snapshots: S3 repository `platform-s3` (Terraform bucket
-#     archistrate-dev-opensearch-snapshots, EKS Pod Identity role for SA
+#     devenv-dev-opensearch-snapshots, EKS Pod Identity role for SA
 #     opensearch/opensearch); the schedule is the snapshot-management policy
 #     in manifests/config/files/50-*.
 #   - Images: ECR mirror; real hostnames (*.dev.example.com), no TLS skips.
@@ -51,7 +51,7 @@ cluster:
     # Platform-built image (infrastructure/images/opensearch): upstream +
     # repository-s3 + prometheus-exporter. Rendered as <image>:<version>, so the
     # image tag IS the version.
-    image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/opensearch
+    image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/opensearch
     version: "3.9.0"
     imagePullPolicy: IfNotPresent
     serviceName: opensearch
@@ -91,7 +91,7 @@ cluster:
       - name: platform-s3
         type: s3
         settings:
-          bucket: archistrate-dev-opensearch-snapshots
+          bucket: devenv-dev-opensearch-snapshots
           base_path: opensearch
     additionalConfig:
       # --- ML Commons / AI (remote models only; data nodes carry the ml role) --
@@ -127,7 +127,7 @@ cluster:
         effect: NoSchedule
 
   initHelper:
-    image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/busybox
+    image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/busybox
     version: "1.37.0"
     resources:
       requests: { cpu: 10m, memory: 16Mi }
@@ -255,7 +255,7 @@ cluster:
 
   dashboards:
     enable: true
-    image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/opensearch-dashboards
+    image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/opensearch-dashboards
     version: "3.9.0"
     imagePullPolicy: IfNotPresent
     replicas: 2

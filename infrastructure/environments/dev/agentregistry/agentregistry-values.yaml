@@ -30,7 +30,7 @@ fullnameOverride: agentregistry
 image:
   # ECR mirror (images/agentregistry/images.yaml); tag pinned explicitly.
   registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-  repository: archistrate-dev
+  repository: devenv-dev
   name: agentregistry-server
   tag: "v0.4.0"
   pullPolicy: IfNotPresent

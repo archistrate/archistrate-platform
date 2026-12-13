@@ -177,7 +177,7 @@ module "alertmanager_role" {
   depends_on = [module.eks_addons]
 }
 
-# --- External Secrets Operator -> AWS Secrets Manager (archistrate-dev/*) ---------
+# --- External Secrets Operator -> AWS Secrets Manager (devenv-dev/*) ---------
 data "aws_iam_policy_document" "external_secrets" {
   statement {
     sid       = "ReadEnvSecrets"

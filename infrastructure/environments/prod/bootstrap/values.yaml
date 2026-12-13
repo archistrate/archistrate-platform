@@ -18,7 +18,7 @@ global:
   domain: argocd.example.com
   # Mirrored Argo CD image (ECR). Keep the tag on the Argo CD chart appVersion.
   image:
-    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/argo-cd"
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/argo-cd"
     tag: "v3.5.2"
 
 # Deploy the full product set on prod. Empty include = ALL files under
@@ -158,7 +158,7 @@ argo-cd:
     secret:
       # PLACEHOLDER: seed the OIDC client secret so the config above resolves
       # $oidc.keycloak.clientSecret. In prod this MUST be sourced from AWS
-      # Secrets Manager (archistrate-prod/keycloak operator-client / a dedicated
+      # Secrets Manager (devenv-prod/keycloak operator-client / a dedicated
       # argocd-oidc entry) — either injected at bootstrap time by
       # deploy-argo-cd.sh or materialised into argocd-secret via an ESO
       # ExternalSecret — NOT committed. Must match the `argocd` client secret in

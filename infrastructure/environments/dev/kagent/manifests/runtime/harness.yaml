@@ -7,7 +7,7 @@
 # Go ADK runtime image from the release catalog (config.harnessImages).
 #
 # Snapshots (suspended/checkpointed agent state) go under kagent's own prefix of
-# the substrate snapshot bucket. dev: the S3 bucket `archistrate-dev-substrate-snapshots`
+# the substrate snapshot bucket. dev: the S3 bucket `devenv-dev-substrate-snapshots`
 # (Terraform modules/platform, substrate_snapshots_bucket; name TBD — keep in
 # sync with substrate-values.yaml and the Terraform output). Substrate addresses snapshot locations as
 # gs://<bucket>/<prefix>/ for BOTH the GCS and the S3 backend. Requires the
@@ -26,4 +26,4 @@ spec:
     workerPoolRef:
       name: kagent-default
     snapshotPolicy:
-      location: gs://archistrate-dev-substrate-snapshots/kagent/
+      location: gs://devenv-dev-substrate-snapshots/kagent/

@@ -28,9 +28,8 @@
 # Kubeconfig: an exported KUBECONFIG wins (e.g. ~/.kube/config-remote); else
 # ~/.kube/config_kind (kind) or ~/.kube/config.
 # Prereqs: a running cluster + helm/kubectl/yq. For private-mirror image pulls
-# export GHCR_USER + GHCR_TOKEN. The GitOps repo is private, so ARGOCD_REPO_TOKEN
-# (fine-grained, read-only; + optional ARGOCD_REPO_USER) is REQUIRED; the script
-# fails without it. Set ARGOCD_REPO_PUBLIC=1 only for a public repo.
+# export GHCR_USER + GHCR_TOKEN. For a PRIVATE GitOps repo, also export
+# ARGOCD_REPO_TOKEN (+ ARGOCD_REPO_USER), or reuse the GHCR/GITHUB values above.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -69,6 +68,8 @@ else
 fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
+LOGIN_USER="${GHCR_USER:-${GITHUB_ACTOR:-}}"
+LOGIN_TOKEN="${GHCR_TOKEN:-${GITHUB_TOKEN:-}}"
 TARGET_REVISION="${ARGOCD_TARGET_REVISION:-}"
 
 echo "Environment : $ENVIRONMENT"
@@ -90,31 +91,22 @@ kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 # and the first sync waited for the next retry — ~6 min with nothing deploying.
 REPO_URL="${ARGOCD_REPO_URL:-$(yq -r '.global.repoURL // ""' "$VALUES_FILE" 2>/dev/null)}"
 [[ -z "$REPO_URL" || "$REPO_URL" == "null" ]] && REPO_URL="$(yq -r '.global.repoURL // ""' "$CHART/values.yaml" 2>/dev/null)"
-REPO_USER="${ARGOCD_REPO_USER:-git}"
-REPO_TOKEN="${ARGOCD_REPO_TOKEN:-}"
-# No GHCR/GITHUB token fallback: the archistrate org rejects classic PATs that
-# live over 366 days, so a reused GHCR PAT fails Git reads only after Argo CD is up.
-if [[ "${ARGOCD_REPO_PUBLIC:-0}" == "1" ]]; then
-  echo "==> ARGOCD_REPO_PUBLIC=1: no Argo CD repo credential created (public GitOps repo)."
-elif [[ -z "$REPO_URL" || "$REPO_URL" == "null" ]]; then
-  echo "Error: could not resolve global.repoURL from $VALUES_FILE or $CHART/values.yaml." >&2
-  exit 1
-elif [[ -z "$REPO_TOKEN" ]]; then
-  echo "Error: ARGOCD_REPO_TOKEN is not set." >&2
-  echo "  Export a fine-grained, read-only token (owner archistrate, Contents: read, <= 366 days)" >&2
-  echo "  for $REPO_URL, or set ARGOCD_REPO_PUBLIC=1 if the repo is public." >&2
-  exit 1
-else
+REPO_USER="${ARGOCD_REPO_USER:-$LOGIN_USER}"
+REPO_TOKEN="${ARGOCD_REPO_TOKEN:-$LOGIN_TOKEN}"
+if [[ -n "$REPO_URL" && "$REPO_URL" != "null" && -n "$REPO_TOKEN" ]]; then
   REPO_SECRET_NAME="${ARGOCD_REPO_SECRET_NAME:-repo-$(basename "${REPO_URL%.git}")}"
   echo "==> Creating Argo CD repository credential '$REPO_SECRET_NAME' for $REPO_URL..."
   kubectl -n argocd create secret generic "$REPO_SECRET_NAME" \
     --from-literal=type=git \
     --from-literal=url="$REPO_URL" \
-    --from-literal=username="$REPO_USER" \
+    --from-literal=username="${REPO_USER:-git}" \
     --from-literal=password="$REPO_TOKEN" \
     --dry-run=client -o yaml \
     | kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml \
     | kubectl apply -f -
+else
+  echo "==> No Argo CD repo credential (ARGOCD_REPO_TOKEN/GHCR_TOKEN unset or repoURL unresolved);"
+  echo "    assuming the GitOps repo is public or a credential already exists."
 fi
 
 # --- kind: CNPG archive generations / restore, BEFORE Argo CD can sync -------

@@ -10,7 +10,7 @@
 
 global:
   image:
-    repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/argo-events
+    repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/argo-events
     tag: "v1.9.11"
 
 configs:
@@ -20,15 +20,15 @@ configs:
     # leave the unused upstream defaults untouched.
     versions:
       - version: latest
-        natsImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/nats:2.10.10
-        metricsExporterImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/prometheus-nats-exporter:0.14.0
-        configReloaderImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/nats-server-config-reloader:0.14.0
+        natsImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/nats:2.10.10
+        metricsExporterImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/prometheus-nats-exporter:0.14.0
+        configReloaderImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/nats-server-config-reloader:0.14.0
         startCommand: /nats-server
       # 2.10.10 — the version used by manifests/eventbus.yaml (mirror images).
       - version: 2.10.10
-        natsImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/nats:2.10.10
-        metricsExporterImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/prometheus-nats-exporter:0.14.0
-        configReloaderImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/nats-server-config-reloader:0.14.0
+        natsImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/nats:2.10.10
+        metricsExporterImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/prometheus-nats-exporter:0.14.0
+        configReloaderImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/nats-server-config-reloader:0.14.0
         startCommand: /nats-server
 
 controller:

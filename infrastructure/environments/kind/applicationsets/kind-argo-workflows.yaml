@@ -54,7 +54,7 @@ spec:
           - name: kind-argo-workflows-prereq
             namespace: argo-workflows-system
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -64,7 +64,7 @@ spec:
           - name: kind-argo-workflows-argo-workflows
             namespace: argo-workflows-system
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -76,7 +76,7 @@ spec:
           - name: kind-argo-workflows-argo-events
             namespace: argo-workflows-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -88,7 +88,7 @@ spec:
           - name: kind-argo-workflows-postgres-cluster
             namespace: argo-workflows-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -100,7 +100,7 @@ spec:
           - name: kind-argo-workflows-storage
             namespace: argo-workflows-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -114,7 +114,7 @@ spec:
           - name: kind-argo-workflows-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -125,7 +125,7 @@ spec:
           - name: kind-argo-workflows-sso
             namespace: argo-workflows-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -136,7 +136,7 @@ spec:
           - name: kind-argo-workflows-eventbus
             namespace: argo-workflows-system
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -148,7 +148,7 @@ spec:
           - name: kind-argo-workflows-webhook-eventsource
             namespace: argo-workflows-system
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -160,7 +160,7 @@ spec:
           - name: kind-argo-workflows-networking
             namespace: argo-workflows-system
             wave: "3"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc

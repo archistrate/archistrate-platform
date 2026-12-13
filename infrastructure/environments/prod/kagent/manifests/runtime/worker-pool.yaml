@@ -35,7 +35,7 @@ spec:
   replicas: 2
   # Kubelet-pulled from the ECR mirror (node IAM role). Same release as the
   # substrate tier (images/substrate/images.yaml).
-  workerImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/ateworker-gvisor:v1.0.1
+  workerImage: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/ateworker-gvisor:v1.0.1
   sandboxClasses:
     - name: gvisor
       configRef:

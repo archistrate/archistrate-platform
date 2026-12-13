@@ -37,7 +37,7 @@ spec:
             topologyKey: kubernetes.io/hostname
 
   # Mirrored Keycloak server image (images/keycloak/images.yaml).
-  image: ghcr.io/archistrate/images/keycloak:26.7.3
+  image: ghcr.io/senglehardt/images/keycloak:26.7.3
 
   # PostgreSQL backing store — the dedicated CNPG primary (keycloak-db-rw).
   db:

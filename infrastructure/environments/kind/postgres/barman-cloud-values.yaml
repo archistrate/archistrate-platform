@@ -17,10 +17,10 @@
 # ---------------------------------------------------------------------------
 image:
   registry: ghcr.io
-  repository: archistrate/images/plugin-barman-cloud
+  repository: senglehardt/images/plugin-barman-cloud
   tag: "v0.16.0"
 
 sidecarImage:
   registry: ghcr.io
-  repository: archistrate/images/plugin-barman-cloud-sidecar
+  repository: senglehardt/images/plugin-barman-cloud-sidecar
   tag: "v0.16.0"

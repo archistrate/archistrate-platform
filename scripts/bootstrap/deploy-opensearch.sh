@@ -25,7 +25,7 @@
 # generated securityconfig — no hashes are stored anywhere.
 #
 # dev/prod do NOT use this script (it exits as a no-op there): the same keys
-# live in the AWS Secrets Manager entry archistrate-<env>/opensearch (shared
+# live in the AWS Secrets Manager entry devenv-<env>/opensearch (shared
 # ClusterSecretStore).
 #
 # Usage:
@@ -42,7 +42,7 @@ VAULT="opensearch-local-vault"
 # /etc/hosts entry on the operator's workstation).
 if [[ "$ENVIRONMENT" != "kind" ]]; then
   echo "==> opensearch [$ENVIRONMENT]: nothing to seed — secrets come from AWS Secrets Manager"
-  echo "    entry archistrate-${ENVIRONMENT}/opensearch (keys: environments/${ENVIRONMENT}/opensearch/manifests/external-secrets.yaml)."
+  echo "    entry devenv-${ENVIRONMENT}/opensearch (keys: environments/${ENVIRONMENT}/opensearch/manifests/external-secrets.yaml)."
   exit 0
 fi
 

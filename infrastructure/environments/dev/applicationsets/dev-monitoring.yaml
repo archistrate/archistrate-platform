@@ -36,9 +36,9 @@
 #   - dev-keycloak.yaml        realm `platform` (grafana-* roles + groups)
 # AWS prerequisites (Terraform): ECR repos for the images in
 # infrastructure/images/monitoring/images.yaml, the Pod Identity role
-# archistrate-dev-alertmanager (monitoring/kube-prometheus-stack-alertmanager ->
-# sns:Publish on archistrate-dev-alerts), the EBS CSI add-on (gp3).
-# Secrets: AWS SM entry archistrate-dev/monitoring (keys in
+# devenv-dev-alertmanager (monitoring/kube-prometheus-stack-alertmanager ->
+# sns:Publish on devenv-dev-alerts), the EBS CSI add-on (gp3).
+# Secrets: AWS SM entry devenv-dev/monitoring (keys in
 # manifests/external-secrets.yaml) — there is NO local seeder on EKS.
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
@@ -76,7 +76,7 @@ spec:
           - name: dev-monitoring-prereq
             namespace: monitoring
             wave: "-2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -86,7 +86,7 @@ spec:
           - name: dev-monitoring-prometheus-operator
             namespace: monitoring-system
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -98,7 +98,7 @@ spec:
           - name: dev-monitoring-secrets
             namespace: monitoring
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -109,7 +109,7 @@ spec:
           - name: dev-monitoring-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -120,7 +120,7 @@ spec:
           - name: dev-monitoring-grafana-db
             namespace: monitoring
             wave: "0"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -132,7 +132,7 @@ spec:
           - name: dev-monitoring-kube-prometheus-stack
             namespace: monitoring
             wave: "1"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -145,7 +145,7 @@ spec:
           - name: dev-monitoring-servicemonitors
             namespace: monitoring
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -157,7 +157,7 @@ spec:
           - name: dev-monitoring-networking
             namespace: monitoring
             wave: "2"
-            repoURL: https://github.com/archistrate/archistrate-platform.git
+            repoURL: https://github.com/senglehardt/devenv.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc

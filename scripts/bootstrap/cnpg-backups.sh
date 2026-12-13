@@ -41,7 +41,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUSTFS_DATA="${RUSTFS_DATA:-${LOCAL_MOUNT:-$REPO_ROOT/local_mount}/rustfs-data}"
 BOOTSTRAP_TIMEOUT="${CNPG_BOOTSTRAP_TIMEOUT:-600}"
 PLUGIN="barman-cloud.cloudnative-pg.io"
-WIPE_IMAGE="${WIPE_IMAGE:-ghcr.io/archistrate/images/busybox:1.37.0}"
+WIPE_IMAGE="${WIPE_IMAGE:-ghcr.io/senglehardt/images/busybox:1.37.0}"
 
 # app | namespace | cluster   (bucket = cnpg-<cluster>)
 DATABASES="

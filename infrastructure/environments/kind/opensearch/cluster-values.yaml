@@ -32,7 +32,7 @@ cluster:
     # Platform-built image (infrastructure/images/opensearch): upstream +
     # repository-s3 + prometheus-exporter. Rendered as <image>:<version>, so the
     # image tag IS the version.
-    image: ghcr.io/archistrate/images/opensearch
+    image: ghcr.io/senglehardt/images/opensearch
     version: "3.9.0"
     imagePullPolicy: IfNotPresent
     serviceName: opensearch
@@ -130,7 +130,7 @@ cluster:
       limits: { memory: 1536Mi }
 
   initHelper:
-    image: ghcr.io/archistrate/images/busybox
+    image: ghcr.io/senglehardt/images/busybox
     version: "1.37.0"
     # The operator also applies these to the `keystore` init container, which
     # runs the JVM-based opensearch-keystore (general.keystore above) and is
@@ -153,7 +153,7 @@ cluster:
         -Daws.stsEndpointOverride=https://rustfs-svc.rustfs.svc.cluster.local:9000
       initContainers:
         - name: s3-truststore
-          image: ghcr.io/archistrate/images/opensearch:3.9.0
+          image: ghcr.io/senglehardt/images/opensearch:3.9.0
           command:
             - sh
             - -c
@@ -238,7 +238,7 @@ cluster:
 
   dashboards:
     enable: true
-    image: ghcr.io/archistrate/images/opensearch-dashboards
+    image: ghcr.io/senglehardt/images/opensearch-dashboards
     version: "3.9.0"
     imagePullPolicy: IfNotPresent
     replicas: 1

@@ -14,7 +14,7 @@
 #     using the default path (KUBECONFIG=~/.kube/config in .profile and the VS
 #     Code workspace, k9s, ...) follows without re-sourcing a shell. Refuses to
 #     replace a real (non-symlink) ~/.kube/config that defines clusters.
-#   * A managed "# BEGIN/END archistrate-kind" block in /etc/hosts and, on WSL, in the
+#   * A managed "# BEGIN/END devenv-kind" block in /etc/hosts and, on WSL, in the
 #     Windows hosts file (for Windows browsers; one UAC prompt per change). Any
 #     uncommented entries for the same hostnames outside the block (e.g. the
 #     127.0.0.1 lines scripts/bootstrap/deploy-*.sh append) are removed so the
@@ -65,11 +65,8 @@ HOSTNAMES=(
     kafka-oauth-broker-2.local
 )
 
-BEGIN_MARK="# BEGIN archistrate-kind (managed by kind/scripts/use-cluster.sh)"
-END_MARK="# END archistrate-kind"
-# Pre-rename (Step 0.3a) block: replaced on the next local/remote switch.
-LEGACY_BEGIN_MARK="# BEGIN devenv-kind (managed by kind/scripts/use-cluster.sh)"
-LEGACY_END_MARK="# END devenv-kind"
+BEGIN_MARK="# BEGIN devenv-kind (managed by kind/scripts/use-cluster.sh)"
+END_MARK="# END devenv-kind"
 
 WIN_HOSTS="/mnt/c/Windows/System32/drivers/etc/hosts"
 WIN_HOSTS_W='C:\Windows\System32\drivers\etc\hosts'
@@ -88,11 +85,10 @@ is_wsl() { [[ -f "$WIN_HOSTS" && -x "$POWERSHELL" ]] && grep -qi microsoft /proc
 render_hosts() {
     local ip="$1" mode="$2"
     awk -v ip="$ip" -v mode="$mode" -v names="${HOSTNAMES[*]}" \
-        -v begin="$BEGIN_MARK" -v end="$END_MARK" \
-        -v lbegin="$LEGACY_BEGIN_MARK" -v lend="$LEGACY_END_MARK" '
+        -v begin="$BEGIN_MARK" -v end="$END_MARK" '
         BEGIN { n = split(names, h, " "); for (i = 1; i <= n; i++) managed[h[i]] = 1 }
-        $0 == begin || $0 == lbegin { skip = 1; next }
-        skip { if ($0 == end || $0 == lend) skip = 0; next }
+        $0 == begin { skip = 1; next }
+        skip { if ($0 == end) skip = 0; next }
         /^[[:space:]]*#/ || NF < 2 { lines[++c] = $0; next }
         {
             # Drop managed names from active entries; keep any other names on the line.
@@ -142,13 +138,13 @@ update_windows_hosts() {
     # Stage the new file where an elevated Windows process can read it, then
     # overwrite the hosts file in place (keeps its ACL) and flush the DNS cache.
     tmp_w="$("$POWERSHELL" -NoProfile -Command '[IO.Path]::GetTempPath()' | tr -d '\r\n')"
-    staged="$(wslpath -u "$tmp_w")/archistrate-kind-hosts.$$"
+    staged="$(wslpath -u "$tmp_w")/devenv-kind-hosts.$$"
     cp "$new" "$staged"
     staged_w="$(wslpath -w "$staged")"
     inner="\$ErrorActionPreference = 'Stop'
 \$f = Get-Item -LiteralPath '$WIN_HOSTS_W' -Force
 \$ro = \$f.IsReadOnly
-Copy-Item -LiteralPath '$WIN_HOSTS_W' -Destination '$WIN_HOSTS_W.archistrate.bak' -Force
+Copy-Item -LiteralPath '$WIN_HOSTS_W' -Destination '$WIN_HOSTS_W.devenv.bak' -Force
 if (\$ro) { \$f.IsReadOnly = \$false }
 [IO.File]::WriteAllBytes('$WIN_HOSTS_W', [IO.File]::ReadAllBytes('$staged_w'))
 if (\$ro) { \$f.IsReadOnly = \$true }
@@ -162,7 +158,7 @@ ipconfig /flushdns | Out-Null"
     rm -f "$staged"
 
     if cmp -s "$new" "$WIN_HOSTS"; then
-        echo "  Windows hosts updated (backup: $WIN_HOSTS_W.archistrate.bak; DNS cache flushed)."
+        echo "  Windows hosts updated (backup: $WIN_HOSTS_W.devenv.bak; DNS cache flushed)."
     else
         rm -f "$new"
         die "Windows hosts was not updated (check $WIN_HOSTS_W manually)."
@@ -229,10 +225,10 @@ status() {
     local active="(not a symlink)" hosts_ip
     [[ -L "$DEFAULT_KUBECONFIG" ]] && active="$(readlink "$DEFAULT_KUBECONFIG")"
     echo "kubeconfig : $DEFAULT_KUBECONFIG -> $active (KUBECONFIG in this shell: ${KUBECONFIG:-<unset>})"
-    hosts_ip="$(awk -v b="$BEGIN_MARK" -v lb="$LEGACY_BEGIN_MARK" '$0 == b || $0 == lb {f = 1} f && $2 == "iam.local" {print $1; exit}' /etc/hosts)"
+    hosts_ip="$(awk -v b="$BEGIN_MARK" '$0 == b {f = 1} f && $2 == "iam.local" {print $1; exit}' /etc/hosts)"
     echo "/etc/hosts : ${hosts_ip:-no managed block}"
     if is_wsl; then
-        hosts_ip="$(tr -d '\r' < "$WIN_HOSTS" | awk -v b="$BEGIN_MARK" -v lb="$LEGACY_BEGIN_MARK" '$0 == b || $0 == lb {f = 1} f && $2 == "iam.local" {print $1; exit}')"
+        hosts_ip="$(tr -d '\r' < "$WIN_HOSTS" | awk -v b="$BEGIN_MARK" '$0 == b {f = 1} f && $2 == "iam.local" {print $1; exit}')"
         echo "Windows    : ${hosts_ip:-no managed block}"
     fi
     [[ -L "$DEFAULT_KUBECONFIG" ]] && check_api "$DEFAULT_KUBECONFIG"

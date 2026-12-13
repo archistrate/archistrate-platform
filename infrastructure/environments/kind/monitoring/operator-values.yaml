@@ -36,12 +36,12 @@ prometheusOperator:
 
   image:
     registry: ghcr.io
-    repository: archistrate/images/prometheus-operator
+    repository: senglehardt/images/prometheus-operator
     tag: "v0.95.2"
   prometheusConfigReloader:
     image:
       registry: ghcr.io
-      repository: archistrate/images/prometheus-config-reloader
+      repository: senglehardt/images/prometheus-config-reloader
       tag: "v0.95.2"
 
   admissionWebhooks:

@@ -19,7 +19,7 @@
 #   spark-history-cookie-secret       oauth2-proxy cookie secret (32 bytes)
 #
 # dev/prod do NOT use this script (it exits as a no-op there): the same keys
-# live in the AWS Secrets Manager entry archistrate-<env>/spark (shared
+# live in the AWS Secrets Manager entry devenv-<env>/spark (shared
 # ClusterSecretStore).
 #
 # Usage:
@@ -33,7 +33,7 @@ VAULT="spark-local-vault"
 
 if [[ "$ENVIRONMENT" != "kind" ]]; then
   echo "==> spark [$ENVIRONMENT]: nothing to seed — secrets come from AWS Secrets Manager"
-  echo "    entry archistrate-${ENVIRONMENT}/spark (keys: environments/${ENVIRONMENT}/spark/manifests/external-secrets.yaml)."
+  echo "    entry devenv-${ENVIRONMENT}/spark (keys: environments/${ENVIRONMENT}/spark/manifests/external-secrets.yaml)."
   exit 0
 fi
 

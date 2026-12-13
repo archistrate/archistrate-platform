@@ -60,7 +60,7 @@ spec:
       containers:
         - name: history-server
           # Platform Spark image (hadoop-aws/S3A baked in for the EKS overlays).
-          image: ghcr.io/archistrate/images/spark:4.0.4-1
+          image: ghcr.io/senglehardt/images/spark:4.0.4-1
           imagePullPolicy: IfNotPresent
           command: ["/opt/entrypoint.sh", "/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
           env:
@@ -164,7 +164,7 @@ spec:
       containers:
         - name: oauth2-proxy
           # Mirrored oauth2-proxy (images/agentgateway/images.yaml).
-          image: ghcr.io/archistrate/images/oauth2-proxy:v7.6.0
+          image: ghcr.io/senglehardt/images/oauth2-proxy:v7.6.0
           imagePullPolicy: IfNotPresent
           env:
             - name: OAUTH2_PROXY_PROVIDER
