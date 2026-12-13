@@ -111,7 +111,7 @@ alternative.
 | Path | Where | How you onboard a product |
 | --- | --- | --- |
 | **ApplicationSets** (primary) | explicit static files under [`environments/<env>/applicationsets/`](environments/kind/applicationsets) | Add a `<env>-<product>.yaml` ApplicationSet + a `manifests/prereq/` bundle + the namespace(s) to the AppProject. |
-| **app-of-apps** (legacy) | [`releases/app_of_apps`](releases/app_of_apps) | Add `<env>-<product>*.yaml` Application manifests + register the parent in a grouped root. |
+| **app-of-apps** (legacy) | [`deprecated/infrastructure/releases/app_of_apps`](../deprecated/infrastructure/releases/app_of_apps) | Add `<env>-<product>*.yaml` Application manifests + register the parent in a grouped root. |
 
 ### Onboard a product on the ApplicationSet path
 
@@ -250,10 +250,10 @@ bootstrap/templates/applicationsets-app.yaml           (the app-of-applicationse
   the per-env overlay `environments/<env>/bootstrap/values.yaml`) selects WHICH
   product files it reconciles — the subset switch.
 
-> **Legacy app-of-apps pipeline** (preserved under `releases/app_of_apps/`):
+> **Legacy app-of-apps pipeline** (preserved under `deprecated/infrastructure/releases/app_of_apps/`):
 > `releases/<env>-<product>-<component>.yaml` (component Application) →
 > `releases/<env>-<product>.yaml` (product parent) → grouped roots
-> `kind-platform/data/agents.yaml`. AppProject was `projects/<env>.yaml`. Not
+> `kind-platform/data/agents.yaml`. AppProject was `deprecated/infrastructure/projects/<env>.yaml`. Not
 > applied by `deploy-argo-cd.sh`; see the LEGACY step 7 below.
 
 
@@ -1162,11 +1162,11 @@ the workload CR into the operator Helm values.
 
 > **LEGACY PATH.** For new work use the ApplicationSet path (see "GitOps
 > delivery" above). These manifests now live under
-> `infrastructure/releases/app_of_apps/`, and the single `kind` root was split
+> `deprecated/infrastructure/releases/app_of_apps/`, and the single `kind` root was split
 > into grouped roots (`kind-platform.yaml`, `kind-data.yaml`,
 > `kind-agents.yaml`) — there is no monolithic `kind` parent any more.
 
-**Component app** — `infrastructure/releases/app_of_apps/<env>-<product>-<component>.yaml`:
+**Component app** — `deprecated/infrastructure/releases/app_of_apps/<env>-<product>-<component>.yaml`:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -1243,7 +1243,7 @@ backslash string). For `kind.yaml`:
 > "<env>-*-*.yaml"`; a hyphen-free product needs no change, a hyphenated one must
 > be handled like kind's explicit list.
 
-### 8. AppProject destinations — `infrastructure/projects/<env>.yaml`
+### 8. AppProject destinations — `deprecated/infrastructure/projects/<env>.yaml`
 
 Add each namespace the product deploys into:
 
@@ -1359,7 +1359,7 @@ Script folders (by purpose):
   with `--if-ready` by `deploy-applicationsets.sh`.
 - `scripts/argocd/` — `deploy-applicationsets.sh` (re)applies the ApplicationSet
   generators + seeds local secrets, runnable standalone without re-bootstrapping;
-  `argocd-sync.sh` is the legacy app-of-apps launcher.
+  `argocd-app-of-apps-sync.sh` is the legacy app-of-apps launcher.
 - `scripts/manual/` — **imperative, Argo CD-independent installers** (`helm
   install` the whole product) — the local alternative to GitOps.
 - `kind/scripts/` — kind cluster lifecycle (`deploy-kind.sh`, `deploy-kgateway.sh`);
@@ -1387,7 +1387,7 @@ Script folders (by purpose):
 - **Imperative (optional):** `scripts/manual/deploy-<product>.sh` for a non-GitOps
   install path.
 - **Legacy app-of-apps:** merge to `main`; apply the relevant grouped root under
-  `releases/app_of_apps/` or `scripts/argocd/argocd-sync.sh <env>`.
+  `deprecated/infrastructure/releases/app_of_apps/` or `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh <env>`.
 
 ---
 
@@ -1533,7 +1533,7 @@ ApplicationSet path (primary):
 
 Legacy app-of-apps path (only if you use it):
 
-- [ ] component app(s) + parent under `releases/app_of_apps/`; correct `sync-wave`
+- [ ] component app(s) + parent under `deprecated/infrastructure/releases/app_of_apps/`; correct `sync-wave`
 - [ ] parent registered in the relevant grouped root (`kind-platform/data/agents.yaml`)
 
 ## Common failure modes

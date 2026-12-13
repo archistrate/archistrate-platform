@@ -207,7 +207,7 @@ asset is not fetched from the internet as a fallback (only `gs://` URLs are).
   Grant people by `sub`:
 
   ```bash
-  scripts/local_installs/install-kubectl-ate.sh                # once: the pinned kubectl-ate
+  scripts/prereqs/install-kubectl-ate.sh                # once: the pinned kubectl-ate
   SUBSTRATE_TOKEN_SUB=1 scripts/substrate/substrate-token.sh   # the user prints their sub
   scripts/substrate/grant-access.sh <sub> owner                # or viewer; -a <atespace>; --revoke
   ```

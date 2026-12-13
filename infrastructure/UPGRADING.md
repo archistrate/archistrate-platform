@@ -122,7 +122,7 @@ ARGOCD_TARGET_REVISION=<branch> scripts/argocd/deploy-applicationsets.sh kind
    apply time.
 
    *(Legacy app-of-apps equivalent for the global override:
-   `ARGOCD_TARGET_REVISION=<branch> scripts/argocd/argocd-sync.sh kind`.)*
+   `ARGOCD_TARGET_REVISION=<branch> deprecated/scripts/argocd/argocd-app-of-apps-sync.sh kind`.)*
 9. Argo CD reconciles from the **remote** branch on GitHub (not your local working
    copy) — so the push in step 6 must be done first.
 
@@ -145,7 +145,7 @@ ARGOCD_TARGET_REVISION=<branch> scripts/argocd/deploy-applicationsets.sh kind
   **after** the image/values bump.
 - The branch override is `scripts/argocd/deploy-applicationsets.sh` (ApplicationSet
   path); `scripts/bootstrap/deploy-argo-cd.sh` bootstraps Argo CD and hands over
-  to it; `argocd-sync.sh` is the legacy app-of-apps launcher.
+  to it; `argocd-app-of-apps-sync.sh` is the legacy app-of-apps launcher.
 - Argo CD syncs the **remote** branch — push **before** you sync; `mirror-images`
   runs in **CI on push** (or pre-seed with `mirror-images.sh`).
 - **Kubernetes floor is 1.37** (Agent Substrate needs PodCertificateRequest +
@@ -614,7 +614,7 @@ depending on which delivery path you use:
 | File | Consumed by | When it's live |
 | --- | --- | --- |
 | [`environments/kind/bootstrap/values.yaml`](environments/kind/bootstrap/values.yaml) (the `argo-cd:` key) | the bootstrap umbrella chart via `helm upgrade --install argocd infrastructure/bootstrap` (run by `scripts/bootstrap/deploy-argo-cd.sh`) | **current / default path** — this is what the running Argo CD actually renders from |
-| [`environments/kind/deprecated/argo-cd/server-values.yaml`](environments/kind/deprecated/argo-cd/server-values.yaml) | the **legacy** self-management Application [`releases/app_of_apps/kind-argo-cd-server.yaml`](releases/app_of_apps/kind-argo-cd-server.yaml) (multi-source, `$values` ref) **and** `scripts/staging/validate-helm.sh` (helm lint/template of the `argo-cd` chart) | only when you run the **legacy app-of-apps** flow (`scripts/argocd/argocd-sync.sh`); otherwise it's just what CI lints |
+| [`environments/kind/deprecated/argo-cd/server-values.yaml`](environments/kind/deprecated/argo-cd/server-values.yaml) | the **legacy** self-management Application [`deprecated/infrastructure/releases/app_of_apps/kind-argo-cd-server.yaml`](../deprecated/infrastructure/releases/app_of_apps/kind-argo-cd-server.yaml) (multi-source, `$values` ref) **and** `scripts/staging/validate-helm.sh` (helm lint/template of the `argo-cd` chart) | only when you run the **legacy app-of-apps** flow (`deprecated/scripts/argocd/argocd-app-of-apps-sync.sh`); otherwise it's just what CI lints |
 
 So `server-values.yaml` is the **standalone chart-overrides file** (HA sizing,
 namespace-scoped RBAC, image, `server.insecure`) for the *legacy* "Argo CD
@@ -760,10 +760,10 @@ have checked out locally**:
   changes which branch the **applicationsets root** (and thus the *products*)
   reconcile from, not Argo CD.
 - **The remote-branch, GitOps-tracked style is only available via the legacy
-  self-management path.** [`releases/app_of_apps/kind-argo-cd-server.yaml`](releases/app_of_apps/kind-argo-cd-server.yaml)
+  self-management path.** [`deprecated/infrastructure/releases/app_of_apps/kind-argo-cd-server.yaml`](../deprecated/infrastructure/releases/app_of_apps/kind-argo-cd-server.yaml)
   is a multi-source Application whose two sources have a `targetRevision` (both
   currently `main`) — pointing those at `<branch>` (then syncing via
-  `scripts/argocd/argocd-sync.sh kind`) makes Argo CD reconcile **its own** chart
+  `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh kind`) makes Argo CD reconcile **its own** chart
   + `server-values.yaml` from the remote branch, exactly like any other app in
   section E. This only applies if you have opted into that legacy self-managed
   Application; the default bootstrap flow does not use it.
@@ -772,7 +772,7 @@ have checked out locally**:
 | --- | --- |
 | Branch-test a normal product (charts/values/images) | Section E (element `targetRevision` or `ARGOCD_TARGET_REVISION`) |
 | Branch-test **Argo CD itself**, default (bootstrap) path | `git checkout <branch>` locally → re-run `deploy-argo-cd.sh kind` (helm renders local files) |
-| Branch-test **Argo CD itself**, GitOps-tracked | Legacy only: set `targetRevision: <branch>` on both sources of `kind-argo-cd-server.yaml`, sync via `argocd-sync.sh` |
+| Branch-test **Argo CD itself**, GitOps-tracked | Legacy only: set `targetRevision: <branch>` on both sources of `kind-argo-cd-server.yaml`, sync via `argocd-app-of-apps-sync.sh` |
 
 ### Promote
 

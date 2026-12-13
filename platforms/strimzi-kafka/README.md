@@ -32,7 +32,7 @@ Then Argo CD's kind root app-of-apps discovers the product and reconciles the
 vendored chart with `kind/kafka/values.yaml`:
 
 ```bash
-scripts/argocd/argocd-sync.sh kind
+deprecated/scripts/argocd/argocd-app-of-apps-sync.sh kind
 ```
 
 The operator runs in `strimzi-system` and watches `kafka`. The chart bundles

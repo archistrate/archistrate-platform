@@ -18,7 +18,7 @@
 #     --revoke     remove the principal from the role (drops an empty binding)
 #
 # Env: KUBECONFIG (honoured; default ~/.kube/config_kind if present)
-# Requires: kubectl, kubectl-ate (scripts/local_installs/install-kubectl-ate.sh), yq.
+# Requires: kubectl, kubectl-ate (scripts/prereqs/install-kubectl-ate.sh), yq.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -37,7 +37,7 @@ done
 [[ "$ROLE" =~ ^[a-z][a-z-]*$ ]] || { echo "Error: invalid role '$ROLE'"; exit 2; }
 
 for c in kubectl yq; do command -v "$c" >/dev/null 2>&1 || { echo "Error: $c is required."; exit 1; }; done
-kubectl ate --version >/dev/null 2>&1 || { echo "Error: kubectl-ate is required (scripts/local_installs/install-kubectl-ate.sh)."; exit 1; }
+kubectl ate --version >/dev/null 2>&1 || { echo "Error: kubectl-ate is required (scripts/prereqs/install-kubectl-ate.sh)."; exit 1; }
 if [[ -z "${KUBECONFIG:-}" && -f "$HOME/.kube/config_kind" ]]; then export KUBECONFIG="$HOME/.kube/config_kind"; fi
 
 TMP="$(mktemp -d)"; chmod 700 "$TMP"

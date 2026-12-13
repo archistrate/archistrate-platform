@@ -50,7 +50,7 @@ Creates the `external-secrets` namespace, (optionally) a GHCR pull secret, then
 
 ### 3b. GitOps (kind) — ArgoCD
 ```bash
-scripts/argocd/argocd-sync.sh kind
+deprecated/scripts/argocd/argocd-app-of-apps-sync.sh kind
 ```
 The root `kind.yaml` includes the `kind-external-secrets` parent, which syncs the
 `kind-external-secrets-operator` component (sync-wave 0).

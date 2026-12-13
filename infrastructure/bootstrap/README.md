@@ -121,5 +121,5 @@ Secrets Manager via ESO using **Workload Identity** — Argo CD manages the
 ## Legacy path
 
 The previous app-of-apps tree is preserved under
-[`../releases/app_of_apps`](../releases/app_of_apps) (grouped roots, no monolithic
-`kind` root). Switch back with `scripts/argocd/argocd-sync.sh`.
+[`deprecated/infrastructure/releases/app_of_apps`](../../deprecated/infrastructure/releases/app_of_apps) (grouped roots, no monolithic
+`kind` root). Switch back with `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh`.

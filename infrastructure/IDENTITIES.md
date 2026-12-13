@@ -396,7 +396,7 @@ individual `sub`**. There is no group mapping, so a Keycloak group grants
 nothing. Access policies are live state, and a recreated user has a new
 `sub`, so re-grant after every rebuild.
 
-1. Install the CLI once: `scripts/local_installs/install-kubectl-ate.sh`
+1. Install the CLI once: `scripts/prereqs/install-kubectl-ate.sh`
    (the version pinned in `images/substrate/images.yaml`).
 2. Grant with the identities script (looks up the user's `sub`):
    `substrate_grant <username> owner|viewer [<atespace>]`, or directly:

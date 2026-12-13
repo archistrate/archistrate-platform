@@ -190,7 +190,7 @@ ArgoCD rolls the change out. To register apps for an environment and/or make the
 first convergence synchronous:
 
 ```bash
-scripts/argocd/argocd-sync.sh <env>       # kind | dev | prod
+deprecated/scripts/argocd/argocd-app-of-apps-sync.sh <env>       # kind | dev | prod
 ```
 
 Ordering is enforced by sync-waves across the app-of-apps tree: **wave 0**
@@ -249,9 +249,9 @@ must be committed and pushed — nothing is read from your local working tree.
    exists in GHCR before ArgoCD pulls it, avoiding a transient `ImagePullBackOff`.
 7. Point kind's ArgoCD at your pushed branch:
    ```bash
-   ARGOCD_TARGET_REVISION=<branch> scripts/argocd/argocd-sync.sh kind
+   ARGOCD_TARGET_REVISION=<branch> deprecated/scripts/argocd/argocd-app-of-apps-sync.sh kind
    ```
-   Plain `argocd-sync.sh kind` tracks `main`. This override applies the leaf
+   Plain `argocd-app-of-apps-sync.sh kind` tracks `main`. This override applies the leaf
    component Applications at `<branch>` and bypasses the app-of-apps root; if the
    root is already running it will fight the override — the script warns and
    prints the `--cascade=orphan` fix. Kind prerequisites must already exist
@@ -262,7 +262,7 @@ must be committed and pushed — nothing is read from your local working tree.
 
 **Reset + promote**
 
-9. Return kind to `main`: `scripts/argocd/argocd-sync.sh kind` (no override).
+9. Return kind to `main`: `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh kind` (no override).
 10. Open a PR → `helm-validate` gates it → merge to `main`. On merge,
     `mirror-images.yml` records digests and the dev/prod ArgoCD apps (tracking
     `main`) reconcile. The **vendored chart is shared**, so dev/prod pick it up

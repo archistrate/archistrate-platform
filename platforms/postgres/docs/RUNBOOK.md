@@ -93,7 +93,7 @@ installs the cluster chart, waits for readiness, then applies networking.
 ### 3b. GitOps (any env) — ArgoCD
 
 ```bash
-scripts/argocd/argocd-sync.sh <env>       # applies infrastructure/releases/<env>-*.yaml
+deprecated/scripts/argocd/argocd-app-of-apps-sync.sh <env>       # applies infrastructure/releases/<env>-*.yaml
 ```
 ArgoCD reconciles the operator (sync-wave 0) then the cluster (sync-wave 1).
 
@@ -102,11 +102,11 @@ ArgoCD reconciles the operator (sync-wave 0) then the cluster (sync-wave 1).
 > point kind at a **pushed** branch, override it:
 > ```bash
 > git push origin <branch>
-> ARGOCD_TARGET_REVISION=<branch> scripts/argocd/argocd-sync.sh kind
+> ARGOCD_TARGET_REVISION=<branch> deprecated/scripts/argocd/argocd-app-of-apps-sync.sh kind
 > ```
 > This applies the leaf component Applications with `targetRevision=<branch>`,
 > bypassing the app-of-apps root (whose self-heal would otherwise revert it).
-> Reset to `main` by re-running `scripts/argocd/argocd-sync.sh kind` without the
+> Reset to `main` by re-running `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh kind` without the
 > variable. For pure-local iteration without pushing, use the imperative path
 > (3a), which renders your working tree directly.
 
@@ -160,8 +160,8 @@ vendored chart + mirrored image.
 
 1. `kind`: complete steps 2–3 and confirm healthy.
 2. Open a PR to `main` recording the validated chart/image pins.
-3. `dev`: `scripts/argocd/argocd-sync.sh dev`, then validate.
-4. `prod`: `scripts/argocd/argocd-sync.sh prod`, then validate.
+3. `dev`: `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh dev`, then validate.
+4. `prod`: `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh prod`, then validate.
 
 **Rule:** the chart pins (`registry.yaml`) and image tags (`images.yaml`) are
 shared and are **not** bumped between environments during a promotion — only

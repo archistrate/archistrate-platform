@@ -10,7 +10,7 @@
 #     edits flow via git push + sync — this script runs SEED_ONLY (secrets only).
 #   * imperative (applicationSets.selfManaged=false): this script applies the
 #     generators with kubectl, so after editing one you re-run it here.
-# `argocd-sync.sh` only syncs the child Applications; it never re-applies the
+# `argocd-app-of-apps-sync.sh` only syncs the child Applications; it never re-applies the
 # ApplicationSet resources.
 #
 # scripts/bootstrap/deploy-argo-cd.sh calls this as its final handover step. Run

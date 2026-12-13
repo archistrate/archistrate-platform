@@ -54,7 +54,7 @@ helm registry login ghcr.io -u <github-user>   # if the mirror is private
 scripts/manual/deploy-external-secrets.sh kind
 
 # GitOps: reconciled by ArgoCD via the kind root app-of-apps.
-scripts/argocd/argocd-sync.sh kind
+deprecated/scripts/argocd/argocd-app-of-apps-sync.sh kind
 ```
 
 ## Mirror + validate

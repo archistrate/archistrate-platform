@@ -1,9 +1,0 @@
-certifi
-googleapis-common-protos
-grpcio==1.80.0
-numpy
-pandas
-protobuf
-pyarrow
-tabulate
-uuid

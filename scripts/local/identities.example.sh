@@ -38,7 +38,7 @@
 #       by `user:<Keycloak sub>` (no groups) and its access policies are live
 #       state, so re-run after every rebuild or user re-creation. Calls
 #       scripts/substrate/grant-access.sh (needs kubectl-ate:
-#       scripts/local_installs/install-kubectl-ate.sh).
+#       scripts/prereqs/install-kubectl-ate.sh).
 #
 # Realm roles and groups are NOT created here. They come from the env's
 # realm-import.yaml (fresh realm) or scripts/bootstrap/sync-keycloak-realm.sh
