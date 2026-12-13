@@ -87,7 +87,7 @@ scripts/
 .github/workflows/
 ├── mirror-charts.yml   # re-vendor on registry.yaml change → PR
 ├── mirror-images.yml   # mirror + digest on images change → PR
-└── helm-validate.yml   # lint/template both charts × every env on PR
+└── helm-validate.yml   # lint/template both charts × every env (PRs: via ci.yml)
 ```
 
 ---
@@ -276,7 +276,7 @@ must be committed and pushed — nothing is read from your local working tree.
 | --- | --- | --- | --- |
 | [mirror-charts.yml](../../../.github/workflows/mirror-charts.yml) | push to `main` touching `registry.yaml`/script; weekly; manual | installs helm+yq, runs `mirror-charts.sh` | PR `automation/mirror-charts` with vendored `charts/**` diff |
 | [mirror-images.yml](../../../.github/workflows/mirror-images.yml) | push to **any branch** touching `images/**`/`registry.yaml`/script; weekly; manual | logs into GHCR, runs `mirror-images.sh` | mirrors tags to GHCR on any branch; digest-update PR only on `main` |
-| [helm-validate.yml](../../../.github/workflows/helm-validate.yml) | PR + push to `main` touching `charts/**`/`environments/**`; manual | runs `validate-helm.sh kind dev prod` | required green check before merge |
+| [helm-validate.yml](../../../.github/workflows/helm-validate.yml) | push to `main` touching `charts/**`/`environments/**`; manual; on PRs, called by [ci.yml](../../../.github/workflows/ci.yml) when those paths change | runs `validate-helm.sh kind dev prod` | must pass for the required `ci-ok` check before merge |
 
 CI == local: every workflow calls the same `scripts/staging/*.sh` you run by
 hand.
@@ -311,5 +311,5 @@ environment — it applies the target env's values/release, and does **not** bum
   generated artifacts — don't hand-edit them.
 - Never `helm upgrade` a GitOps-managed environment directly; ArgoCD
   `selfHeal` will revert it. Change git instead.
-- The `helm-validate` check must be green before merge.
+- The `ci-ok` check (which includes `helm-validate` when charts or values change) must be green before merge.
 - Bumping an image `tag` requires a matching values change to take effect.

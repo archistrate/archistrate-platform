@@ -1,0 +1,155 @@
+# Archistrate Platform
+
+**A GitOps-managed Kubernetes platform for running autonomous AI agents securely, with identity, data, messaging and
+observability built in.**
+
+Archistrate gives agents what a production service gets: an identity, least-privilege access to tools and data, an
+audit trail, and a platform it can be rebuilt on from Git. It assembles proven open-source products (Argo CD,
+Keycloak, kagent, Agent Substrate, agentgateway, CloudNativePG, Kafka, OpenSearch and more) into one cluster that
+Argo CD reconciles from this repository.
+
+> 🎬 **Demo:** _coming soon: a short recording of a kind cluster bootstrapping from Git and an agent answering a
+> question over RAG with its own identity._
+> <!-- ![Demo](docs/assets/demo.gif) -->
+
+## Why
+
+Most agent demos run on a laptop, with a shared API key and no record of who did what. Archistrate's goal is the
+opposite: agents as **first-class, governed workloads**.
+
+* **Agents have identities, not secrets.** Each agent calls MCP tools with a short-lived, per-actor JWT that Agent
+  Substrate mints. The gateway and the data service authorize that identity, and no agent holds a credential
+  ([ADR 0003](docs/adr/0003-actor-jwt-mcp-auth.md)).
+* **Everything is GitOps.** Static ApplicationSets ([ADR 0002](docs/adr/0002-static-applicationsets.md)) deliver every
+  product, in order, from Git. A full rebuild converges with no manual steps beyond secrets, and restores databases
+  from continuous backups.
+* **The same platform runs locally and in the cloud.** An environment-first layout
+  ([ADR 0001](docs/adr/0001-environment-first-layout.md)) runs the same products on `kind` and on EKS (`dev`/`prod`),
+  swapping local fakes for AWS-native services.
+* **Reproducible and reviewable.** Charts are vendored and patched explicitly, and images are pinned, digest-tracked
+  and mirrored ([ADR 0005](docs/adr/0005-vendored-charts-and-patch-policy.md)). Every change is a reviewable diff.
+
+## Architecture
+
+The platform as it runs today on kind (17 ApplicationSets, about 140 Argo CD Applications):
+
+```mermaid
+flowchart TB
+  git[(This repo<br/>main)] --> argocd
+  subgraph cluster[Kubernetes cluster: kind today, EKS for dev/prod]
+    argocd[Argo CD<br/>bootstrap chart + static ApplicationSets]
+    subgraph edge[Edge & trust]
+      kgw[kgateway<br/>ingress, HTTPRoutes]
+      certs[cert-manager + trust-manager]
+      eso[External Secrets]
+    end
+    subgraph id[Identity]
+      kc[Keycloak<br/>realm platform: SSO + M2M]
+      o2p[oauth2-proxy]
+    end
+    subgraph agents[Agents]
+      kagent[kagent agents]
+      sub[Agent Substrate<br/>gVisor sandboxes, actor JWTs]
+      reg[Agent Registry]
+      agw[agentgateway<br/>LLM egress, MCP routes]
+      mcp[MCP servers<br/>OpenSearch RAG, Agent Registry]
+    end
+    subgraph data[Data & messaging]
+      pg[(CloudNativePG<br/>Postgres)]
+      kafka[(Strimzi Kafka)]
+      os[(OpenSearch<br/>search + vectors)]
+      lake[Spark + Polaris<br/>Iceberg lakehouse]
+      s3[(RustFS<br/>S3 object store)]
+    end
+    wf[Argo Workflows]
+    subgraph obs[Observability]
+      prom[Prometheus + Grafana]
+      jaeger[Jaeger]
+    end
+  end
+  llm[(LLM providers)]
+  argocd -. deploys .-> edge & id & agents & data & wf & obs
+  kagent --> sub --> agw
+  agw --> mcp --> os
+  agw --> llm
+  kgw --> o2p --> kagent
+  kc -. tokens .-> kgw & agw & kafka & os
+  pg -- WAL + base backups --> s3
+  lake --> s3
+  terraform[Terraform<br/>VPC, EKS, IAM, ECR] -. provisions .-> cluster
+```
+
+Where it's going (an event backbone, governance and human-in-the-loop, an agentic software developer) is in the
+[target architecture](docs/roadmap/PLAN.md#2-target-architecture).
+
+## Status
+
+| Environment | State |
+|---|---|
+| `kind` | Running: every tier Synced/Healthy on a 4-node arm64 cluster, with SSO, continuous database backups and a RAG agent |
+| `dev` (EKS) | Manifests and Terraform written and validated in CI. First cloud bring-up is roadmap Phase D |
+| `prod` (EKS) | Placeholder, migrated to the `dev` shape when needed |
+
+## Quick start (kind)
+
+Needs Docker with a generous VM (12+ CPUs, 40–48 GB RAM, 200+ GB disk for all tiers) and the CLIs from
+[scripts/prereqs/](scripts/prereqs/README.md) (`kind`, `kubectl`, `helm`, `yq`).
+
+```bash
+export GHCR_USER=<github-user>
+export GHCR_TOKEN=<PAT with read:packages>                 # node-level pull auth for the GHCR mirrors
+export ARGOCD_REPO_TOKEN=<fine-grained, Contents: read>    # Argo CD's credential for this repo
+export OPENAI_API_KEY=<key>                                # LLM egress for agents
+
+kind/scripts/deploy-kind-argocd.sh     # create the cluster, install Argo CD, apply the ApplicationSets
+kubectl -n argocd get applications     # watch it converge (20–40 min)
+
+cp scripts/local/identities.example.sh scripts/local/identities.sh   # then edit; gitignored
+scripts/local/identities.sh            # your users and clients in Keycloak; re-run after every rebuild
+```
+
+To deploy a subset of products, set `applicationSets.include` in
+[environments/kind/bootstrap/values.yaml](infrastructure/environments/kind/bootstrap/values.yaml)
+(see [bootstrap/README.md](infrastructure/bootstrap/README.md)).
+
+## Repository layout
+
+```
+infrastructure/
+  bootstrap/       Argo CD bootstrap chart (the one manual step)
+  environments/    kind/ dev/ prod/: per-environment values, manifests and ApplicationSets
+  charts/          vendored Helm charts (never hand-edited)
+  chart-patches/   local fixes re-applied to vendored charts
+  images/          image pins and digests, plus Dockerfiles for platform-built images
+  products/        environment-agnostic raw manifests and kustomize bases
+  registry.yaml    chart pins and registry namespace
+  terraform/       AWS substrate for dev/prod (VPC, EKS, IAM, ECR)
+platforms/         one design doc per product: decisions, capabilities, runbooks
+scripts/           bootstrap, staging (mirror/build/validate), prereqs, local identities
+kind/              kind cluster config and scripts
+docs/adr/          architecture decision records
+docs/roadmap/      the plan, its status tracker and step handoffs
+deprecated/        retired material, kept for reference
+```
+
+## Documentation
+
+* **Roadmap:** [docs/roadmap/PLAN.md](docs/roadmap/PLAN.md). The master plan, with its phases and §8 status tracker.
+* **Decisions:** [docs/adr/](docs/adr/README.md).
+* **Playbooks:** [Adding a product](infrastructure/ADDING-A-PRODUCT.md) ·
+  [Upgrading a chart or image](infrastructure/UPGRADING.md) · [Repository layout](infrastructure/FOLDERS.md).
+* **Security model:** [Authentication & authorization](infrastructure/AUTH.md) ·
+  [Identities](infrastructure/IDENTITIES.md).
+* **Products:** `platforms/<product>/README.md`, e.g. [kagent](platforms/kagent/README.md),
+  [Agent Substrate](platforms/substrate/README.md), [Keycloak](platforms/keycloak/README.md),
+  [Postgres](platforms/postgres/README.md).
+
+## Contributing
+
+`main` is protected: changes land through pull requests that pass the `ci-ok` check
+([.github/rulesets/](.github/rulesets/README.md)). Coding agents (and humans) should start with
+[AGENTS.md](AGENTS.md). Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
+
+## License
+
+[Apache License 2.0](LICENSE). The license is reviewed before the repository goes public (roadmap Step 0.8).

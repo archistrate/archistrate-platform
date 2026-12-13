@@ -1,0 +1,77 @@
+# ---------------------------------------------------------------------------
+# PR gate — the ONE status check the `main` ruleset requires (`ci-ok`).
+#
+# Validation workflows are path-filtered, and a required check that a path
+# filter skips never reports, which blocks the PR forever. So this workflow
+# runs on EVERY PR, detects which areas changed, calls the matching validation
+# workflow (workflow_call), and `ci-ok` aggregates the results. A skipped
+# validation counts as a pass; a failed or cancelled one fails the gate.
+#
+# Adding a validation: make its workflow `on: workflow_call`, add an output to
+# `changes`, a calling job here, and that job to `ci-ok.needs`.
+# Ruleset: .github/rulesets/main.json
+# ---------------------------------------------------------------------------
+name: ci
+
+on:
+  pull_request: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      helm: ${{ steps.diff.outputs.helm }}
+      terraform: ${{ steps.diff.outputs.terraform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed areas
+        id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          changed="$(git diff --name-only "$BASE_SHA"..."$HEAD_SHA")"
+          printf '%s\n' "$changed"
+          match() { grep -qE "$1" <<<"$changed" && echo true || echo false; }
+          {
+            echo "helm=$(match '^(infrastructure/charts/|infrastructure/environments/|scripts/staging/validate-helm\.sh$|\.github/workflows/(helm-validate|ci)\.yml$)')"
+            echo "terraform=$(match '^(infrastructure/terraform/|\.github/workflows/(terraform-validate|ci)\.yml$)')"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  helm-validate:
+    needs: changes
+    if: needs.changes.outputs.helm == 'true'
+    uses: ./.github/workflows/helm-validate.yml
+
+  terraform-validate:
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    uses: ./.github/workflows/terraform-validate.yml
+
+  ci-ok:
+    needs: [changes, helm-validate, terraform-validate]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: All required validations passed or were skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "::error::a validation job ended with '$r'"; exit 1 ;;
+            esac
+          done

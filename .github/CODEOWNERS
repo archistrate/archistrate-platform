@@ -1,0 +1,3 @@
+# Default owner: every change needs the maintainer's eye. Add path-specific owners
+# below this line as teams/agents take ownership (later rules win).
+* @senglehardt

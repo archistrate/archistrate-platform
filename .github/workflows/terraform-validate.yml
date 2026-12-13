@@ -1,17 +1,15 @@
 # ---------------------------------------------------------------------------
 # Terraform validate — fmt check + validate for every root, with NO AWS creds.
 #
-# Runs on PRs/pushes touching the terraform tree. `terraform validate` only needs
-# the providers (downloaded with -backend=false), so this is credential-free and
-# always runs — the CI gate equivalent of helm-validate.yml for the IaC tree.
+# Runs on pushes to main touching the terraform tree, and on PRs via the ci.yml
+# gate (workflow_call; ci.yml owns the PR path filter). `terraform validate` only
+# needs the providers (downloaded with -backend=false), so this is credential-free
+# — the IaC equivalent of helm-validate.yml.
 # ---------------------------------------------------------------------------
 name: terraform-validate
 
 on:
-  pull_request:
-    paths:
-      - "infrastructure/terraform/**"
-      - ".github/workflows/terraform-validate.yml"
+  workflow_call: {}
   push:
     branches: [main]
     paths:

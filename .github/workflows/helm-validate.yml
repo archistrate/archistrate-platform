@@ -1,7 +1,8 @@
 # ---------------------------------------------------------------------------
 # Validate vendored charts + all environment values files.
 #
-# Runs on PRs and pushes that touch the infrastructure tree:
+# Runs on pushes to main that touch the infrastructure tree, and on PRs via the
+# ci.yml gate (workflow_call; ci.yml owns the PR path filter):
 #   - helm lint  + helm template for BOTH postgres charts against every env
 #   - YAML validity for every *-values.yaml
 # Mirrors scripts/staging/validate-helm.sh so CI == local.
@@ -9,12 +10,7 @@
 name: helm-validate
 
 on:
-  pull_request:
-    paths:
-      - "infrastructure/charts/**"
-      - "infrastructure/environments/**"
-      - "scripts/staging/validate-helm.sh"
-      - ".github/workflows/helm-validate.yml"
+  workflow_call: {}
   push:
     branches: [main]
     paths:

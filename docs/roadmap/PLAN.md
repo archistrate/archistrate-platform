@@ -1095,6 +1095,41 @@ not needed until 0.3a, so Phase E can start without it.
 * For dev/prod EKS later: delegate `aws.archistrate.dev` (or `dev.`/`prod.`) to a Route 53 hosted zone with NS records, and
   have ExternalDNS manage that zone.
 
+**0.8 🔒 License review, then make the repos public** · S–M · R (license ADR), then E (human-led flip) · deps: 0.5
+* **Why:** D18 recommends public repos, but no step actually makes them public. Also, the current `LICENSE`
+  (Apache-2.0) was inherited, never deliberately chosen. Code published under a license stays usable under that
+  license, so choose the license **before** the first public commit.
+* *Context pack:* this step, D18, §1.2, §5 item 11, Step 11.4, `LICENSE`, `SECURITY.md`, `infrastructure/registry.yaml`.
+* *Tasks:*
+  * **License ADR** (`docs/adr/`). Compare Apache-2.0 (permissive, patent grant; matches kagent and most CNCF
+    projects), MIT, MPL-2.0 (file-level copyleft), AGPL-3.0 (network copyleft) and source-available licenses (BSL,
+    ELv2, FSL), measured against three goals:
+    * the portfolio
+    * upstream contributions (Step 11.3)
+    * keeping the product options of 11.4 open (Apache-2.0 core vs. open-core, SaaS)
+  * Also decide:
+    * whether the workloads repo and `examples/` take the same license
+    * whether docs need their own (e.g. CC-BY-4.0)
+    * DCO vs. CLA (a CLA matters only if dual-licensing is likely later)
+  * **Redistribution audit:** list the license of everything this repo *redistributes*: the vendored charts in
+    `infrastructure/charts/`, the chart patches, the vendored raw manifests in `infrastructure/products/`, and the
+    platform-built images. Check NOTICE obligations, and record AGPL components that are only deployed, not modified
+    or redistributed (e.g. Grafana).
+  * **Pre-public audit:**
+    * a full-history secret scan of all refs (gitleaks or trufflehog)
+    * no real secrets, only kind's `change-me-*` placeholders
+    * review personal or LAN details in scripts and docs (e.g. the Mac mini's LAN IP, user names)
+    * GitHub-hosted runners only
+  * Turn on secret scanning with push protection, Dependabot alerts and private vulnerability reporting.
+  * **Apply:** update `LICENSE` (plus `NOTICE` if needed) and the README license section, then make
+    `archistrate-platform` public. Make the workloads repo public too if it exists (E.0 creates it private).
+    Check that the README renders and that the heat map shows the history (§1.2).
+* *Done when:*
+  * the license ADR is approved
+  * the repos are public
+  * the history scan is clean
+  * the security features are on
+
 ### Phase E: Examples. Scripted, Argo CD–integrated agents you can deploy and tear down (starts right after 0.2)
 **Goal:** experiment with real agents, MCP servers, policies and identity integrations **now**, before tenancy, the
 compiler and the SDLC exist. Every example is a portfolio piece in `archistrate-workloads/examples/` (§3.2) with four
@@ -1153,7 +1188,8 @@ Step E.9 removes this compromise.
   * destinations: `ex-*`
   * `clusterResourceWhitelist: []`
   * an explicit `namespaceResourceWhitelist` of the kinds examples use
-* Add Argo CD repo credentials if the workloads repo is private (D18).
+* Create the workloads repo **private**. It goes public only in Step 0.8, after the license review. Until then, add Argo CD
+  repo credentials for it (D18).
 * *Spike (record the findings for 1.4b):*
   * Can kagent run Agents in a namespace other than `kagent` (Harness/WorkerPool scope, atespace creation)?
   * Can `ex-*` HTTPRoutes attach to the agentgateway `Gateway` (its `allowedRoutes`)?
@@ -1226,7 +1262,45 @@ Examples E.1–E.4 are the **minimum** before Phase 1. The rest can interleave w
 explore something.
 
 ### Phase 1: Platform multi-tenancy (the bridge)
-**1.1 🔒 ADR: tenancy & delivery contract** · M · R · deps: Phase 0
+**1.0 🔒 ADR: product dependencies and per-product delivery (reassess the bootstrap include list)** · M–L · R · deps:
+Phase 0 · runs before 1.1, because tenancy builds on whatever delivery model this step chooses
+* **Problem:** `applicationSets.include` in `environments/kind/bootstrap/values.yaml` is a hand-kept brace-list of 17
+  tier files. It brings products up in groups, not one at a time, and dependencies are implicit. To deploy only kagent,
+  you have to know that it needs Argo CD, ESO, cert-manager, Postgres (CNPG), Keycloak, Substrate, agentgateway and so
+  on. Cross-tier glue (`kind-integrations`, product-owned Keycloak clients) adds hidden edges. The list also lives in
+  the bootstrap Helm release, so changing it needs a `deploy-argo-cd.sh` run.
+* **Goals:**
+  1. **kind / laptop:** deploy from scratch at any time, for demos, only the products named, and have their
+     dependencies come along automatically.
+  2. **dev / prod:** a more enterprise-canonical pattern. Platform components are decoupled, Argo CD manages each one
+     independently (possibly onboarded one at a time), and the contracts between them are explicit.
+* **Required coupling (don't design it away):** Postgres (CNPG operator, a database per app), Kafka (shared topics),
+  S3 (RustFS / AWS S3), secrets (ESO), Keycloak, OpenSearch and cert-manager trust are shared by many products. That
+  is what makes databases on Kubernetes interesting. The goal is coupling that is *explicit and contract-based*, not
+  zero coupling.
+* *Context pack:* this step, ADRs 0001/0002/0004, `infrastructure/bootstrap/README.md`,
+  `environments/kind/bootstrap/values.yaml`, `environments/kind/applicationsets/*` (the `list` elements and waves only),
+  ADDING-A-PRODUCT "GitOps delivery", §1.5–1.6, §1.18.
+* *Evaluate; don't assume the answer.* First, is the pattern itself sound? Then the options:
+  * Keep the include list, but add a documented dependency map and named **profiles** (e.g. `demo-kagent`,
+    `full`).
+  * Each product **declares its dependencies** (e.g. `requires:` in a small product manifest). A resolver computes
+    the closure into the include list, and CI checks the graph (no cycles, no missing providers).
+  * **Self-contained per-product ApplicationSets/Applications** with cross-product ordering. Argo CD has no native
+    cross-Application dependencies, so cover the options: health gates, sync retries, RollingSync, or an ordering
+    controller.
+  * **Provider/consumer split:** shared services expose claims (a DB per app, a topic, a Keycloak client, a bucket,
+    secrets). This ties into the 1.1 grants/claims contract and the 1.6 golden-path charts.
+  * Should the include/profile selection come from Git rather than the bootstrap Helm release?
+  * Should the `kind-integrations` glue move into the consuming products?
+  * Should kind and dev/prod share one mechanism (e.g. profiles on kind, one Application per component in dev/prod)?
+* *Output:*
+  * an ADR with a mermaid dependency graph of today's tiers, the options evaluated, and a recommendation
+  * follow-up build steps added to this plan after approval (1.0b…), with Phase D consuming the result
+  * a prototype proof: on a fresh kind cluster, deploy kagent alone, plus exactly its dependencies
+* *Done when:* the ADR is approved and its build steps are in the plan.
+
+**1.1 🔒 ADR: tenancy & delivery contract** · M · R · deps: Phase 0, 1.0
 * *Context pack:* this plan §1.5–1.6, `ADDING-A-PRODUCT.md` (sections: ApplicationSet path, Scoped tenant AppProject,
   Application-owned identity clients, Jaeger "shipping into a namespace"), `bootstrap/templates/*`, AUTH.md §9.
 * *Output:*
@@ -1608,6 +1682,33 @@ read-only.
 redaction.
 
 ### Phase 11: Portfolio & productization
+**11.0 README v2: sharpen the purpose and the operator story** · M · E (draft for your review) · deps: 0.6 (macOS),
+0.8 (license), 1.0 and its build steps (the delivery model), D.5+ (EKS proven). Can be pulled earlier and refreshed.
+* Keep the 0.5 README's strengths (what/why, architecture, ADR links). Fold in the topics below. The list is
+  **incomplete and unordered**, so refine it with you first.
+  * **Opening line:** "This is a complete platform for …" (finish the sentence).
+  * **Tested on:** WSL, macOS and AWS EKS. Claim only what has been verified, and link the evidence (0.6, Phase D).
+  * **System requirements:** CPU, RAM, disk, Docker VM sizing, and host kernel prerequisites.
+  * **⚠ Very important: environment variables and secrets.** Document every variable that must be set and what it's
+    for (`OPENAI_API_KEY`, `GHCR_USER`/`GHCR_TOKEN`, `ARGOCD_REPO_TOKEN`, …).
+    * Justify External Secrets in the README: why ESO, and what it buys on kind vs. EKS.
+    * Evaluate moving away from static secrets wherever possible: workload/web identity, actor JWTs, Pod Identity.
+  * **kind and EKS integrations.** kind mirrors a production deployment wherever possible: Argo CD, Keycloak, auth,
+    secrets (ESO), RustFS as the S3 stand-in, …. Note each kind-only substitute.
+  * **Quick start**, plus examples of how to deploy (link the Phase E `examples/` catalog).
+  * **Bootstrap `values.yaml`:** what it controls, and the minimum deployment of each product (follows the 1.0
+    outcome).
+  * **GHCR images** may have to be public (the actor images must be; atelet pulls them anonymously), or else need pull
+    credentials.
+  * **Wrapper charts:** what is wrapped, and why.
+  * **Fully integrated with Keycloak** (link AUTH.md).
+  * **GitOps:** Applications are managed by Argo CD and namespace-scoped. Check the "self-managed" claim first: today
+    the root ApplicationSet is self-managed, but Argo CD itself is not (`bootstrap/README.md`).
+  * **Products included:** the full list, e.g. PostgreSQL (CNPG operator, a database per app) and Kafka (Strimzi
+    operator, shared topics).
+  * **Links:** Auth (AUTH.md), Identities (IDENTITIES.md), Adding a product, Upgrading.
+* *Done when:* you approve the README. Every claim it makes is backed by a verified step or a linked doc.
+
 * **11.1** Docs site (mkdocs-material on GitHub Pages) across the repos, an ADR index, architecture diagrams.
 * **11.2** Demo scripts and recordings, plus write-ups:
   * "Per-agent identity for MCP with actor JWTs"
@@ -1618,8 +1719,8 @@ redaction.
   * the `examples/` catalog as the portfolio entry point
 * **11.3** Upstream contributions: kagent per-agent authorization or an OpenFGA authorizer, the Copilot harness, MCP
   servers.
-* **11.4** Product framing: brand, license strategy (Apache-2.0 core vs. open-core), dependency license audit (Grafana
-  AGPL, Synapse/MAS AGPL if chosen in 8.1), packaging as an OCI "distribution", SaaS vs. self-hosted, multi-tenant
+* **11.4** Product framing: brand, license strategy for the product (Apache-2.0 core vs. open-core, building on the
+  Step 0.8 license ADR), dependency license audit (refresh 0.8's, plus Synapse/MAS AGPL if chosen in 8.1), packaging as an OCI "distribution", SaaS vs. self-hosted, multi-tenant
   realms, whether to promote config documents to CRDs (§1.16), and a custom agent console UI (D33).
 
 ### Phase 12: Deferred follow-ups (consider later)
@@ -1652,7 +1753,8 @@ redaction.
 10. **A real DNS domain:** label/annotation prefixes, SES email, real TLS on kind via DNS-01, a Cloudflare Tunnel for
     webhooks, GitHub org verification, the docs site, the product. (D4a, Step 0.7)
 11. **Public repos:** good for the portfolio, but use GitHub-hosted runners only (never self-hosted runners on public
-    repos). kind's committed `change-me-*` placeholders are fine; real secrets never are. (D18)
+    repos). kind's committed `change-me-*` placeholders are fine; real secrets never are. Choose the license and scan
+    the history before going public. (D18, Step 0.8)
 12. **LLM spend control:** a monthly ceiling enforced at agentgateway, plus a daily digest. (D29)
 13. **Contract versioning between repos** (`platform-contract.lock`), so platform changes can't silently break
     workloads.
@@ -1678,7 +1780,7 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | D15 | First notification channels | ntfy + email ★, Matrix in Phase 8 | ★ |
 | D16 | Event schema registry | JSON Schema in Git + CI ★ / Apicurio | ★ now, Apicurio later |
 | D17 | GitHub event ingress to kind | Cloudflare Tunnel ★ / polling / smee | ★ (comes with the domain, Step 0.7); polling as fallback |
-| D18 | Repo visibility | platform + workloads (incl. `examples/`) **public** ★ / private | ★ (portfolio); GitHub-hosted runners only |
+| D18 | Repo visibility | platform + workloads (incl. `examples/`) **public** ★ / private | ★ (portfolio); GitHub-hosted runners only. Made public in Step 0.8, after the license review |
 | D19 | Reference app domain | financial-services ledger ★ / other | ★ (your FS background) |
 | D21 | Logging pipeline | Fluent Bit → OpenSearch ★ / Loki | ★ (reuses OpenSearch; recovery agents need logs) |
 | D22 | CNPG generation strategy | decided by the 1.5 spike | — |
@@ -1728,7 +1830,8 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.3a | done (2026-12-13) | merged as #125 inside 0.3b; branch `se3/0.3a-identifier-migration`. Identifiers rewritten (387 files), TLS out of tree, `deploy-argo-cd.sh` requires `ARGOCD_REPO_TOKEN`; helm/terraform validation and the GHCR mirror/build pass. #123 merged too early and was reverted (#124). Merge only inside 0.3b, after the old cluster is deleted. See [handoffs/0.3a.md](handoffs/0.3a.md). |
 | 0.3b | done (2026-12-13) | 0.3a merged as #125; Mac clone renamed; full rebuild from `main`: 17/17 ApplicationSets, 141/141 Synced/Healthy, all 6 DBs restored from RustFS and archiving, SSO OK, RAG agent answers. `golang-adk` had to be made public. #126 replaced the deprecated OpenAI `gpt-5`/`gpt-5-mini` pins; #127 fixed the opensearch-config connector update. See [handoffs/0.3b.md](handoffs/0.3b.md). |
 | 0.4 | done (2026-12-13) | merged as #129. Private `senglehardt/devenv` created: 45 commits (44 carried over from 2024-12-23 with pre-move paths, plus a split-fixes commit; tip tree = manifest devenv set). Cloned to `~/repos/devenv`, `python/.venv` recreated there and removed from the platform clone; the workspace now opens from devenv and adds `../../../archistrate-platform`. Moved paths removed from the platform, operator CLIs → `scripts/prereqs/`, refs rewritten. `deprecated/` re-audit: 45 files, all platform → stays; ~30 stale doc paths into it fixed. Carried over: verify the Mac mini clone's `origin` is `git@github.com:archistrate/archistrate-platform.git` (needs a shell on the Mac). |
-| 0.5 – 0.7 | not started | |
+| 0.5 | in review (2026-12-13) | branch `se3/0.5-portfolio-hygiene`, PR pending. README (new; mermaid architecture, demo placeholder, plan link), `AGENTS.md`, `.github/copilot-instructions.md`, `CODEOWNERS`, `SECURITY.md`, retro ADRs 0001–0005 in `docs/adr/`. Ruleset as code in `.github/rulesets/main.json`, enforced via a new always-run `ci.yml` gate (`ci-ok`). Plan additions: 0.8 (license review → public), 1.0 (bootstrap coupling ADR), 11.0 (README v2). Remaining: merge, then apply the ruleset and enable private vulnerability reporting. See [handoffs/0.5.md](handoffs/0.5.md). |
+| 0.6 – 0.8 | not started | 0.8 (license review → public) added 2026-12-13 |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
-| 1.1 – 12.1 | not started | update as sessions complete |
+| 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
