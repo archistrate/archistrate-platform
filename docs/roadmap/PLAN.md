@@ -1,4 +1,4 @@
-# Autonomous Platform — Master Plan (v0.3, draft for refinement)
+# Archistrate Platform — Master Plan (v0.3, draft for refinement)
 
 > Status: **PLAN ONLY — nothing executed.** Owner: @senglehardt. Drafted 2026-12-05, revised 2026-12-06.
 > Inputs reviewed: `infrastructure/{ADDING-A-PRODUCT,AUTH,IDENTITIES,UPGRADING,FOLDERS}.md`,
@@ -9,8 +9,8 @@ Decisions already made (2026-12-05):
 
 | # | Decision | Answer |
 |---|---|---|
-| D1 | Platform repo name | **autonomous-platform** (rename of `devenv`, history preserved) |
-| D2 | Workloads monorepo name | **autonomous-workloads** |
+| D1 | Platform repo name | **archistrate-platform** (rename of `devenv`, history preserved; brand-prefixed per §1.1, revised 2026-12-12 from `autonomous-platform`) |
+| D2 | Workloads monorepo name | **archistrate-workloads** (revised 2026-12-12 from `autonomous-workloads`) |
 | D3 | GitHub owner | **New GitHub organization** (heat-map concern addressed in §1.2) |
 | D4 | Embedded `devenv` identifiers | **Migrate everything now** (repo URLs, `platform.devenv/` labels, `devenv-<env>` AWS/Terraform prefixes, GHCR namespace) |
 | D5 | Live environments | **kind only** for now. dev EKS bring-up is Phase D after the kind MVP; prod stays design-only (§1.18). |
@@ -26,7 +26,7 @@ Decisions made 2026-12-06:
 | D9 | Workloads layout | **Type-first building blocks + `systems/` compositions** (§3.2), plus a top-level **`examples/`** portfolio folder |
 | D13 | Coder runtime | **Custom Copilot SDK BYO harness (Rust)**, so **Copilot runs in the cluster**. kagent's built-in `claude`/`codex` harness is the baseline until it's ready (re-revised 2026-12-06, §1.11). |
 | D14 | Chat interface | **Matrix**, not Open WebUI (its license is not OSI open source). Homeserver chosen in Step 8.1 (§1.12). |
-| D20 | Where new apps go | **autonomous-workloads by default** (it is your tenant). A separate repo only for an app with an independent lifecycle. |
+| D20 | Where new apps go | **archistrate-workloads by default** (it is your tenant). A separate repo only for an app with an independent lifecycle. |
 | D30 | Copilot scope | **Copilot runs in-cluster on kind** through the BYO harness (Steps 3.3–3.4). dev/prod EKS use Anthropic/OpenAI (or Bedrock); see D34. |
 | D39 | `helm/` | **Moves to devenv** (not deleted) |
 | D40 | `deprecated/` | **Not deleted; split by owner.** Today every file in it is platform material, so it stays in the platform repo (§1.3). |
@@ -79,11 +79,17 @@ Open decisions are in **§6 Decision log**. Defaults marked ★ are what this pl
 ## 1. Answers to your questions (with pushback)
 
 ### 1.1 Naming
-* **autonomous-platform**: "platform engineering" is the keyword for the roles you're targeting, and it names what the
+* **archistrate-platform**: "platform engineering" is the keyword for the roles you're targeting, and it names what the
   repo is: the substrate everything else runs on.
-* **autonomous-workloads**: "workloads" is the Kubernetes term that covers apps, agents, MCP servers, workflows and
+* **archistrate-workloads**: "workloads" is the Kubernetes term that covers apps, agents, MCP servers, workflows and
   dashboards. `io` reads as I/O, a `.io` domain or interfaces.
-* Keep a separate **brand name** for productizing later (§9). Repo names don't need to be the product name.
+* **Brand prefix (revised 2026-12-12, Step 0.2):** the brand is now decided (D3a/D4a), so repos are
+  `archistrate-<role>` rather than the earlier `autonomous-<role>`. The name identifies itself outside the org URL
+  (local clones, forks, Argo CD repo lists), groups the core repos apart from agent-generated app repos, and follows the
+  common brand-org pattern (`open-telemetry/opentelemetry-collector`, `hashicorp/terraform-provider-aws`). The same
+  prefix names globally unique things: the cloud resource prefix `archistrate-<env>` (S3 bucket names are global) and the
+  GitHub App `archistrate-builder`. "Autonomous" stays only in the API groups (`autonomous.archistrate.dev`), where
+  it names the API family, not the repo.
 
 ### 1.2 GitHub org vs. your contribution heat map (concern resolved)
 Contributions to **organization** repos *do* appear on your personal graph when:
@@ -112,7 +118,7 @@ Why an org is still the right call:
 | `python/` | **→ devenv** | Only `requirements.txt`, used by the dev container. |
 | `scripts/configure-{debian,mac}.sh` | **→ devenv** | Workstation bootstrap. |
 | `scripts/local_installs/` | **Split** | Platform operator CLIs (kind, kubectl, helm, yq, argocd, kubectl-ate, psql, mcp-inspector, docker) **stay** as `scripts/prereqs/`, because `IDENTITIES.md` and `substrate/grant-access.sh` reference them. Workstation installs (homebrew, python venvs, rust, go, k9s, ohmyopenagent) → devenv. |
-| `deprecated/` | **Split by owner; keep, don't delete** (D40) | Audit of its 45 files: `deprecated/infrastructure/{projects,releases/app_of_apps}` (legacy app-of-apps), `deprecated/kind/{argo-cd,keycloak*,scripts/*-DELETE.sh}` and `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh` are **all platform material**, so all 45 stay in `autonomous-platform/deprecated/`. Today nothing goes to devenv; devenv gets its own `deprecated/` only if a workstation file is retired later. Step 0.4 re-checks the split. |
+| `deprecated/` | **Split by owner; keep, don't delete** (D40) | Audit of its 45 files: `deprecated/infrastructure/{projects,releases/app_of_apps}` (legacy app-of-apps), `deprecated/kind/{argo-cd,keycloak*,scripts/*-DELETE.sh}` and `deprecated/scripts/argocd/argocd-app-of-apps-sync.sh` are **all platform material**, so all 45 stay in `archistrate-platform/deprecated/`. Today nothing goes to devenv; devenv gets its own `deprecated/` only if a workstation file is retired later. Step 0.4 re-checks the split. |
 | `local_mount/` | Stays (gitignored) | kind host-mounted PV data (DB data, later RustFS). The workstation copy is backed up (0.1). The remote host has **no `rustfs-data` yet**: the RustFS tier has never been deployed there, so there's nothing to back up before Step 0.1b. |
 | `tls.crt`, `tls.key` (untracked) | **Deleted from the workstation** (2026-12-12; copies in the 0.1 backup) | `kind/scripts/deploy-kgateway.sh` regenerates a self-signed pair at the repo root of whichever machine runs it, so they reappear on the remote host after 0.1b. Step 0.3a points the script at an out-of-tree path; Step 0.7 replaces the self-signed cert with Let's Encrypt. |
 | `kind/` | **Stays** | Platform cluster bootstrap. Referenced by platform docs and scripts. |
@@ -126,12 +132,12 @@ Why an org is still the right call:
   of editing platform files.
 * **Portfolio story.** The two-repo split shows you understand platform vs. product-team boundaries (Team Topologies).
 
-**autonomous-workloads is your tenant**, and it is the default home for everything you and the agents build
+**archistrate-workloads is your tenant**, and it is the default home for everything you and the agents build
 (D20). A third class of repos (**generated app repos**) exists only for the exception: an app that needs an
-independent lifecycle, a different owner or different visibility. Agents add new units inside autonomous-workloads
+independent lifecycle, a different owner or different visibility. Agents add new units inside archistrate-workloads
 unless a human asks otherwise (Step 7.7).
 
-autonomous-workloads also holds a top-level **`examples/`** folder: a portfolio of small, self-contained,
+archistrate-workloads also holds a top-level **`examples/`** folder: a portfolio of small, self-contained,
 script-deployable cases. They show identity and governance with agentgateway, Agent Registry, kgateway, Keycloak,
 Agent Substrate and kagent. Phase E builds them first. They later serve as golden-path seeds, eval fixtures and
 RAG material for the SDLC agents (§3.2, Phase E).
@@ -142,12 +148,12 @@ RAG material for the SDLC agents (§3.2, Phase E).
 
 ```mermaid
 flowchart LR
-  subgraph P[autonomous-platform repo]
+  subgraph P[archistrate-platform repo]
     T[infrastructure/tenants/&lt;tenant&gt;/tenant.yaml<br/>grants: namespaces, kafka prefix, index pattern,<br/>keycloak roles, buckets, egress, autonomy ceiling]
     AS[kind-tenants.yaml ApplicationSet<br/>added to include list ONCE]
     POL[policies/ VAP guardrails<br/>schemas/ contract v1]
   end
-  subgraph W[autonomous-workloads repo]
+  subgraph W[archistrate-workloads repo]
     U[apps/*, agents/*, mcp/*, services/*, workflows/*<br/>each with deploy/&lt;env&gt;/]
   end
   AS -- git files generator --> T
@@ -439,7 +445,7 @@ sequenceDiagram
 #### Size, location, versioning
 * **Expected size:** a small Rust service, very roughly 1.5–3k lines plus tests. The bulk is the A2A↔SDK mapping,
   tool bridging and the approval mapping. Step 3.3 replaces this estimate with a measured one.
-* **Location:** `autonomous-workloads/harnesses/copilot/` (see §3.2), built by workloads CI for linux/amd64 and
+* **Location:** `archistrate-workloads/harnesses/copilot/` (see §3.2), built by workloads CI for linux/amd64 and
   linux/arm64, digest-pinned in the `Harness`.
 * **Pinned versions:** `copilot-sdk` crate (and its bundled runtime), kagent release, A2A/proto definitions. kagent
   doesn't support mixed controller/runtime versions for ADK-based images, and the BYO contract is described as
@@ -636,7 +642,7 @@ controller to act on it. **This plan does not do that.** `ModelPolicy`, `AgentCh
 |---|---|---|
 | Where it lives | Git only (workloads or platform repo) | the Kubernetes API (etcd) |
 | Who reads it | CI and the Rust `charter` compiler; the platform's tenant ApplicationSet (`Tenant`) | a controller watching the cluster |
-| Validated by | JSON Schema in `autonomous-platform/infrastructure/schemas/` plus policy tests in CI | the CRD's `openAPIV3Schema` + admission |
+| Validated by | JSON Schema in `archistrate-platform/infrastructure/schemas/` plus policy tests in CI | the CRD's `openAPIV3Schema` + admission |
 | What reaches the cluster | the **compiler's output**: ordinary kagent (`Agent`, `ModelConfig`, `RemoteMCPServer`, `EgressPolicy`), agentgateway (`AgentgatewayPolicy`, routes) and Kubernetes objects | the custom object itself |
 | Precedent | KRM-style tool config such as `kustomization.yaml` (`kustomize.config.k8s.io/v1beta1`) | Crossplane, kagent itself |
 
@@ -719,7 +725,7 @@ one, rendering dev in CI continuously, and adding a dedicated bring-up phase (**
 | Tenancy (Phase 1): tenant ApplicationSet, AppProjects, impersonation, VAPs | same | same (Kubernetes/Argo CD-native) | ✅ only `tenants/*` grants differ per env |
 | Golden-path charts, charter compiler output | env overlay `kind` | env overlay `dev`/`prod` | ✅ if every chart ships all overlays (rule below) |
 | Object storage for workloads | RustFS + web-identity MAP | S3 + **EKS Pod Identity** (Terraform role per SA) | ✅ same SDK settings; the grant moves from `iam.yaml` to Terraform |
-| Secrets | in-cluster mock vault | AWS SM via `ClusterSecretStore` | ✅ ExternalSecret names stay the same; tenant prefix `autonomous-<env>/tenants/<t>/*` |
+| Secrets | in-cluster mock vault | AWS SM via `ClusterSecretStore` | ✅ ExternalSecret names stay the same; tenant prefix `archistrate-<env>/tenants/<t>/*` |
 | Images | GHCR (multi-arch) | ECR mirror | ⚠ needs the ECR mirror target (Phase D) |
 | Hostnames / TLS / ingress | `*.kind.archistrate.dev`, Let's Encrypt DNS-01, Cloudflare Tunnel | `*.dev.archistrate.dev` delegated to Route 53, ACM or cert-manager, ALB/NLB, ExternalDNS | ✅ by design; Step 0.7 already plans the `aws.`/`dev.` delegation |
 | CNPG backups/restore | Barman → RustFS, `cnpg-backups.sh` generations | Barman → S3 (Pod Identity) | ⚠ Step 1.5 must produce one GitOps-native design for both; dev/prod have none today |
@@ -800,7 +806,7 @@ flowchart TB
 
 ## 3. Repository designs
 
-### 3.1 autonomous-platform (changes only; existing layout stays)
+### 3.1 archistrate-platform (changes only; existing layout stays)
 ```
 infrastructure/
   tenants/                      # NEW: one folder per tenant (platform-owned, 🔒 CODEOWNERS)
@@ -819,9 +825,9 @@ scripts/prereqs/                # platform CLIs (moved from scripts/local_instal
 The **platform contract** is versioned with git tags `contract-v1alpha1.N`. Workloads pin one in
 `platform-contract.lock`.
 
-### 3.2 autonomous-workloads (recommended layout: type-first building blocks + system compositions, D9 ★)
+### 3.2 archistrate-workloads (recommended layout: type-first building blocks + system compositions, D9 ★)
 ```
-autonomous-workloads/
+archistrate-workloads/
   README.md  AGENTS.md  CODEOWNERS  SECURITY.md  platform-contract.lock
   .github/  workflows/ (path-filtered CI per unit) · copilot-instructions.md · skills/
   apps/<app>/                  # business apps, web UIs, dashboards, APIs
@@ -876,9 +882,9 @@ which create their own Argo CD Applications (Phase E).
 README. Its history is carried over with `git filter-repo`.
 
 ### 3.4 Generated app repos (the exception, D20)
-* The default is a new unit inside autonomous-workloads. A separate repo is created only when a human asks for one,
+* The default is a new unit inside archistrate-workloads. A separate repo is created only when a human asks for one,
   or when an app needs an independent lifecycle, owner or visibility.
-* An `autonomous-app-template` template repo in the org has the same unit layout and CI.
+* An `archistrate-app-template` template repo in the org has the same unit layout and CI.
 * Discovery: either a tenant file per repo (explicit), or an Argo CD **SCM-provider generator** filtered by a GitHub
   topic, still bound to a tenant project (★ explicit first).
 
@@ -900,7 +906,7 @@ templates, and the patterns aren't proven yet. The canonical approach is to *pav
 hand-written examples (Phase E) → golden-path charts (1.6) → scaffolder templates (2.5) → SDLC agents use them (Phase 7)
 ```
 
-What *does* move earlier is the **autonomous-workloads repo skeleton** (Step E.0, formerly part of 2.1), because the
+What *does* move earlier is the **archistrate-workloads repo skeleton** (Step E.0, formerly part of 2.1), because the
 examples need a home. Each example also feeds the SDLC directly:
 * its manifests seed the golden-path charts
 * its `verify.sh` positive and negative checks become eval fixtures
@@ -964,24 +970,39 @@ by the migration, not by drift.
 not needed until 0.3a, so Phase E can start without it.
 * *Tasks:*
   * ~~Create the org~~ ✅ done 2026-12-12 (`archistrate`). Set the display name "Archistrate" and require 2FA for members.
-  * Transfer `senglehardt/devenv` → `archistrate/devenv`, then rename it to `autonomous-platform`. Issues, PRs, stars and
-    history are preserved, and redirects are created.
+  * ~~Transfer `senglehardt/devenv` → `archistrate/devenv`, then rename it to `archistrate-platform`~~ ✅ done
+    2026-12-12 (`main` unchanged at `a86bf48`). Issues, PRs, stars and history are preserved, and the old SSH/HTTPS URLs
+    redirect. The org was upgraded to **GitHub Team** first, so the private repo keeps branch protection, rulesets,
+    CODEOWNERS and draft PRs (0.5 and Phase 7 need them). A verified mirror and bundle of all refs is in
+    `~/backups/devenv-preflight-2026-12-12/`. The org requires 2FA.
   * Verify the heat map still shows past commits.
-  * Update the local remote and move `/home/steve/repos/devenv` → `/home/steve/repos/autonomous-platform` (VS Code
-    workspace, scripts with absolute paths).
+  * ~~Update the local remote~~ ✅ (`origin` = `git@github.com:archistrate/archistrate-platform.git`). Move
+    `/home/steve/repos/devenv` → `/home/steve/repos/archistrate-platform`. The VS Code workspace folders are now
+    clone-relative, so they survive the move; the `python/.venv` must be recreated, because its shebangs are absolute.
   * Verify the Actions secrets and variables after the transfer (re-create any that didn't move).
+    ✅ `MIRROR_IMAGES_PR_TOKEN` moved. `AWS_REGION`/`AWS_TERRAFORM_ROLE_ARN` were never set (Phase D).
+  * **Org PAT policy (found 2026-12-12):** `archistrate` rejects **classic PATs whose lifetime is over 366 days**. This
+    broke Argo CD on the live cluster, because its `repo-devenv` credential reused the no-expiry GHCR PAT. It was fixed
+    with a dedicated fine-grained, read-only `ARGOCD_REPO_TOKEN` (owner `archistrate`, Contents read, ≤ 366 days), and
+    141/141 apps are Synced/Healthy again. Every future rebuild must export `ARGOCD_REPO_TOKEN`, because the GHCR PAT
+    fallback in `deploy-argo-cd.sh` no longer works for Git. Replace `MIRROR_IMAGES_PR_TOKEN` with a fine-grained token
+    as well (owner `archistrate`, Contents and Pull requests read/write).
   * **GHCR packages don't move** with a repo transfer; they stay owned by `senglehardt`. Plan: mirror and build fresh
     into `ghcr.io/archistrate/...` in 0.3a, then delete or archive the old packages once nothing references them.
     See [identifier-inventory.md](identifier-inventory.md) §2.
   * **Copilot memories** are keyed to `senglehardt/devenv`. Re-store the still-valid ones under
-    `archistrate/autonomous-platform` after the transfer ([identifier-inventory.md](identifier-inventory.md)).
-  * On the **remote kind host (Mac mini)**: update its clone's `origin` remote and directory name too. Its
-    `local_mount/` lives inside that clone.
-* *Done when:* `git push` works to the new remote, and Actions runs green on a no-op PR.
+    `archistrate/archistrate-platform` after the transfer ([identifier-inventory.md](identifier-inventory.md)).
+  * On the **remote kind host (Mac mini)**: update its clone's `origin` remote now. **Rename the directory only in 0.3b**,
+    just before that full rebuild. `deploy-kind-argocd.sh` bakes the clone's absolute `local_mount/` paths into the kind
+    node containers at creation, so renaming under a running cluster orphans its DB and RustFS mounts.
+* *Done when:* `git push` works to the new remote, and Actions runs green on a no-op PR. Every validation workflow is
+  path-filtered, so a docs-only PR triggers none; dispatch `helm-validate` and `terraform-validate` on its branch.
 * ⚠ Don't create the new `devenv` repo until 0.3 has replaced every repo URL, because creating it breaks the redirect.
+  The same applies to `archistrate/devenv`, the intermediate name.
 
 **0.3a Identifier migration, mechanical** · L · E · deps: 0.2
-* Replace repo URLs (87 files), `platform.devenv/` → `platform.archistrate.dev/` (51 files), `devenv-<env>` → `autonomous-<env>`
+* Replace repo URLs (87 files, → `github.com/archistrate/archistrate-platform`), `platform.devenv/` →
+  `platform.archistrate.dev/` (51 files), `devenv-<env>` → `archistrate-<env>`
   (213 files, including Terraform `name_prefix`, the state bucket name, and AWS SM paths). Terraform state is not
   initialized yet, so this is cheap now.
 * Set the GHCR namespace in `registry.yaml` to the org (`ghcr.io/archistrate`). Also fix the **23 split-registry
@@ -990,22 +1011,36 @@ not needed until 0.3a, so Phase E can start without it.
   packages and the actor images **public** again (the substrate requirement).
 * Point `kind/scripts/deploy-kgateway.sh` `TLS_KEY`/`TLS_CERT` at an out-of-tree path
   (`${XDG_STATE_HOME:-~/.local/state}/archistrate/tls/`), so no private key is ever written inside a clone.
+* Argo CD's repo credential matches by URL. The live `repo-devenv` secret is for `https://github.com/senglehardt/devenv.git`,
+  so a live cluster syncing the new `repoURL` needs a credential for the new URL. A rebuild creates
+  `repo-archistrate-platform` from `ARGOCD_REPO_TOKEN`, which must be the fine-grained token from 0.2. Make
+  `deploy-argo-cd.sh` fail loudly when `ARGOCD_REPO_TOKEN` is unset, rather than silently falling back to the GHCR PAT.
 * Update the docs.
 * *Done when:* `scripts/staging/validate-helm.sh` passes; `terraform validate` passes; no `devenv` matches outside an
   allow-list.
 
 **0.3b Live kind rebuild verification** · M · R (debugging) · deps: 0.3a, 0.1b (compare against its baseline)
+* On the Mac mini, first rename its clone `~/repos/devenv` → `~/repos/archistrate-platform` (deferred from 0.2), and
+  export the fine-grained `ARGOCD_REPO_TOKEN`.
 * Full kind rebuild from the renamed repo, restoring DBs from the RustFS backups, then the identities script.
 * *Done when:* every ApplicationSet is Healthy, SSO works for Argo CD, kagent and Grafana, and a kagent RAG agent answers.
 
 **0.4 Create `senglehardt/devenv` with history** · S · E · deps: 0.3a
-* `git filter-repo --path docker --path docs/README.md --path docs/kagent.md --path docs/omo.md --path dotfiles --path python --path scripts/configure-debian.sh …` on a
-  fresh clone → push to the new personal repo.
+* Run `git filter-repo --refs main --paths-from-file` with the **tested path list in
+  [move-manifest.md](move-manifest.md)** on a fresh `--no-local` clone, then push to the new personal repo
+  (`senglehardt/devenv`, private). The list also carries each file's pre-move history (`devenv/`, `.vscode/`,
+  `scripts/installs/`…) and excludes the platform history under the old `devenv/kind` and `devenv/sh/build-*`. Re-run
+  the dry-run checks in the manifest first if `main` gained commits touching these paths.
 * In the platform repo:
   * remove the moved paths (including `helm/`, which now lives in devenv)
   * split `scripts/local_installs` into `scripts/prereqs`
   * **keep `deprecated/`**: re-run the owner audit from §1.3. Every current file is platform material, so nothing
     moves. Update docs that point into it.
+* In devenv, `dotfiles/.vscode/steve.code-workspace`: its folders are clone-relative since 0.2 (`.`, `../..`). After
+  the split, `../..` is the devenv clone, so add the platform as   `../../../archistrate-platform`. `python/` moves to devenv too: recreate `python/.venv` in the devenv clone (its
+  shebangs are absolute) and delete the leftover one in the platform clone.
+* Clone `senglehardt/devenv` to `~/repos/devenv` only after the workstation platform clone has moved to
+  `~/repos/archistrate-platform` (0.2).
 
 **0.5 Portfolio hygiene for the platform repo** · M · E · deps: 0.4
 * README rewrite (what, why, architecture diagram, demo GIF placeholder), `AGENTS.md` and
@@ -1060,12 +1095,12 @@ not needed until 0.3a, so Phase E can start without it.
 
 ### Phase E: Examples. Scripted, Argo CD–integrated agents you can deploy and tear down (starts right after 0.2)
 **Goal:** experiment with real agents, MCP servers, policies and identity integrations **now**, before tenancy, the
-compiler and the SDLC exist. Every example is a portfolio piece in `autonomous-workloads/examples/` (§3.2) with four
+compiler and the SDLC exist. Every example is a portfolio piece in `archistrate-workloads/examples/` (§3.2) with four
 entry points:
 
 | Script | Contract |
 |---|---|
-| `deploy.sh` | idempotent; applies `prereq/` with your admin kubeconfig, then creates an Argo CD Application `ex-<NN>-<name>` (with the resources finalizer) that syncs `manifests/` from autonomous-workloads; waits until Healthy |
+| `deploy.sh` | idempotent; applies `prereq/` with your admin kubeconfig, then creates an Argo CD Application `ex-<NN>-<name>` (with the resources finalizer) that syncs `manifests/` from archistrate-workloads; waits until Healthy |
 | `verify.sh` | **positive and negative** checks (the allowed call succeeds; the forbidden tool, route or origin is refused with the expected 401/403/JSON-RPC error) |
 | `teardown.sh` | idempotent; deletes the Application (cascade), then the prereqs, the Keycloak clients and roles, registry entries, topics, buckets and namespaces; then runs the leftover check |
 | `README.md` | what it proves, which AUTH.md/IDENTITIES.md layer, a diagram, the expected `verify.sh` output |
@@ -1094,7 +1129,7 @@ entry points:
   * the agent itself runs as a Substrate actor in a gVisor sandbox on a shared worker pod
 * **A dev container is a separate thing.** It packages the *tools* (Rust, kubectl, argocd, yq), not the deployment.
   kagent's `.devcontainer/` is one; your `docker/` folder (moving to devenv) is another. E.0 may add one to
-  autonomous-workloads so the examples can be built from a clean machine or Codespaces.
+  archistrate-workloads so the examples can be built from a clean machine or Codespaces.
 
 **Pre-tenancy compromise (explicit and temporary).** Until Phase 1 lands:
 * Objects that belong in platform namespaces are applied **imperatively** by `deploy.sh`, with your admin credentials:
@@ -1106,7 +1141,7 @@ entry points:
 Step E.9 removes this compromise.
 
 **E.0 Workloads repo skeleton + examples harness + one-time platform enabler** · M · E · deps: 0.2
-* Create `archistrate/autonomous-workloads` with the §3.2 layout (empty unit folders), README, AGENTS.md, CODEOWNERS and
+* Create `archistrate/archistrate-workloads` with the §3.2 layout (empty unit folders), README, AGENTS.md, CODEOWNERS and
   rulesets. Basic CI: shellcheck, yamllint, kubeconform, and `cargo fmt`/`clippy` when Rust appears.
 * `examples/_lib/` with `guard.sh`, `argocd.sh` (create/wait/delete an Application), `keycloak.sh` (wrapping the
   platform's `sync-keycloak-realm.sh` and kcadm helpers), `registry.sh`, `leftovers.sh` and `config.sh`.
@@ -1182,7 +1217,7 @@ Step E.9 removes this compromise.
 * It shows Substrate *without* kagent: actors you create directly, suspend/resume, durable files. Its existing
   `workbench-secrets` AppProject destination then moves out of the platform values.
 
-**E.0 extra (optional):** an `autonomous-workloads/.devcontainer/` with the toolchains the examples need (Rust,
+**E.0 extra (optional):** an `archistrate-workloads/.devcontainer/` with the toolchains the examples need (Rust,
 kubectl, argocd, helm, yq, crane), so the repo builds on any machine or in Codespaces.
 
 Examples E.1–E.4 are the **minimum** before Phase 1. The rest can interleave with Phases 1–4, whenever you want to
@@ -1247,7 +1282,7 @@ explore something.
 tenancy).
 
 ### Phase 2: Workloads repo and golden-path proof (done manually before automating)
-**2.1 Complete autonomous-workloads CI** (the skeleton already exists from E.0) · M · E · deps: 1.6
+**2.1 Complete archistrate-workloads CI** (the skeleton already exists from E.0) · M · E · deps: 1.6
 * Toolchains (Cargo workspace, `go.work`, uv), justfile.
 * CI: path-filtered lint/test/build; image build → **cosign keyless sign + SBOM (syft) + provenance** → GHCR; run the
   compiler and fail if `deploy/generated/` is stale (D32); policy check against the pinned contract.
@@ -1324,7 +1359,7 @@ tenancy).
   conformance tests.
 
 **3.4 Copilot BYO harness (Rust adapter)** · L · R · deps: 3.3 go
-* Implement every row of the §1.11a contract table in `autonomous-workloads/harnesses/copilot/`.
+* Implement every row of the §1.11a contract table in `archistrate-workloads/harnesses/copilot/`.
 * Image pinned by digest (amd64 + arm64); a `Harness` (`byo`) plus an example Agent.
 * **Conformance tests** against a real kagent on kind: bootstrap, readiness, an A2A turn, an MCP tool call, an
   approval round-trip, suspend/resume with the workspace preserved, telemetry attributes, no secret in the sandbox.
@@ -1353,7 +1388,7 @@ tenancy).
 **5.1 🔒 ADR + schemas: AgentCharter, McpManifest, autonomy levels, side-effect taxonomy** · M · R
 * Create the `ae-contract` crate (Rust types → JSON Schema via `schemars`) for `Tenant`, `AgentCharter`, `McpManifest`,
   `ModelPolicy` and `AppSpec` under `config.autonomous.archistrate.dev/v1alpha1`.
-* Publish the schemas to `autonomous-platform/infrastructure/schemas/v1alpha1/`. **No CRDs** (D31, §1.16).
+* Publish the schemas to `archistrate-platform/infrastructure/schemas/v1alpha1/`. **No CRDs** (D31, §1.16).
 * Record the "every LLM-driven agent is a kagent Agent on Substrate" invariant (§1.17).
 
 **5.2 Charter compiler (Rust CLI)** · L · R · deps: 5.1, 1.6
@@ -1395,7 +1430,7 @@ tenancy).
   (one run per repo/unit, using an Argo `synchronization` mutex), and auto-merge rules per environment.
 
 **7.1 🔒 GitHub App + rulesets** · S · R
-* App `autonomous-builder`: contents, PRs, checks:read, issues, and administration:write for repo creation **only**.
+* App `archistrate-builder`: contents, PRs, checks:read, issues, and administration:write for repo creation **only**.
   **No `workflows` permission**, so it can't weaken CI.
 * Rulesets: required checks, merge queue, CODEOWNERS paths are never auto-mergeable, and only the App can auto-merge
   non-prod paths.
@@ -1424,7 +1459,7 @@ tenancy).
   sent through the HITL hub. *This is MVP done.*
 
 **7.7 New-repo path (the exception)** · M · R · deps: 7.6
-* The default stays a new unit inside autonomous-workloads (D20). Only when the AppSpec, or you, requires an
+* The default stays a new unit inside archistrate-workloads (D20). Only when the AppSpec, or you, requires an
   independent lifecycle: `create_repository` from the template, then a tenant-registration PR to the platform
   (🔒 you approve), then discovery.
 
@@ -1444,7 +1479,7 @@ add **kind → dev promotion**. prod stays design-only (D5) until you decide oth
   Identity Center), and the Route 53 delegation of `dev.archistrate.dev` from Cloudflare (Step 0.7).
 
 **D.1 Terraform substrate** · L · R · deps: D.0
-* Initialize remote state (the `global/remote-state` S3 bucket and lock table, with the `autonomous-` prefix from 0.3a).
+* Initialize remote state (the `global/remote-state` S3 bucket and lock table, with the `archistrate-` prefix from 0.3a).
 * `terraform apply` dev: VPC, EKS ≥ 1.37, node groups (**Graviton arm64 ★**, D48), Pod Identity roles, ECR repos,
   buckets.
 * Script `apply`/`destroy` for on-demand use.
@@ -1606,7 +1641,7 @@ redaction.
 4. **GitHub → kind event ingress:** webhooks can't reach kind. Use the Cloudflare Tunnel from Step 0.7; polling is
    the fallback. (D17)
 5. **Centralized logs:** traces and metrics exist, logs don't, and DB corruption detection needs them. (D21)
-6. **Tenant secrets:** per-tenant SecretStore / AWS SM prefix `autonomous-<env>/tenants/<t>/*`, so a tenant can't read
+6. **Tenant secrets:** per-tenant SecretStore / AWS SM prefix `archistrate-<env>/tenants/<t>/*`, so a tenant can't read
    platform secrets.
 7. **Concurrency:** two runs editing the same repo or unit. Use Argo `synchronization` mutexes and one branch per run.
 8. **Evals before autonomy:** don't raise an agent's autonomy level without an eval pass rate on golden tasks.
@@ -1686,8 +1721,9 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | Step | Status | Notes |
 |---|---|---|
 | 0.1 | done (2026-12-12) | branch `se3/autonomous_0_1`. [move-manifest.md](move-manifest.md) + [identifier-inventory.md](identifier-inventory.md); workstation backups in `~/backups/devenv-preflight-2026-12-12/`. Follow-ups resolved: no `rustfs-data` exists on the remote host yet (RustFS never deployed there), and `tls.*` were deleted from the workstation (the script path fix is in 0.3a). |
-| 0.1b | not started | remote kind rebuild at `main`; procedure in [handoffs/0.1b.md](handoffs/0.1b.md) |
-| 0.2 – 0.7 | not started | |
+| 0.1b | done (2026-12-12) | Remote kind (Mac mini, 4 arm64 nodes) recreated 2026-12-12 23:43Z at `main` `a86bf48`. All 17 ApplicationSets (the include list gained `kind-integrations` after this step was written) and 141/141 apps are Synced/Healthy. Argo CD, kagent and Grafana redirect to the Keycloak `platform` realm. All 6 CNPG clusters show `ARCHIVE=True` with a first backup to RustFS. |
+| 0.2 | in progress (2026-12-12) | Transferred + renamed to `archistrate/archistrate-platform` (D1/D2 revised to `archistrate-*`; org on Team; Argo CD fixed with a fine-grained read token after the org's 366-day classic-PAT policy broke it). Local remote updated; push verified (dry run). Open items: [handoffs/0.2.md](handoffs/0.2.md). |
+| 0.3 – 0.7 | not started | |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
 | 1.1 – 12.1 | not started | update as sessions complete |
 | D.0 – D.8 | not started | after the kind MVP (D47) |

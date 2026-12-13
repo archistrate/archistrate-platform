@@ -1,7 +1,7 @@
 # Move manifest (Step 0.1)
 
 Produced 2026-12-12 from `main` @ `d70ae53`. Source of the verdicts: [PLAN.md §1.3](PLAN.md). Consumed by Steps
-0.2–0.4. "Platform" = `archistrate/autonomous-platform` (this repo after transfer + rename); "devenv" = the new
+0.2–0.4. "Platform" = `archistrate/archistrate-platform` (this repo after transfer + rename); "devenv" = the new
 personal `senglehardt/devenv` repo.
 
 ## Path → destination
@@ -20,6 +20,43 @@ personal `senglehardt/devenv` repo.
 | `kind/`, `infrastructure/`, `platforms/`, `scripts/*` (rest), `.github/`, `docs/roadmap/` | **stays** | |
 | `local_mount/` (gitignored) | **stays** | Backed up (see below). |
 | `tls.crt`, `tls.key` (gitignored) | **out of tree** (deferred) | `kind/scripts/deploy-kgateway.sh:26-30` writes/reads them at the repo root and regenerates them if missing, so deleting them now only forces a new self-signed cert. Fix it in Step 0.3 by pointing `TLS_KEY`/`TLS_CERT` at an out-of-tree path (e.g. `${XDG_STATE_HOME:-~/.local/state}/archistrate/tls/`), then delete the in-tree copies. Docs that use `$PWD/tls.crt`: `platforms/agentregistry/README.md:137`, `platforms/spark/README.md:220`. |
+
+## `git filter-repo` path list for Step 0.4 (tested 2026-12-12)
+
+Most moved files used to live elsewhere: `devenv/` (2024–25 layout), `devenv/sh/`, `.vscode/`, `scripts/installs/`,
+`scripts/build/`, `scripts/venv-*`. A `--path` list of the current locations alone would cut that history. The old
+`devenv/` also held platform history (`devenv/kind/`, `devenv/sh/build-{kind,kagent,argo-cd,git,nginx}.sh`), so its
+personal files are listed one by one. Save the list as `devenv-paths.txt` and run:
+`git clone --no-local <platform> devenv && cd devenv && git filter-repo --refs main --paths-from-file ../devenv-paths.txt`.
+
+The dry run on `main` @ `a86bf48` gave 42 commits from the 2024-12-23 initial commit. The tip tree is exactly this
+manifest's devenv set: 18 files, 11 workstation installers plus the `local_installs/README.md` copy, and 519 `helm/`
+files. `git log --follow` reaches the old paths (e.g. `dotfiles/.zshrc` ← `devenv/.zshrc`), and no platform path
+appears anywhere in the history.
+
+```text
+docker/
+docs/README.md
+docs/kagent.md
+docs/omo.md
+dotfiles/
+helm/
+python/
+scripts/configure-debian.sh
+scripts/configure-mac.sh
+scripts/local_installs/README.md
+regex:^scripts/local_installs/(install-(homebrew|python3[0-9]+|rust|go|k9s|ohmyopenagent|ohmyopencode)|venv-py3[0-9]+)\.sh$
+.vscode/
+scripts/build/build-dev-container.sh
+regex:^scripts/venv-py3[0-9]+\.sh$
+regex:^scripts/installs/install-(homebrew|python3[0-9]+|rust|go|k9s|ohmyopencode)\.sh$
+regex:^devenv/(\.zshrc|Dockerfile|README\.md|build-docker\.sh|configure(-debian|-mac)?\.sh|requirements\.txt)$
+devenv/docker/
+devenv/helm/
+devenv/python/
+regex:^devenv/sh/(build-docker|configure-debian|configure-mac|venv-py3[0-9]+)\.sh$
+regex:^devenv/sh/installs/install-(homebrew|python3[0-9]+|rust|go|k9s)\.sh$
+```
 
 ## Inbound references to fix when moving
 

@@ -80,7 +80,7 @@ with the rebuild.
 
 * **Copilot memories** are scoped to the repository `senglehardt/devenv`. Several cite paths such as
   `scripts/argocd/deploy-applicationsets.sh` and `infrastructure/environments/kind/...`. After the transfer they're
-  keyed to the wrong repo: re-store the still-valid ones under `archistrate/autonomous-platform` (Step 0.2/0.3).
+  keyed to the wrong repo: re-store the still-valid ones under `archistrate/archistrate-platform` (Step 0.2/0.3).
 * VS Code: the workspace is opened from `dotfiles/.vscode`, and `steve.code-workspace` folder paths are relative to it.
 * `~/.kube/config` → `config-remote` symlink (managed by `use-cluster.sh`); the remote server's clone path
   (`local_mount/rustfs-data` lives there).
