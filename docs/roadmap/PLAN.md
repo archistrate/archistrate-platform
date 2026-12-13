@@ -1007,8 +1007,8 @@ not needed until 0.3a, so Phase E can start without it.
   initialized yet, so this is cheap now.
 * Set the GHCR namespace in `registry.yaml` to the org (`ghcr.io/archistrate`). Also fix the **23 split-registry
   lines in 12 files** (`registry: ghcr.io` + `repository: senglehardt/images/...`), which a search for
-  `ghcr.io/senglehardt` misses. Then re-mirror and re-build all images. Make the 3 harness
-  packages and the actor images **public** again (the substrate requirement).
+  `ghcr.io/senglehardt` misses. Then re-mirror and re-build all images. Make the 2 harness
+  images (claude, codex) **public** again (the substrate requirement; there is no separate actor image).
 * Point `kind/scripts/deploy-kgateway.sh` `TLS_KEY`/`TLS_CERT` at an out-of-tree path
   (`${XDG_STATE_HOME:-~/.local/state}/archistrate/tls/`), so no private key is ever written inside a clone.
 * Argo CD's repo credential matches by URL. The live `repo-devenv` secret is for `https://github.com/senglehardt/devenv.git`,
@@ -1020,9 +1020,10 @@ not needed until 0.3a, so Phase E can start without it.
   allow-list.
 
 **0.3b Live kind rebuild verification** · M · R (debugging) · deps: 0.3a, 0.1b (compare against its baseline)
-* On the Mac mini, first rename its clone `~/repos/devenv` → `~/repos/archistrate-platform` (deferred from 0.2), and
-  export the fine-grained `ARGOCD_REPO_TOKEN`.
-* Full kind rebuild from the renamed repo, restoring DBs from the RustFS backups, then the identities script.
+* **Order matters** (the live cluster auto-syncs `main`; see [handoffs/0.3a.md](handoffs/0.3a.md)): delete the old
+  cluster → on the Mac mini rename its clone `~/repos/devenv` → `~/repos/archistrate-platform` (deferred from 0.2) →
+  merge the 0.3a PR → `source ~/.config/archistrate/env` (incl. the fine-grained `ARGOCD_REPO_TOKEN`).
+* Full kind rebuild from `main` in the renamed repo, restoring DBs from the RustFS backups, then the identities script.
 * *Done when:* every ApplicationSet is Healthy, SSO works for Argo CD, kagent and Grafana, and a kagent RAG agent answers.
 
 **0.4 Create `senglehardt/devenv` with history** · S · E · deps: 0.3a
@@ -1723,7 +1724,7 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.1 | done (2026-12-12) | branch `se3/autonomous_0_1`. [move-manifest.md](move-manifest.md) + [identifier-inventory.md](identifier-inventory.md); workstation backups in `~/backups/devenv-preflight-2026-12-12/`. Follow-ups resolved: no `rustfs-data` exists on the remote host yet (RustFS never deployed there), and `tls.*` were deleted from the workstation (the script path fix is in 0.3a). |
 | 0.1b | done (2026-12-12) | Remote kind (Mac mini, 4 arm64 nodes) recreated 2026-12-12 23:43Z at `main` `a86bf48`. All 17 ApplicationSets (the include list gained `kind-integrations` after this step was written) and 141/141 apps are Synced/Healthy. Argo CD, kagent and Grafana redirect to the Keycloak `platform` realm. All 6 CNPG clusters show `ARCHIVE=True` with a first backup to RustFS. |
 | 0.2 | done (2026-12-12) | Transferred + renamed to `archistrate/archistrate-platform` (D1/D2 revised to `archistrate-*`; org on Team; Argo CD uses a fine-grained read token because of the org's 366-day classic-PAT policy). The workstation clone has moved. #122 merged, and `helm-validate`/`terraform-validate` passed on `main` `706426d` once the org Actions policy allowed GitHub-created actions plus an explicit third-party list. Carried over: a fine-grained `MIRROR_IMAGES_PR_TOKEN` (needed before 0.3a mirrors images) and the Mac mini remote. See [handoffs/0.2.md](handoffs/0.2.md). |
-| 0.3a | in progress (2026-12-12) | branch `se3/0.3a-identifier-migration`. Identifiers rewritten (387 files), TLS out of tree, `deploy-argo-cd.sh` requires `ARGOCD_REPO_TOKEN`; helm/terraform validation pass. Open: GHCR re-mirror/build + package visibility. See [handoffs/0.3a.md](handoffs/0.3a.md). |
+| 0.3a | ready to merge (2026-12-13) | branch `se3/0.3a-identifier-migration`. Identifiers rewritten (387 files), TLS out of tree, `deploy-argo-cd.sh` requires `ARGOCD_REPO_TOKEN`; helm/terraform validation and the GHCR mirror/build pass. #123 merged too early and was reverted (#124). Merge only inside 0.3b, after the old cluster is deleted. See [handoffs/0.3a.md](handoffs/0.3a.md). |
 | 0.3b – 0.7 | not started | |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
 | 1.1 – 12.1 | not started | update as sessions complete |
