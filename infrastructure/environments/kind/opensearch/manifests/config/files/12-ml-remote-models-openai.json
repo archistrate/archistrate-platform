@@ -44,7 +44,7 @@
       "version": "1",
       "protocol": "http",
       "parameters": {
-        "model": "gpt-5-mini"
+        "model": "gpt-5.4-mini"
       },
       "credential": {
         "gateway_api_key": "${secret:llm-gateway-api-key}"
@@ -71,7 +71,7 @@
       "version": "1",
       "protocol": "http",
       "parameters": {
-        "model": "gpt-5-mini"
+        "model": "gpt-5.4-mini"
       },
       "credential": {
         "gateway_api_key": "${secret:llm-gateway-api-key}"
@@ -103,7 +103,7 @@
     "kind": "ml_model",
     "name": "platform-chat",
     "body": {
-      "description": "gpt-5-mini: retrieval-augmented generation (platform-rag-qa search pipeline).",
+      "description": "gpt-5.4-mini: retrieval-augmented generation (platform-rag-qa search pipeline).",
       "model_group_id": "${ref:ml_model_group/platform-remote-models}",
       "connector_id": "${ref:ml_connector/platform-openai-chat}"
     }
@@ -112,7 +112,7 @@
     "kind": "ml_model",
     "name": "platform-memory-llm",
     "body": {
-      "description": "gpt-5-mini: agentic memory fact extraction and consolidation.",
+      "description": "gpt-5.4-mini: agentic memory fact extraction and consolidation.",
       "model_group_id": "${ref:ml_model_group/platform-remote-models}",
       "connector_id": "${ref:ml_connector/platform-openai-memory-llm}"
     }

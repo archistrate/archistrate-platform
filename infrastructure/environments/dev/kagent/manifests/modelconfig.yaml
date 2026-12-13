@@ -10,6 +10,6 @@ metadata:
     app.kubernetes.io/part-of: kagent-platform
 spec:
   provider: OpenAI
-  model: "gpt-5"
+  model: "gpt-5.5"
   apiKeySecret: kagent-openai
   apiKeySecretKey: OPENAI_API_KEY

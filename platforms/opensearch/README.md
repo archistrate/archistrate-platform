@@ -76,7 +76,7 @@ Terraform, validated offline: `validate-helm.sh`, CRD schemas, kustomize,
 | Argo CD health checks (`OpenSearchCluster`, trust-manager `Bundle`) | ✅ | ✅ | ✅ | 1 | verified with `argocd admin settings resource-overrides health` v3.5.2 |
 | Argo CD diff normalisation for `OpenSearchCluster` (operator-written empty refs) | ✅ | ✅ | ✅ | 1 | `resource.customizations.ignoreDifferences` in bootstrap values; verified on the full kind cluster |
 | Vector DB / k-NN / neural + hybrid search | ✅ | 📦 | 📦 | 1 / 2 | `rag-*` default ingest pipeline embeds `content`; default search pipeline normalises `hybrid` queries |
-| ML Commons **OpenAI connectors via agentgateway LLM egress** | 🧪 | 📦 | 📦 | 2 | `platform-embedding` (text-embedding-3-small), `platform-chat`, `platform-memory-llm` (gpt-5-mini); connectors pinned to the gateway URL |
+| ML Commons **OpenAI connectors via agentgateway LLM egress** | 🧪 | 📦 | 📦 | 2 | `platform-embedding` (text-embedding-3-small), `platform-chat`, `platform-memory-llm` (gpt-5.4-mini); connectors pinned to the gateway URL |
 | agentgateway **LLM egress route** `/llm/openai` (API-key authn, OpenAI key injected) | 🧪 | 📦 | 📦 | 2 | agentgateway tier; route-level policy overrides the Gateway's Strict JWT (§3) |
 | Ingest pipeline (embed), search pipelines (hybrid, RAG) | ✅ | 📦 | 📦 | 2 | `platform-rag-ingest`, `platform-rag-hybrid`, `platform-rag-qa` (`retrieval_augmented_generation`); chunking is upstream (§2) |
 | Config Job AI kinds (model group, connectors, models, MCP tools, memory container, `${ref:}`/`${secret:}`) | 🧪 | 📦 | 📦 | 2 | applied on the kind cluster (3.9.0); a re-run reports every object `unchanged`; fake-server tests (`config-job/tests`) also cover secret rotation and ML Commons' safe-text rule |

@@ -110,7 +110,7 @@ The user-facing agent surface:
 - **Agents** — none are built in any more (1.0 removed the bundled agent
   charts). Tiers ship their own, e.g. the opensearch tier's
   `opensearch-rag-agent` ([kagent-rag.yaml](../../infrastructure/environments/kind/opensearch/manifests/kagent-rag.yaml)).
-- **ModelConfig `default-model-config`** (OpenAI `gpt-5`, `kagent-openai`
+- **ModelConfig `default-model-config`** (OpenAI `gpt-5.5`, `kagent-openai`
   Secret), **RemoteMCPServers** (`kagent-tool-server`, `kagent-api`, tier-owned
   ones), the **builtin-prompts** ConfigMap and the `kagent-openai` ExternalSecret.
 
