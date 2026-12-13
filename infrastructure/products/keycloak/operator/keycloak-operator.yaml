@@ -19065,7 +19065,7 @@ spec:
       containers:
       - env:
         - name: RELATED_IMAGE_KEYCLOAK
-          value: ghcr.io/senglehardt/images/keycloak:26.7.3
+          value: ghcr.io/archistrate/images/keycloak:26.7.3
         - name: KUBERNETES_NAMESPACE
           valueFrom:
             fieldRef:
@@ -19080,7 +19080,7 @@ spec:
           value: JOSDK_ALL_NAMESPACES
         - name: WATCH_NAMESPACE
           value: keycloak
-        image: ghcr.io/senglehardt/images/keycloak-operator:26.7.3
+        image: ghcr.io/archistrate/images/keycloak-operator:26.7.3
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3

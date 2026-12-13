@@ -25,7 +25,7 @@ crds:
   upgradeJob:
     image:
       registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-      repository: devenv-dev/argo-workflows-crdinstaller
+      repository: archistrate-dev/argo-workflows-crdinstaller
       tag: "v4.1.0"
 
 singleNamespace: false
@@ -33,7 +33,7 @@ singleNamespace: false
 controller:
   image:
     registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-    repository: devenv-dev/workflow-controller
+    repository: archistrate-dev/workflow-controller
     tag: "v4.1.0"
   metricsConfig:
     enabled: true
@@ -96,13 +96,13 @@ controller:
 executor:
   image:
     registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-    repository: devenv-dev/argoexec
+    repository: archistrate-dev/argoexec
     tag: "v4.1.0"
 
 server:
   image:
     registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-    repository: devenv-dev/argocli
+    repository: archistrate-dev/argocli
     tag: "v4.1.0"
   baseHref: /argo-workflows/
   # Scope the UI/API to argo-workflows-system (the only workflowNamespace); the SSO
@@ -171,7 +171,7 @@ useStaticCredentials: false
 artifactRepository:
   archiveLogs: false
   s3:
-    bucket: devenv-dev-argo-workflows-artifacts
+    bucket: archistrate-dev-argo-workflows-artifacts
     endpoint: s3.amazonaws.com
     region: us-east-1
     insecure: false

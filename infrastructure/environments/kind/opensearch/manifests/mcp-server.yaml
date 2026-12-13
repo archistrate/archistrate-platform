@@ -46,7 +46,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp-server
-          image: ghcr.io/senglehardt/images/opensearch-mcp-server:0.12.0
+          image: ghcr.io/archistrate/images/opensearch-mcp-server:0.12.0
           imagePullPolicy: IfNotPresent
           # Image default CMD: --transport stream --host 0.0.0.0 --port 9900
           # (Streamable HTTP at /mcp).
@@ -101,7 +101,7 @@ spec:
             - { name: tmp, mountPath: /tmp }
       volumes:
         # trust-manager Bundle platform-ca-bundle (namespace opts in via the
-        # platform.devenv/trust-bundle label).
+        # platform.archistrate.dev/trust-bundle label).
         - name: platform-ca
           configMap:
             name: platform-ca-bundle

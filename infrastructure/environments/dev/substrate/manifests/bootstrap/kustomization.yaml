@@ -15,7 +15,7 @@ resources:
   - ../../../../../products/substrate/bootstrap
 images:
   - name: substrate-bootstrap
-    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/substrate-bootstrap
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/substrate-bootstrap
     newTag: "v1.0.1-1"
 configMapGenerator:
   - name: substrate-authn-providers

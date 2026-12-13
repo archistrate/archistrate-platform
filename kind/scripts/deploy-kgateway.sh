@@ -23,11 +23,15 @@ KGATEWAY_NAMESPACE="kgateway-system"
 GATEWAY_API_VERSION="${GATEWAY_API_VERSION:-v1.4.1}"
 
 # --- TLS Certificate ---
-# Store cert/key at the devenv repo root (2 levels up from kind/scripts/)
-DEVENV_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+# The cert/key live OUT of the tree, so a private key is never written inside a
+# clone. Override the directory with TLS_DIR.
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-TLS_KEY="$DEVENV_DIR/tls.key"
-TLS_CERT="$DEVENV_DIR/tls.crt"
+TLS_DIR="${TLS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls}"
+mkdir -p "$TLS_DIR"
+chmod 700 "$TLS_DIR"
+TLS_KEY="$TLS_DIR/tls.key"
+TLS_CERT="$TLS_DIR/tls.crt"
 
 # Every hostname the gateway serves. An existing cert missing ANY of them (e.g.
 # a product added after it was generated) is regenerated.
@@ -175,7 +179,7 @@ kubectl rollout status deployment/distributed-gateway -n "$KGATEWAY_NAMESPACE" -
 # Applied here (with the gateway) so it is live BEFORE any product starts and
 # fetches it — Strimzi fails fast if the JWKS endpoint is unreachable at boot.
 echo "Applying shared mock-oauth JWKS endpoint (DirectResponse + HTTPRoute)..."
-kubectl apply -k "$DEVENV_DIR/infrastructure/environments/kind/mock-oauth/manifests"
+kubectl apply -k "$REPO_ROOT/infrastructure/environments/kind/mock-oauth/manifests"
 
 # --- In-cluster DNS for iam.local (split-horizon fix for Argo CD OIDC) --------
 # On the HOST, /etc/hosts maps iam.local -> 127.0.0.1 (kgateway). But IN-CLUSTER

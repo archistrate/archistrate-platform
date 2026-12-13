@@ -16,7 +16,7 @@
 #      + OpenAI LLM egress (llm-egress.yaml: AgentgatewayBackend openai, route
 #        /llm/openai, route-level API-key authn for OpenSearch ML connectors)
 #        + its credentials (llm-egress-secrets.yaml: the OpenAI key from AWS SM
-#        devenv-prod/kagent, client API keys from devenv-prod/opensearch). Wave 2
+#        archistrate-prod/kagent, client API keys from archistrate-prod/opensearch). Wave 2
 #        (last) on purpose: a missing AWS SM key can never block the core gateway.
 #
 # Consumers that serve THROUGH this Gateway (removing it breaks them):
@@ -57,7 +57,7 @@ spec:
           - name: prod-agentgateway-prereq
             namespace: agentgateway-system
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -67,7 +67,7 @@ spec:
           - name: prod-agentgateway-crds
             namespace: agentgateway-system
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -78,7 +78,7 @@ spec:
           - name: prod-agentgateway-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -89,7 +89,7 @@ spec:
           - name: prod-agentgateway-ui-secrets
             namespace: agentgateway
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -100,7 +100,7 @@ spec:
           - name: prod-agentgateway-llm-egress-secrets
             namespace: agentgateway
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -111,7 +111,7 @@ spec:
           - name: prod-agentgateway-controller
             namespace: agentgateway-system
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -123,7 +123,7 @@ spec:
           - name: prod-agentgateway-gateway
             namespace: agentgateway
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -134,7 +134,7 @@ spec:
           - name: prod-agentgateway-jwt-policy
             namespace: agentgateway
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -145,7 +145,7 @@ spec:
           - name: prod-agentgateway-ui
             namespace: agentgateway
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -156,7 +156,7 @@ spec:
           - name: prod-agentgateway-llm-egress
             namespace: agentgateway
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc

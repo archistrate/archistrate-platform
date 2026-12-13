@@ -6,7 +6,7 @@
 # Same shape as kind (see environments/kind/kagent/values.yaml for the design);
 # prod differs in:
 #   * every image — INCLUDING the digest-pinned harness runtime (actor) images —
-#     comes from the ECR mirror (111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/...). substrate's atelet
+#     comes from the ECR mirror (111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/...). substrate's atelet
 #     pulls actor images with the node's ecr-credential-provider (substrate tier,
 #     atelet.imageCredentialProvider*), so the mirror works for actors too;
 #   * OIDC issuer/redirect use the public prod hostnames, CA-signed (no
@@ -22,12 +22,12 @@ global:
     - kagent-system
     - kagent
 
-registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod"
+registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod"
 tag: "1.0.0"
 
 controller:
   image:
-    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod"
+    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod"
     repository: "kagent-controller"
     tag: "1.0.0"
   substrateClientCertificate:
@@ -54,7 +54,7 @@ controller:
 
 ui:
   image:
-    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod"
+    registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod"
     repository: "kagent-ui"
     tag: "1.0.0"
   externalUrl: "https://kagent.example.com"
@@ -69,9 +69,9 @@ config:
   # images.yaml records them) — update all three with every kagent upgrade.
   harnessImages:
     release: "1.0.0"
-    kagent: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf"
-    claude: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/kagent-claude-harness@sha256:54629b4e47ad08ab931ae815492d2533f4a3dd6ce007eda06863675afb4f99d2"
-    codex: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/kagent-codex-harness@sha256:7da600c1bc342b31bccb281dd9a48c6bdbf33d80a20f89e69128f052858fe9f3"
+    kagent: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf"
+    claude: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/kagent-claude-harness@sha256:54629b4e47ad08ab931ae815492d2533f4a3dd6ce007eda06863675afb4f99d2"
+    codex: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/kagent-codex-harness@sha256:7da600c1bc342b31bccb281dd9a48c6bdbf33d80a20f89e69128f052858fe9f3"
   server:
     auth:
       mode: trusted-proxy
@@ -135,12 +135,12 @@ kagent-tools:
   namespaceOverride: "kagent-system"
   tools:
     image:
-      registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod"
+      registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod"
       repository: "kagent-tools"
       tag: "0.3.0"
 
 # SSO via Keycloak (OIDC): see the kind values for the design. The `kagent`
-# client secret and cookie secret come from the `devenv-prod/kagent` AWS
+# client secret and cookie secret come from the `archistrate-prod/kagent` AWS
 # Secrets Manager entry via ESO (manifests/external-secrets.yaml).
 oauth2-proxy:
   enabled: true
@@ -148,7 +148,7 @@ oauth2-proxy:
   replicaCount: 2
   image:
     registry: "111122223333.dkr.ecr.us-east-1.amazonaws.com"
-    repository: "devenv-prod/oauth2-proxy"
+    repository: "archistrate-prod/oauth2-proxy"
     tag: "v7.15.6"
   redis:
     enabled: false

@@ -2,7 +2,7 @@
 # polaris-config (dev overlay) — the shared base
 # (infrastructure/products/polaris/config-job) + THIS environment's desired
 # Polaris state (files/polaris.json):
-#   catalog lakehouse      INTERNAL, S3 storage in devenv-dev-spark-lakehouse (warehouse/ for
+#   catalog lakehouse      INTERNAL, S3 storage in archistrate-dev-spark-lakehouse (warehouse/ for
 #                          Iceberg; delta/ s3:// + s3a:// for Delta generic
 #                          tables). roleArn = Terraform output
 #                          polaris_catalog_role_arn (Polaris assumes it and
@@ -25,7 +25,7 @@ resources:
   - ../../../../../products/polaris/config-job
 images:
   - name: python
-    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/python
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/python
     newTag: "3.13-slim"
 configMapGenerator:
   - name: polaris-config-payload

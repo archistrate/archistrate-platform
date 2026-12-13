@@ -7,7 +7,7 @@
 # ACL principal (KafkaUser `kafka-app`).
 #
 # prod differs from kind: the client secret is materialised by ESO from AWS
-# Secrets Manager (secret `devenv-prod/kafka`, key `client-secret`) via the
+# Secrets Manager (secret `archistrate-prod/kafka`, key `client-secret`) via the
 # shared `aws-secrets-manager` ClusterSecretStore — never inlined in git.
 # ---------------------------------------------------------------------------
 ---
@@ -28,7 +28,7 @@ spec:
   data:
     - secretKey: client-secret
       remoteRef:
-        key: devenv-prod/kafka
+        key: archistrate-prod/kafka
         property: client-secret
 ---
 apiVersion: k8s.keycloak.org/v2alpha1

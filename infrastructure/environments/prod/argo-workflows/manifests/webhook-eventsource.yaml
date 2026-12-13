@@ -8,7 +8,7 @@
 # needed to turn them into Workflows.
 #
 # Requests must carry `Authorization: Bearer <token>`. ESO materialises the
-# token from AWS Secrets Manager `devenv-prod/argo-workflows` (key
+# token from AWS Secrets Manager `archistrate-prod/argo-workflows` (key
 # `webhook-token`) — add that property before syncing.
 # ---------------------------------------------------------------------------
 ---
@@ -32,7 +32,7 @@ spec:
   data:
     - secretKey: token
       remoteRef:
-        key: devenv-prod/argo-workflows
+        key: archistrate-prod/argo-workflows
         property: webhook-token
 ---
 apiVersion: argoproj.io/v1alpha1

@@ -22,7 +22,7 @@ metadata:
   labels:
     kubernetes.io/metadata.name: ate-system
     app.kubernetes.io/part-of: substrate-platform
-    platform.devenv/trust-bundle: "true"
+    platform.archistrate.dev/trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
 ---

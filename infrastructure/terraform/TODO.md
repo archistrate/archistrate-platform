@@ -33,7 +33,7 @@ what is still **placeholder, unverified, or not built yet**.
 - [ ] Terraform CI role trusting that provider (scoped to this repo + `main`/environments); set repo
       variable `AWS_TERRAFORM_ROLE_ARN`. It needs rights for EKS, EC2/VPC, IAM, ECR, S3, KMS, APS,
       Grafana, SNS, Logs, DynamoDB (state lock) and `sso:*` read/association calls used by AMG.
-- [ ] Separate image-mirror CI role with ECR push to `devenv-<env>/*` (for mirroring into ECR).
+- [ ] Separate image-mirror CI role with ECR push to `archistrate-<env>/*` (for mirroring into ECR).
 - [ ] GitHub Environments `dev` / `prod` with required reviewers (gates `terraform-apply.yml`).
 - [ ] If the repo is private: an Argo CD repository credential (GitHub App or deploy key) stored in
       Secrets Manager, not Git.
@@ -78,7 +78,7 @@ what is still **placeholder, unverified, or not built yet**.
 ### External accounts / secrets
 
 - [ ] OpenAI API key (kagent) and any other third-party credentials, to be stored in
-      Secrets Manager (`devenv-<env>/kagent`).
+      Secrets Manager (`archistrate-<env>/kagent`).
 - [ ] On-call destination (PagerDuty / Slack workspace for AWS Chatbot / email list) for the alert SNS topic.
 
 ## 2. Terraform inputs to fix before first `apply`
@@ -96,8 +96,8 @@ what is still **placeholder, unverified, or not built yet**.
 
 ## 3. After `terraform apply`
 
-- [ ] `aws eks update-kubeconfig --name devenv-<env> --region us-east-1`
-- [ ] Add-ons healthy: `aws eks list-addons --cluster-name devenv-<env>`; `kubectl top nodes` works.
+- [ ] `aws eks update-kubeconfig --name archistrate-<env> --region us-east-1`
+- [ ] Add-ons healthy: `aws eks list-addons --cluster-name archistrate-<env>`; `kubectl top nodes` works.
 - [ ] Monitoring: Grafana login at `https://grafana.<domain>` (Keycloak), Prometheus targets up, a test
       alert reaches the SNS topic (Alertmanager Pod Identity). (With AMP on: `aws amp describe-scraper`.)
 - [ ] Verify scrape targets in Grafana: `count by (job) (up)` — confirm `kube-state-metrics` (port 8080)
@@ -116,7 +116,7 @@ what is still **placeholder, unverified, or not built yet**.
 - [ ] ExternalDNS (SA `external-dns/external-dns`) — or the EKS `external-dns` community add-on.
 - [ ] Cluster Autoscaler (SA `kube-system/cluster-autoscaler`) — or replace with Karpenter.
 - [ ] cert-manager / ACM certificates for the gateway TLS listeners.
-- [ ] AWS Secrets Manager entries `devenv-<env>/{keycloak,kafka,kagent,agentgateway,argo-workflows,opensearch}`
+- [ ] AWS Secrets Manager entries `archistrate-<env>/{keycloak,kafka,kagent,agentgateway,argo-workflows,opensearch}`
       (`opensearch`: `admin-password`, `kibanaserver-password`, `dashboards-oidc-client-secret`,
       `dashboards-cookie-password`, `llm-gateway-api-key`, `data-prepper-oidc-client-secret` — see
       environments/<env>/opensearch/manifests/external-secrets.yaml).
@@ -147,7 +147,7 @@ what is still **placeholder, unverified, or not built yet**.
 - [ ] OpenSearch node metrics: not scraped yet. The in-cluster Prometheus now exists (monitoring
       tier); what remains is a ServiceMonitor with a client cert (platforms/opensearch §7).
 - [ ] `*.dev.example.com` / `*.example.com` hostnames → real domain.
-- [ ] Seed AWS SM `devenv-<env>/monitoring` (`grafana-oidc-client-secret`, `grafana-admin-password`)
+- [ ] Seed AWS SM `archistrate-<env>/monitoring` (`grafana-oidc-client-secret`, `grafana-admin-password`)
       and route `grafana.<domain>` (gateway cert + Route53).
 - [ ] Argo Workflows / Argo Events `ServiceMonitor`s are **off** in dev/prod (and kind). Turning one
       on (`controller.metrics.serviceMonitor.enabled` in `argo-events-values.yaml`,

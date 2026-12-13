@@ -53,7 +53,7 @@ spec:
       maxExecutors: 40
   sparkConf:
     spark.app.name: spark-connect
-    spark.kubernetes.container.image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/spark:4.0.4-1
+    spark.kubernetes.container.image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/spark:4.0.4-1
     spark.kubernetes.container.image.pullPolicy: IfNotPresent
     spark.kubernetes.authenticate.driver.serviceAccountName: spark
     spark.kubernetes.driver.podTemplateContainerName: spark-kubernetes-driver
@@ -92,7 +92,7 @@ spec:
     spark.sql.redaction.options.regex: (?i)url|jaas|password|secret|token|credential
 
     spark.eventLog.enabled: "true"
-    spark.eventLog.dir: s3a://devenv-prod-spark-lakehouse/spark-events/
+    spark.eventLog.dir: s3a://archistrate-prod-spark-lakehouse/spark-events/
     spark.eventLog.rolling.enabled: "true"
     spark.eventLog.rolling.maxFileSize: 16m
     spark.eventLog.compress: "true"
@@ -133,7 +133,7 @@ spec:
           # driver; declaring it here too is rejected (duplicate port name).
           - name: spark-kubernetes-driver
             env:
-              - { name: LAKEHOUSE_URI, value: "s3a://devenv-prod-spark-lakehouse" }
+              - { name: LAKEHOUSE_URI, value: "s3a://archistrate-prod-spark-lakehouse" }
               - { name: LAKEHOUSE_CATALOG, value: lakehouse }
               - name: POLARIS_CREDENTIAL
                 valueFrom: { secretKeyRef: { name: spark-platform-credentials, key: polaris-credential } }
@@ -170,7 +170,7 @@ spec:
         containers:
           - name: spark-kubernetes-executor
             env:
-              - { name: LAKEHOUSE_URI, value: "s3a://devenv-prod-spark-lakehouse" }
+              - { name: LAKEHOUSE_URI, value: "s3a://archistrate-prod-spark-lakehouse" }
             securityContext:
               allowPrivilegeEscalation: false
               capabilities: { drop: ["ALL"] }

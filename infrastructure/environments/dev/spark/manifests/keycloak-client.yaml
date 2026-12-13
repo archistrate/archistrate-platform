@@ -5,7 +5,7 @@
 # delivered by the spark ApplicationSet (dev-spark-keycloak-client) into the
 # `keycloak` namespace — the only place the Keycloak operator reconciles
 # clients (keycloakCRName + namespace-local auth.secretRef). Secrets come from
-# the SAME AWS Secrets Manager entry Spark reads (devenv-dev/spark) through the
+# the SAME AWS Secrets Manager entry Spark reads (archistrate-dev/spark) through the
 # shared ClusterSecretStore — one source of truth per client.
 #
 #   spark          SERVICE_ACCOUNT — the identity of every platform Spark job
@@ -48,7 +48,7 @@ spec:
         conversionStrategy: Default
         decodingStrategy: None
         metadataPolicy: None
-        key: devenv-dev/spark
+        key: archistrate-dev/spark
         property: spark-oidc-client-secret
 ---
 apiVersion: k8s.keycloak.org/v2alpha1
@@ -59,7 +59,7 @@ metadata:
   name: spark
   namespace: keycloak
   annotations:
-    platform.devenv/service-account-realm-roles: "polaris-lakehouse-writer"
+    platform.archistrate.dev/service-account-realm-roles: "polaris-lakehouse-writer"
 spec:
   keycloakCRName: keycloak
   realm: platform
@@ -94,7 +94,7 @@ spec:
         conversionStrategy: Default
         decodingStrategy: None
         metadataPolicy: None
-        key: devenv-dev/spark
+        key: archistrate-dev/spark
         property: spark-history-oidc-client-secret
 ---
 apiVersion: k8s.keycloak.org/v2alpha1

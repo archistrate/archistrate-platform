@@ -9,7 +9,7 @@
 #
 # Source: cert-manager/substrate-servicedns-ca, published (and re-published on
 # CA rotation) by the substrate-bootstrap Job. Opt-in per namespace with the
-# label platform.devenv/substrate-trust-bundle: "true" — deliberately separate
+# label platform.archistrate.dev/substrate-trust-bundle: "true" — deliberately separate
 # from platform-ca-bundle so only namespaces that verify substrate trust it.
 # ---------------------------------------------------------------------------
 apiVersion: trust.cert-manager.io/v1alpha1
@@ -28,4 +28,4 @@ spec:
       key: ca.crt
     namespaceSelector:
       matchLabels:
-        platform.devenv/substrate-trust-bundle: "true"
+        platform.archistrate.dev/substrate-trust-bundle: "true"

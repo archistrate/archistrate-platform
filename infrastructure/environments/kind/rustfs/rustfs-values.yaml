@@ -34,10 +34,10 @@ mode:
 
 image:
   rustfs:
-    repository: ghcr.io/senglehardt/images/rustfs
+    repository: ghcr.io/archistrate/images/rustfs
     tag: "1.0.7"
   initImage:
-    repository: ghcr.io/senglehardt/images/busybox
+    repository: ghcr.io/archistrate/images/busybox
     tag: "1.37.0"
 
 secret:

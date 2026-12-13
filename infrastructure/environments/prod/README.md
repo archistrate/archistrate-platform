@@ -35,14 +35,14 @@ environments/prod/
 | --- | --- | --- |
 | Secrets backend | kubernetes-provider `SecretStore` over an in-cluster mock vault (seeded by scripts) | **AWS Secrets Manager** via a shared `aws-secrets-manager` **ClusterSecretStore** (EKS Pod Identity) |
 | Storage | static local-path PVs pinned to workers | **gp3** EBS, dynamically provisioned (Retain for roots of trust) |
-| Image registry | GHCR mirror (`ghcr.io/senglehardt/images/...`) | **ECR** (`<account>.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/...`) |
+| Image registry | GHCR mirror (`ghcr.io/archistrate/images/...`) | **ECR** (`<account>.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/...`) |
 | Image pull auth | kubelet `config.json` | node IAM role (`AmazonEC2ContainerRegistryReadOnly`) |
 | Hostnames | `*.local` + `/etc/hosts` | `*.example.com` (Route53 + ACM/CA-signed TLS) |
 | Argo CD OIDC | self-signed prod cert (`insecure.skip.verify`) | CA-signed cert, no skip-verify |
 | Argo Workflows SSO | local dev client secret, `insecureSkipVerify: true` | client secret from AWS SM via ESO, CA-signed cert |
-| Argo Workflows artifacts | none | **S3** (`devenv-prod-argo-workflows-artifacts`) via EKS Pod Identity |
+| Argo Workflows artifacts | none | **S3** (`archistrate-prod-argo-workflows-artifacts`) via EKS Pod Identity |
 | OpenSearch placement | one node per kind worker | dedicated tainted node group `opensearch` (Terraform), 3 dedicated cluster managers + 3 data nodes across 3 AZs, zone awareness |
-| OpenSearch snapshots | none | **S3** (`devenv-prod-opensearch-snapshots`) via EKS Pod Identity + SM policy (every 6h, 30d) |
+| OpenSearch snapshots | none | **S3** (`archistrate-prod-opensearch-snapshots`) via EKS Pod Identity + SM policy (every 6h, 30d) |
 | OpenSearch ServiceAccount-JWT issuer | in-cluster API server (+ anonymous JWKS binding) | the public **EKS OIDC issuer** (placeholder id — see below) |
 | Platform PKI (cert-manager) | 1 replica each | 2 replicas + PDBs |
 
@@ -56,10 +56,10 @@ Because ESO uses one **ClusterSecretStore**, prod drops all the per-namespace
    ```bash
    cd infrastructure/terraform/environments/prod
    terraform init && terraform apply
-   aws eks update-kubeconfig --name devenv-prod --region us-east-1
+   aws eks update-kubeconfig --name archistrate-prod --region us-east-1
    ```
 2. **Mirror images into ECR** — push every tag the prod values reference into the
-   ECR repos Terraform created (`devenv-prod/<image>`). (A dev/prod analog of
+   ECR repos Terraform created (`archistrate-prod/<image>`). (A dev/prod analog of
    `scripts/staging/mirror-images.sh`; wire an ECR target before go-live.)
    Also mirror Agent Substrate's sandbox assets (gVisor) into the S3 assets
    bucket — `scripts/staging/mirror-substrate-assets.sh prod` — before the
@@ -72,25 +72,25 @@ Because ESO uses one **ClusterSecretStore**, prod drops all the per-namespace
 
    | Secret name | JSON keys |
    | --- | --- |
-   | `devenv-prod/keycloak` | `db-username`, `db-password`, `db-superuser-username`, `db-superuser-password`, `admin-username`, `admin-password`, `operator-client-id`, `operator-client-secret` |
-   | `devenv-prod/kafka` | `client-secret` |
-   | `devenv-prod/kagent` | `OPENAI_API_KEY` (also injected by agentgateway's OpenAI LLM egress), `oidc-client-secret` (the `kagent` UI SSO client), `oidc-cookie-secret`, `KAGENT_DB_OWNER_PASSWORD` + `KAGENT_DB_READWRITE_PASSWORD` (kagent 1.0 DB logins; `openssl rand -hex 32`) |
-   | `devenv-prod/substrate` | `SUBSTRATE_DB_OWNER_PASSWORD`, `SUBSTRATE_DB_READWRITE_PASSWORD` (`openssl rand -hex 32`; hex keeps the connection URLs valid). Substrate's CA pools / JWT keys are generated in-cluster, and its S3 bucket uses Pod Identity — nothing else to store |
-   | `devenv-prod/agentgateway` | `client-secret`, `ui-oidc-client-secret` (UI SSO — feeds both the `agentgateway-ui` Keycloak client and the oauth2-proxy), `ui-cookie-secret` (16/24/32 bytes) |
-   | `devenv-prod/argo-workflows` | `oidc-client-secret` (Argo Workflows UI SSO — feeds both the Keycloak client and `argo-server-sso`), `webhook-token` (bearer token for the public Argo Events webhook) |
-   | `devenv-prod/opensearch` | `admin-password`, `kibanaserver-password` (security-plugin policy: upper, lower, digit, special, ≥ 8), `dashboards-oidc-client-secret`, `dashboards-cookie-password` (≥ 32 chars), `llm-gateway-api-key` (OpenSearch → agentgateway LLM egress), `data-prepper-oidc-client-secret` (Data Prepper's Kafka SASL/PLAIN password = its Keycloak client secret) |
-   | `devenv-prod/polaris` | `root-client-secret` (Polaris root principal, realm POLARIS), `token-broker-private.pem` + `token-broker-public.pem` (RSA pair signing Polaris tokens — PEM with newlines; generate with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`) |
-   | `devenv-prod/spark` | `spark-oidc-client-secret` (Keycloak `spark` client = Polaris credential + Kafka SASL password), `spark-history-oidc-client-secret`, `spark-history-cookie-secret` (16/24/32 bytes) |
-   | `devenv-prod/jaeger` | `oidc-client-secret` (Keycloak `jaeger` client — feeds both the client and `jaeger-oauth2-proxy`), `cookie-secret` (oauth2-proxy, 16/24/32 bytes) |
-   | `devenv-prod/agentregistry` | `oidc-client-secret` (Keycloak `agentregistry` client — feeds both the client and `agentregistry-oauth2-proxy`), `cookie-secret` (oauth2-proxy, 16/24/32 bytes) |
+   | `archistrate-prod/keycloak` | `db-username`, `db-password`, `db-superuser-username`, `db-superuser-password`, `admin-username`, `admin-password`, `operator-client-id`, `operator-client-secret` |
+   | `archistrate-prod/kafka` | `client-secret` |
+   | `archistrate-prod/kagent` | `OPENAI_API_KEY` (also injected by agentgateway's OpenAI LLM egress), `oidc-client-secret` (the `kagent` UI SSO client), `oidc-cookie-secret`, `KAGENT_DB_OWNER_PASSWORD` + `KAGENT_DB_READWRITE_PASSWORD` (kagent 1.0 DB logins; `openssl rand -hex 32`) |
+   | `archistrate-prod/substrate` | `SUBSTRATE_DB_OWNER_PASSWORD`, `SUBSTRATE_DB_READWRITE_PASSWORD` (`openssl rand -hex 32`; hex keeps the connection URLs valid). Substrate's CA pools / JWT keys are generated in-cluster, and its S3 bucket uses Pod Identity — nothing else to store |
+   | `archistrate-prod/agentgateway` | `client-secret`, `ui-oidc-client-secret` (UI SSO — feeds both the `agentgateway-ui` Keycloak client and the oauth2-proxy), `ui-cookie-secret` (16/24/32 bytes) |
+   | `archistrate-prod/argo-workflows` | `oidc-client-secret` (Argo Workflows UI SSO — feeds both the Keycloak client and `argo-server-sso`), `webhook-token` (bearer token for the public Argo Events webhook) |
+   | `archistrate-prod/opensearch` | `admin-password`, `kibanaserver-password` (security-plugin policy: upper, lower, digit, special, ≥ 8), `dashboards-oidc-client-secret`, `dashboards-cookie-password` (≥ 32 chars), `llm-gateway-api-key` (OpenSearch → agentgateway LLM egress), `data-prepper-oidc-client-secret` (Data Prepper's Kafka SASL/PLAIN password = its Keycloak client secret) |
+   | `archistrate-prod/polaris` | `root-client-secret` (Polaris root principal, realm POLARIS), `token-broker-private.pem` + `token-broker-public.pem` (RSA pair signing Polaris tokens — PEM with newlines; generate with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`) |
+   | `archistrate-prod/spark` | `spark-oidc-client-secret` (Keycloak `spark` client = Polaris credential + Kafka SASL password), `spark-history-oidc-client-secret`, `spark-history-cookie-secret` (16/24/32 bytes) |
+   | `archistrate-prod/jaeger` | `oidc-client-secret` (Keycloak `jaeger` client — feeds both the client and `jaeger-oauth2-proxy`), `cookie-secret` (oauth2-proxy, 16/24/32 bytes) |
+   | `archistrate-prod/agentregistry` | `oidc-client-secret` (Keycloak `agentregistry` client — feeds both the client and `agentregistry-oauth2-proxy`), `cookie-secret` (oauth2-proxy, 16/24/32 bytes) |
 
    Example:
    ```bash
-   aws secretsmanager create-secret --name devenv-prod/kagent \
+   aws secretsmanager create-secret --name archistrate-prod/kagent \
      --secret-string '{"OPENAI_API_KEY":"sk-...","oidc-client-secret":"...","oidc-cookie-secret":"..."}'
    ```
 5. **Argo CD OIDC client secret** — seed `oidc.keycloak.clientSecret` into
-   `argocd-secret` at bootstrap (from `devenv-prod/keycloak` or a dedicated entry),
+   `argocd-secret` at bootstrap (from `archistrate-prod/keycloak` or a dedicated entry),
    matching the `argocd` client in `keycloak/manifests/realm-import.yaml`. The
    placeholder in `bootstrap/values.yaml` must be replaced for real SSO.
 6. **Argo Workflows SSO + artifacts.** The UI logs in via the product-owned
@@ -99,12 +99,12 @@ Because ESO uses one **ClusterSecretStore**, prod drops all the per-namespace
    `argo-workflows-admin` realm role (group `argo-workflows-admins`, created by
    the realm import — add it by hand if the realm already existed, see
    [platforms/argo-workflows/README.md](../../../platforms/argo-workflows/README.md#sso-keycloak-oidc)).
-   Artifacts go to the S3 bucket `devenv-prod-argo-workflows-artifacts`, created
+   Artifacts go to the S3 bucket `archistrate-prod-argo-workflows-artifacts`, created
    by Terraform together with the Pod Identity roles for the `argo-workflows`
    (read/write) and `argo-workflows-server` (read) ServiceAccounts.
 7. **OpenSearch on EKS.** Terraform creates the dedicated `opensearch` node group
    (label `workload=opensearch`, taint `dedicated=opensearch:NoSchedule`, AL2023 ⇒
-   `vm.max_map_count=524288`), the snapshot bucket `devenv-prod-opensearch-snapshots`
+   `vm.max_map_count=524288`), the snapshot bucket `archistrate-prod-opensearch-snapshots`
    and its Pod Identity role for `opensearch/opensearch`. Replace the EKS OIDC
    placeholder `EXAMPLED539D4633E53DE1B71EXAMPLE` in
    `opensearch/manifests/security/securityconfig.yaml` with
@@ -117,7 +117,7 @@ Because ESO uses one **ClusterSecretStore**, prod drops all the per-namespace
 8. **Argo Events webhook security.** `https://events.example.com/trigger` is
    publicly reachable; the `webhook` EventSource rejects requests without
    `Authorization: Bearer <webhook-token>`. Generate a strong random token
-   (`openssl rand -hex 32`), store it only in `devenv-prod/argo-workflows`, share
+   (`openssl rand -hex 32`), store it only in `archistrate-prod/argo-workflows`, share
    it only with callers that must trigger workflows, and rotate it if leaked.
    Without the key the EventSource stays unhealthy and networking never syncs. See
    [platforms/argo-workflows/README.md](../../../platforms/argo-workflows/README.md#webhook-eventsource--security).
@@ -139,9 +139,9 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
 
 - **Agent Substrate / kagent 1.0**: the bucket names (TBD,
   [platforms/substrate/TODO.md](../../../platforms/substrate/TODO.md)) — assets
-  `devenv-prod-substrate-assets` in `substrate/substrate-values.yaml`
+  `archistrate-prod-substrate-assets` in `substrate/substrate-values.yaml`
   (`gvisorAssets.baseURL`) ← Terraform output `substrate_assets_bucket`, and the
-  snapshot bucket `devenv-prod-substrate-snapshots` in `substrate/substrate-values.yaml` (`ateApi.snapshotLocation`) and
+  snapshot bucket `archistrate-prod-substrate-snapshots` in `substrate/substrate-values.yaml` (`ateApi.snapshotLocation`) and
   `kagent/manifests/runtime/harness.yaml` (`snapshotPolicy.location`) ← Terraform
   output `substrate_snapshots_bucket` (Pod Identity roles `substrate_api` /
   `substrate_atelet` are associated automatically). The cluster must run
@@ -153,7 +153,7 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
   `ate-system/substrate-admin` (platforms/substrate/README.md §4).
 
 - **Spark/Polaris**: `storageConfigInfo.roleArn` in `polaris/manifests/config/files/polaris.json`
-  ← Terraform output `polaris_catalog_role_arn`; bucket `devenv-prod-spark-lakehouse`
+  ← Terraform output `polaris_catalog_role_arn`; bucket `archistrate-prod-spark-lakehouse`
   in `spark/manifests/argo-workflows/defaults.json`, `history-server.yaml`,
   `spark-connect/server.yaml` and `polaris.json` ← output `spark_lakehouse_bucket`.
   After the first sync of the Keycloak clients run
@@ -162,16 +162,16 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
   with each tier (wave-4 `monitoring` elements) into the in-cluster Grafana.
 
 - **Monitoring** ([platforms/monitoring](../../../platforms/monitoring/README.md)):
-  seed AWS SM `devenv-prod/monitoring` (`grafana-oidc-client-secret`,
+  seed AWS SM `archistrate-prod/monitoring` (`grafana-oidc-client-secret`,
   `grafana-admin-password`), route `grafana.example.com`, and keep Terraform
   `enable_managed_prometheus` / `enable_managed_grafana` = `false` (the
   in-cluster stack replaces AMP/AMG; Alertmanager publishes to the SNS topic via
-  the `devenv-prod-alertmanager` Pod Identity role). After the first sync of
+  the `archistrate-prod-alertmanager` Pod Identity role). After the first sync of
   the Keycloak client run `scripts/bootstrap/sync-keycloak-realm.sh prod` on an
   existing realm (grafana-* roles/groups).
 
 - **Jaeger** ([platforms/jaeger](../../../platforms/jaeger/README.md)): seed AWS
-  SM `devenv-prod/jaeger`, route `jaeger.example.com` (listener certificate +
+  SM `archistrate-prod/jaeger`, route `jaeger.example.com` (listener certificate +
   Route53), mirror `jaeger:2.23.0` into ECR (Terraform creates the repo), and
   keep `prod-opensearch.yaml` + `prod-cert-manager.yaml` in the include list (traces
   are stored in the shared OpenSearch with mTLS identities; the collector exits
@@ -181,7 +181,7 @@ product with `applicationSets.include` in the bootstrap overlay; branch-test wit
   `platform-jaeger-retention`).
 
 - **Agent Registry** ([platforms/agentregistry](../../../platforms/agentregistry/README.md)):
-  seed AWS SM `devenv-prod/agentregistry`, route `agentregistry.example.com`
+  seed AWS SM `archistrate-prod/agentregistry`, route `agentregistry.example.com`
   (listener certificate + Route53), mirror `agentregistry-server:v0.4.0` into
   ECR (Terraform creates the repo), and keep `prod-agentgateway.yaml` in the
   include list (the UI's `/v0` API calls are served through agentgateway). Run

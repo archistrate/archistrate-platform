@@ -12,7 +12,7 @@ metadata:
 spec:
   description: "prod environment (postgres, ...)."
   sourceRepos:
-    - https://github.com/senglehardt/devenv.git
+    - https://github.com/archistrate/archistrate-platform.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: argocd

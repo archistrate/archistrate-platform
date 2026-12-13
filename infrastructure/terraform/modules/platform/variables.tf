@@ -1,5 +1,5 @@
 variable "name_prefix" {
-  description = "Resource name prefix (e.g. devenv-dev)."
+  description = "Resource name prefix (e.g. archistrate-dev)."
   type        = string
 }
 
@@ -120,7 +120,7 @@ variable "spark_event_log_retention_days" {
 
 # --- Secrets ----------------------------------------------------------------
 variable "secrets_manager_prefix" {
-  description = "AWS Secrets Manager name prefix the external-secrets role may read (e.g. devenv-dev)."
+  description = "AWS Secrets Manager name prefix the external-secrets role may read (e.g. archistrate-dev)."
   type        = string
 }
 

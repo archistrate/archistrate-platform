@@ -17,10 +17,10 @@
 
 registry:
   # Target GHCR namespace everything is MIRRORED into.
-  # Replace with your GitHub org/user (e.g. ghcr.io/senglehardt).
+  # Replace with your GitHub org/user (e.g. ghcr.io/archistrate).
   # Upstream sources are per-artifact: image `source` in images/<name>/images.yaml
   # and chart `upstreamRepo` below.
-  target: "ghcr.io/senglehardt"
+  target: "ghcr.io/archistrate"
 
 # Helm charts vendored into infrastructure/charts/<name>/ from an upstream repo.
 charts:

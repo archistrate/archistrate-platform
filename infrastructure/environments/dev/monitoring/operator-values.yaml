@@ -36,12 +36,12 @@ prometheusOperator:
 
   image:
     registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-    repository: devenv-dev/prometheus-operator
+    repository: archistrate-dev/prometheus-operator
     tag: "v0.95.2"
   prometheusConfigReloader:
     image:
       registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-      repository: devenv-dev/prometheus-config-reloader
+      repository: archistrate-dev/prometheus-config-reloader
       tag: "v0.95.2"
 
   admissionWebhooks:

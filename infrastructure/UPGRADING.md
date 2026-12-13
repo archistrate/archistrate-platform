@@ -792,7 +792,7 @@ The chart track (A) is identical (charts are environment-agnostic, vendored
 once). The image track (B) differs only in **where the tag lands and which
 values file references it**:
 
-- kind values reference the **GHCR** mirror (`ghcr.io/senglehardt/images/<img>`);
+- kind values reference the **GHCR** mirror (`ghcr.io/archistrate/images/<img>`);
   dev/prod values reference the **ECR** mirror
   (`<acct>.dkr.ecr.<region>.amazonaws.com/<prefix>/<img>`).
 - So a version bump updates `images/<component>/images.yaml` **and** the ECR ref

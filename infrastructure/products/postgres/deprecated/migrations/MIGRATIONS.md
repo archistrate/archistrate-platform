@@ -19,8 +19,8 @@ V002__add_email_index.sql
 V003__add_reporting_role.sql
 ```
 
-Migrations live in the **application repo**, not in `devenv`. The application
-owns its schema; `devenv` owns the infrastructure. When multiple applications
+Migrations live in the **application repo**, not in `archistrate-platform`. The application
+owns its schema; `archistrate-platform` owns the infrastructure. When multiple applications
 share the same cluster, each manages its own migrations independently.
 
 ---

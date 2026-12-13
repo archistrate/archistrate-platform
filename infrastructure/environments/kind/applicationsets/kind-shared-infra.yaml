@@ -34,7 +34,7 @@ spec:
           - name: kind-external-secrets-prereq
             namespace: external-secrets
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -44,7 +44,7 @@ spec:
           - name: kind-external-secrets-operator
             namespace: external-secrets
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc

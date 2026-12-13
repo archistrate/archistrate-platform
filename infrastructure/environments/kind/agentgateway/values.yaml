@@ -6,8 +6,8 @@
 # node-level (kind kubelet config.json), so NO imagePullSecrets here.
 #
 # The chart assembles images as `{image.registry}/{repository}:{tag}`:
-#   controller -> ghcr.io/senglehardt/images/agentgateway-controller:v1.7.0
-#   proxy      -> ghcr.io/senglehardt/images/agentgateway:v1.7.0
+#   controller -> ghcr.io/archistrate/images/agentgateway-controller:v1.7.0
+#   proxy      -> ghcr.io/archistrate/images/agentgateway:v1.7.0
 # proxy.image.tag MUST be set explicitly: the controller injects the proxy image
 # into each provisioned Gateway via AGW_PROXY_IMAGE_* env, and if the tag is
 # empty it defaults to the upstream AgentgatewayDefaultTag (a cr.agentgateway.dev
@@ -16,7 +16,7 @@
 
 # Shared registry default for every image the chart renders (the GHCR mirror).
 image:
-  registry: ghcr.io/senglehardt/images
+  registry: ghcr.io/archistrate/images
   pullPolicy: IfNotPresent
 
 controller:

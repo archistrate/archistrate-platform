@@ -2,7 +2,7 @@
   "kind": "index_template",
   "name": "platform-security-auditlog",
   "body": {
-    "_meta": { "managed_by": "opensearch-config Job (devenv GitOps)" },
+    "_meta": { "managed_by": "opensearch-config Job (archistrate-platform GitOps)" },
     "index_patterns": ["security-auditlog-*"],
     "priority": 50,
     "template": {

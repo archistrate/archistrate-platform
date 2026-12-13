@@ -36,7 +36,7 @@ jaeger:
     rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
   image:
     registry: ghcr.io
-    repository: senglehardt/images/jaeger
+    repository: archistrate/images/jaeger
     tag: "2.23.0" # keep in sync with images/jaeger/images.yaml
   serviceAccount:
     automountServiceAccountToken: false

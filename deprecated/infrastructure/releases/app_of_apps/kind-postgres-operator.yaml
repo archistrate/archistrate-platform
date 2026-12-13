@@ -23,14 +23,14 @@ spec:
     server: https://kubernetes.default.svc
     namespace: cnpg-system
   sources:
-    - repoURL: https://github.com/senglehardt/devenv.git
+    - repoURL: https://github.com/archistrate/archistrate-platform.git
       targetRevision: main
       path: infrastructure/charts/cloudnative-pg-operator
       helm:
         releaseName: cloudnative-pg
         valueFiles:
           - $values/infrastructure/environments/kind/postgres/operator-values.yaml
-    - repoURL: https://github.com/senglehardt/devenv.git
+    - repoURL: https://github.com/archistrate/archistrate-platform.git
       targetRevision: main
       ref: values
   syncPolicy:

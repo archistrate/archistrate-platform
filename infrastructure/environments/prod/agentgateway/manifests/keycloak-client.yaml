@@ -11,7 +11,7 @@
 # and a stable `azp`/audience for token-exchange / propagation policies later.
 #
 # prod differs from kind: the client secret is materialised by ESO from AWS
-# Secrets Manager (secret `devenv-prod/agentgateway`, key `client-secret`) via the
+# Secrets Manager (secret `archistrate-prod/agentgateway`, key `client-secret`) via the
 # shared `aws-secrets-manager` ClusterSecretStore — never inlined in git.
 # ---------------------------------------------------------------------------
 ---
@@ -32,7 +32,7 @@ spec:
   data:
     - secretKey: client-secret
       remoteRef:
-        key: devenv-prod/agentgateway
+        key: archistrate-prod/agentgateway
         property: client-secret
 ---
 apiVersion: k8s.keycloak.org/v2alpha1
@@ -76,7 +76,7 @@ spec:
     # Same property feeds the oauth2-proxy secret (ui-secrets.yaml).
     - secretKey: client-secret
       remoteRef:
-        key: devenv-prod/agentgateway
+        key: archistrate-prod/agentgateway
         property: ui-oidc-client-secret
 ---
 # Separate browser-SSO client for the UI's oauth2-proxy (ui.yaml), so the M2M

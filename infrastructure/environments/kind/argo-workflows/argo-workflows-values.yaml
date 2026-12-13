@@ -31,7 +31,7 @@ crds:
   upgradeJob:
     image:
       registry: ghcr.io
-      repository: senglehardt/images/argo-workflows-crdinstaller
+      repository: archistrate/images/argo-workflows-crdinstaller
       tag: "v4.1.0"
 
 singleNamespace: false
@@ -39,7 +39,7 @@ singleNamespace: false
 controller:
   image:
     registry: ghcr.io
-    repository: senglehardt/images/workflow-controller
+    repository: archistrate/images/workflow-controller
     tag: "v4.1.0"
   metricsConfig:
       # -- Enables prometheus metrics server
@@ -84,7 +84,7 @@ controller:
         # inputs:
         #   parameters:
         #     - name: ghcr.io
-        #       value: "senglehardt/images/workflow-controller"
+        #       value: "archistrate/images/workflow-controller"
         nodeSelector:
           kubernetes.io/os: linux
         tolerations: []
@@ -136,13 +136,13 @@ controller:
 executor:
   image:
     registry: ghcr.io
-    repository: senglehardt/images/argoexec
+    repository: archistrate/images/argoexec
     tag: "v4.1.0"
 
 server:
   image:
     registry: ghcr.io
-    repository: senglehardt/images/argocli
+    repository: archistrate/images/argocli
     tag: "v4.1.0"
   baseHref: /argo-workflows/
   # Scope the UI/API to argo-workflows-system (the only workflowNamespace); the SSO

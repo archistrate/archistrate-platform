@@ -42,7 +42,7 @@
 # Optional: dev-monitoring.yaml, dev-agentgateway.yaml (wave-3 elements);
 # kgateway is out-of-band (environments/dev/README.md); jaeger.dev.example.com must be on
 # its listener certificate + Route53.
-# Secrets: AWS Secrets Manager entry devenv-dev/jaeger (oidc-client-secret,
+# Secrets: AWS Secrets Manager entry archistrate-dev/jaeger (oidc-client-secret,
 # cookie-secret) via the shared ClusterSecretStore. Realm role/group reach an
 # EXISTING realm via scripts/bootstrap/sync-keycloak-realm.sh dev.
 # Sampling: 10% of traces started at kgateway / agentgateway / substrate.
@@ -83,7 +83,7 @@ spec:
           - name: dev-jaeger-prereq
             namespace: jaeger
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -93,7 +93,7 @@ spec:
           - name: dev-jaeger-certificates
             namespace: jaeger
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -104,7 +104,7 @@ spec:
           - name: dev-jaeger-secrets
             namespace: jaeger
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -115,7 +115,7 @@ spec:
           - name: dev-jaeger-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -126,7 +126,7 @@ spec:
           - name: dev-jaeger-collector
             namespace: jaeger
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -138,7 +138,7 @@ spec:
           - name: dev-jaeger-query
             namespace: jaeger
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -150,7 +150,7 @@ spec:
           - name: dev-jaeger-oauth2-proxy
             namespace: jaeger
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -162,7 +162,7 @@ spec:
           - name: dev-jaeger-networking
             namespace: jaeger
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -177,7 +177,7 @@ spec:
           - name: dev-jaeger-monitoring
             namespace: jaeger
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -189,7 +189,7 @@ spec:
           - name: dev-jaeger-agentgateway
             namespace: jaeger
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -201,7 +201,7 @@ spec:
           - name: dev-jaeger-kgateway
             namespace: jaeger
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc

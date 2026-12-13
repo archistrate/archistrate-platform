@@ -24,7 +24,7 @@
       "ttlAfterStopMillis": 86400000
     },
     "sparkConf": {
-      "spark.kubernetes.container.image": "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/spark:4.0.4-1",
+      "spark.kubernetes.container.image": "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/spark:4.0.4-1",
       "spark.kubernetes.container.image.pullPolicy": "IfNotPresent",
       "spark.kubernetes.authenticate.driver.serviceAccountName": "spark",
       "spark.kubernetes.driver.podTemplateContainerName": "spark-kubernetes-driver",
@@ -56,7 +56,7 @@
       "spark.redaction.regex": "(?i)secret|password|token|access[.]?key|credential",
       "spark.sql.redaction.options.regex": "(?i)url|jaas|password|secret|token|credential",
       "spark.eventLog.enabled": "true",
-      "spark.eventLog.dir": "s3a://devenv-prod-spark-lakehouse/spark-events/",
+      "spark.eventLog.dir": "s3a://archistrate-prod-spark-lakehouse/spark-events/",
       "spark.eventLog.rolling.enabled": "true",
       "spark.eventLog.rolling.maxFileSize": "16m",
       "spark.eventLog.compress": "true",
@@ -107,7 +107,7 @@
               "env": [
                 {
                   "name": "LAKEHOUSE_URI",
-                  "value": "s3a://devenv-prod-spark-lakehouse"
+                  "value": "s3a://archistrate-prod-spark-lakehouse"
                 },
                 {
                   "name": "LAKEHOUSE_CATALOG",
@@ -209,7 +209,7 @@
               "env": [
                 {
                   "name": "LAKEHOUSE_URI",
-                  "value": "s3a://devenv-prod-spark-lakehouse"
+                  "value": "s3a://archistrate-prod-spark-lakehouse"
                 }
               ],
               "securityContext": {

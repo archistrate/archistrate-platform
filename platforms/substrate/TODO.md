@@ -6,8 +6,8 @@ they block: **go-live** items must be done before dev/prod run real agents.
 ## Decisions pending
 
 - [ ] **S3 bucket names (go-live).** Placeholders today follow the platform
-      pattern `devenv-<env>-substrate-snapshots` and
-      `devenv-<env>-substrate-assets`. When the final names are chosen, change
+      pattern `archistrate-<env>-substrate-snapshots` and
+      `archistrate-<env>-substrate-assets`. When the final names are chosen, change
       them together in:
   - `infrastructure/terraform/modules/platform/main.tf` (`local.substrate_snapshots_bucket`, `local.substrate_assets_bucket`)
   - `infrastructure/environments/<env>/substrate/substrate-values.yaml`

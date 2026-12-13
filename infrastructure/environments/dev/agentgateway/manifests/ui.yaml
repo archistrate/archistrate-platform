@@ -103,7 +103,7 @@ spec:
       containers:
         - name: oauth2-proxy
           # Mirrored oauth2-proxy (images/agentgateway/images.yaml).
-          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/oauth2-proxy:v7.6.0
+          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/oauth2-proxy:v7.6.0
           imagePullPolicy: IfNotPresent
           env:
             - name: OAUTH2_PROXY_PROVIDER

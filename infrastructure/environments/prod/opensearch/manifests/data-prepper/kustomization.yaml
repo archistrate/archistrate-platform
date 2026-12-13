@@ -15,7 +15,7 @@
 # opensearch sink supports client certificates since 2.16.0.
 #
 # Secrets (external-secrets.yaml, wave 0 within this app): the PLAIN password
-# (= the data-prepper Keycloak client secret, AWS SM devenv-prod/opensearch via
+# (= the data-prepper Keycloak client secret, AWS SM archistrate-prod/opensearch via
 # the shared aws-secrets-manager ClusterSecretStore) and the
 # Strimzi cluster CA truststore (copied from `kafka`; the kafka tier grants
 # read via kafka/manifests/cluster/kafka-ca-readers.yaml). The data-prepper

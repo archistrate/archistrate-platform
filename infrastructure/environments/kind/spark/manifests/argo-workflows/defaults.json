@@ -24,7 +24,7 @@
       "ttlAfterStopMillis": 86400000
     },
     "sparkConf": {
-      "spark.kubernetes.container.image": "ghcr.io/senglehardt/images/spark:4.0.4-1",
+      "spark.kubernetes.container.image": "ghcr.io/archistrate/images/spark:4.0.4-1",
       "spark.kubernetes.container.image.pullPolicy": "IfNotPresent",
       "spark.kubernetes.authenticate.driver.serviceAccountName": "spark",
       "spark.kubernetes.authenticate.executor.serviceAccountName": "spark",

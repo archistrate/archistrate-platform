@@ -15,7 +15,7 @@
 
 global:
   image:
-    repository: ghcr.io/senglehardt/images/argo-events
+    repository: ghcr.io/archistrate/images/argo-events
     tag: "v1.9.11"
 
 # JetStream/NATS images are now tracked in the mirror
@@ -36,9 +36,9 @@ configs:
     # Supported versions of JetStream eventbus
     versions:
       - version: latest
-        natsImage: ghcr.io/senglehardt/images/nats:2.10.10
-        metricsExporterImage: ghcr.io/senglehardt/images/prometheus-nats-exporter:0.14.0
-        configReloaderImage: ghcr.io/senglehardt/images/nats-server-config-reloader:0.14.0
+        natsImage: ghcr.io/archistrate/images/nats:2.10.10
+        metricsExporterImage: ghcr.io/archistrate/images/prometheus-nats-exporter:0.14.0
+        configReloaderImage: ghcr.io/archistrate/images/nats-server-config-reloader:0.14.0
         startCommand: /nats-server
       - version: 2.8.1
         natsImage: nats:2.8.1
@@ -77,9 +77,9 @@ configs:
         startCommand: /nats-server
       # 2.10.10 — the version used by manifests/eventbus.yaml (mirror images).
       - version: 2.10.10
-        natsImage: ghcr.io/senglehardt/images/nats:2.10.10
-        metricsExporterImage: ghcr.io/senglehardt/images/prometheus-nats-exporter:0.14.0
-        configReloaderImage: ghcr.io/senglehardt/images/nats-server-config-reloader:0.14.0
+        natsImage: ghcr.io/archistrate/images/nats:2.10.10
+        metricsExporterImage: ghcr.io/archistrate/images/prometheus-nats-exporter:0.14.0
+        configReloaderImage: ghcr.io/archistrate/images/nats-server-config-reloader:0.14.0
         startCommand: /nats-server
 
 controller:

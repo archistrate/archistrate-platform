@@ -47,7 +47,7 @@
 # the actor route's substrate-ca-bundle), dev-monitoring.yaml. kgateway is
 # out-of-band (environments/dev/README.md); agentregistry.dev.example.com must be on
 # its listener certificate + Route53.
-# Secrets: AWS Secrets Manager entry devenv-dev/agentregistry
+# Secrets: AWS Secrets Manager entry archistrate-dev/agentregistry
 # (oidc-client-secret, cookie-secret) via the shared ClusterSecretStore.
 # Realm roles/groups and the CLI client's device grant reach an EXISTING realm
 # via scripts/bootstrap/sync-keycloak-realm.sh dev.
@@ -88,7 +88,7 @@ spec:
           - name: dev-agentregistry-prereq
             namespace: agentregistry
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -98,7 +98,7 @@ spec:
           - name: dev-agentregistry-secrets
             namespace: agentregistry
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -111,7 +111,7 @@ spec:
           - name: dev-agentregistry-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -122,7 +122,7 @@ spec:
           - name: dev-agentregistry-db
             namespace: agentregistry
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -134,7 +134,7 @@ spec:
           - name: dev-agentregistry-server
             namespace: agentregistry
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -146,7 +146,7 @@ spec:
           - name: dev-agentregistry-oauth2-proxy
             namespace: agentregistry
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -158,7 +158,7 @@ spec:
           - name: dev-agentregistry-networking
             namespace: agentregistry
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -173,7 +173,7 @@ spec:
           - name: dev-agentregistry-agentgateway
             namespace: agentregistry
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -185,7 +185,7 @@ spec:
           - name: dev-agentregistry-kagent
             namespace: kagent
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -198,7 +198,7 @@ spec:
           - name: dev-agentregistry-monitoring
             namespace: agentregistry
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc

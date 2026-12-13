@@ -28,9 +28,9 @@ metadata:
   labels:
     kubernetes.io/metadata.name: opensearch
     app.kubernetes.io/part-of: opensearch-platform
-    platform.devenv/trust-bundle: "true"
+    platform.archistrate.dev/trust-bundle: "true"
     # substrate-ca-bundle (substrate tier): agentgateway's substrate-idp backend
     # (agentgateway-mcp.yaml) verifies substrate's IdP TLS with it.
-    platform.devenv/substrate-trust-bundle: "true"
+    platform.archistrate.dev/substrate-trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
