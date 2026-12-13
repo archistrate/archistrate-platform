@@ -15,14 +15,14 @@ image:
   # Registry host only (the chart rejects a path here); the mirror path goes in
   # repository. Tag = chart appVersion (images/substrate/images.yaml).
   registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
-  repository: devenv-prod
+  repository: archistrate-prod
   tag: v1.0.1
 
 images:
   # The router/egress dataplane. Upstream pins agentgateway v1.7.0 by this
   # digest; it is the same image the agentgateway product mirrors
   # (images/agentgateway/images.yaml), so it is pulled from that mirror.
-  agentgateway: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
+  agentgateway: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
 
 # atelet is its own release (substrate-atelet), upgraded first (version skew).
 atelet:
@@ -64,10 +64,10 @@ objectStorePlugin:
       value: us-east-1
 
 ateApi:
-  # Cluster-wide default snapshot location (bucket `devenv-prod-substrate-snapshots`). Tenants
-  # override per template (kagent Harness: gs://devenv-prod-substrate-snapshots/kagent/).
+  # Cluster-wide default snapshot location (bucket `archistrate-prod-substrate-snapshots`). Tenants
+  # override per template (kagent Harness: gs://archistrate-prod-substrate-snapshots/kagent/).
   # Substrate writes gs://<bucket>/<prefix>/ for the S3 backend too.
-  snapshotLocation: gs://devenv-prod-substrate-snapshots/substrate/
+  snapshotLocation: gs://archistrate-prod-substrate-snapshots/substrate/
   logLevel: info
   # [kagent] must equal kagent's config.substrate.actorJwtIssuer.
   actorJWTIssuer: https://idp.ate-system.svc
@@ -131,10 +131,10 @@ otel:
     enabled: false
 
 # gVisor release tarballs for the chart's gvisor-default SandboxConfig, read
-# from this environment's MIRROR (Terraform bucket devenv-prod-substrate-assets;
+# from this environment's MIRROR (Terraform bucket archistrate-prod-substrate-assets;
 # atelet: s3:GetObject only) instead of an anonymous internet download from
 # gs://gvisor. Platform chart patch 0002. Fill/refresh it BEFORE syncing a chart
 # bump: scripts/staging/mirror-substrate-assets.sh prod (same object paths,
 # sha256-verified; atelet re-verifies against the SandboxConfig pins).
 gvisorAssets:
-  baseURL: s3://devenv-prod-substrate-assets/gvisor/releases/release
+  baseURL: s3://archistrate-prod-substrate-assets/gvisor/releases/release

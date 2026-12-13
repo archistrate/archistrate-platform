@@ -87,7 +87,7 @@ spec:
           - name: kind-opensearch-prereq
             namespace: opensearch
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -97,7 +97,7 @@ spec:
           - name: kind-opensearch-operator
             namespace: opensearch-system
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -111,7 +111,7 @@ spec:
           - name: kind-opensearch-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -122,7 +122,7 @@ spec:
           - name: kind-opensearch-secrets
             namespace: opensearch
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -133,7 +133,7 @@ spec:
           - name: kind-opensearch-certificates
             namespace: opensearch
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -144,7 +144,7 @@ spec:
           - name: kind-opensearch-security
             namespace: opensearch
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -156,7 +156,7 @@ spec:
           - name: kind-opensearch-rustfs-credentials
             namespace: opensearch
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -167,7 +167,7 @@ spec:
           - name: kind-opensearch-cluster
             namespace: opensearch
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -180,7 +180,7 @@ spec:
           - name: kind-opensearch-config
             namespace: opensearch
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -192,7 +192,7 @@ spec:
           - name: kind-opensearch-mcp-server
             namespace: opensearch
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -203,7 +203,7 @@ spec:
           - name: kind-opensearch-networking
             namespace: opensearch
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -215,7 +215,7 @@ spec:
           - name: kind-opensearch-agentgateway-mcp
             namespace: opensearch
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -226,7 +226,7 @@ spec:
           - name: kind-opensearch-data-prepper
             namespace: opensearch
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -238,7 +238,7 @@ spec:
           - name: kind-opensearch-kagent
             namespace: kagent
             wave: "4"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc

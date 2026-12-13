@@ -218,7 +218,7 @@ gone, span events survive).
 
 | Wave | Element | What |
 | --- | --- | --- |
-| -2 | prereq | namespace `jaeger` (`platform.devenv/trust-bundle`), Argo CD RBAC (`jaeger`; `listenerpolicies` only in `kgateway-system`) |
+| -2 | prereq | namespace `jaeger` (`platform.archistrate.dev/trust-bundle`), Argo CD RBAC (`jaeger`; `listenerpolicies` only in `kgateway-system`) |
 | 0 | certificates | `jaeger-collector-opensearch-client` (CN `jaeger-collector`), `jaeger-query-opensearch-client` (CN `jaeger-query`) from `platform-internal-ca` |
 | 0 | secrets | ExternalSecret `jaeger-oauth2-proxy` (client id/secret + cookie secret) |
 | 0 | keycloak-client | `KeycloakOIDCClient jaeger` (STANDARD) + its secret, in `keycloak` |
@@ -324,14 +324,14 @@ the fallback if Prometheus is ever removed.
 
 | | kind | dev | prod |
 | --- | --- | --- | --- |
-| Images | GHCR mirror | ECR `devenv-dev/jaeger`, `oauth2-proxy` | ECR `devenv-prod/...` |
+| Images | GHCR mirror | ECR `archistrate-dev/jaeger`, `oauth2-proxy` | ECR `archistrate-prod/...` |
 | Replicas | 1 / 1 / 1 (collector / query / proxy) | 3 / 2 / 2, zone + node spread, PDBs | same as dev |
 | Resources (collector) | 50m–500m CPU, 128–512Mi | 250m–2 CPU, 512Mi–1Gi | same |
 | Sampling at roots | 100% | 10% | 10% |
 | Retention / shards | 3d / 1+1 | 7d / 1+1 | 14d / 3+1 |
 | Hostname | `jaeger.local` (`/etc/hosts`, gateway cert SAN) | `jaeger.dev.example.com` | `jaeger.example.com` |
 | Keycloak TLS | oauth2-proxy `ssl-insecure-skip-verify` (self-signed `iam.local`) | verified | verified |
-| Secrets | `jaeger-local-vault` (seeded by `scripts/bootstrap/deploy-jaeger.sh`) | AWS SM `devenv-dev/jaeger` | AWS SM `devenv-prod/jaeger` |
+| Secrets | `jaeger-local-vault` (seeded by `scripts/bootstrap/deploy-jaeger.sh`) | AWS SM `archistrate-dev/jaeger` | AWS SM `archistrate-prod/jaeger` |
 | Terraform | — | ECR repo `jaeger` only (no IAM: storage is in-cluster) | same |
 
 ## 9. Operations

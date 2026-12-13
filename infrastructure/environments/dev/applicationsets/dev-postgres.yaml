@@ -36,7 +36,7 @@ spec:
           - name: dev-postgres-prereq
             namespace: cnpg-system
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -46,7 +46,7 @@ spec:
           - name: dev-postgres-operator
             namespace: cnpg-system
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc

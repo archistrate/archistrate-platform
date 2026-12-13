@@ -12,13 +12,13 @@
 #   deprecated opensearch.opster.io group is never installed).
 # - webhook serving cert issued by cert-manager (the cert-manager PRODUCT must be
 #   deployed first; its CRDs are a cross-tier prerequisite).
-# - Images: ECR mirror (devenv-prod/opensearch-operator); pull auth is the node
+# - Images: ECR mirror (archistrate-prod/opensearch-operator); pull auth is the node
 #   IAM role, so no imagePullSecrets. The operator itself runs on the general
 #   node group (only the OpenSearch nodes tolerate the dedicated taint).
 # ---------------------------------------------------------------------------
 manager:
   image:
-    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/opensearch-operator"
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/opensearch-operator"
     tag: "3.0.0"
     pullPolicy: IfNotPresent
   loglevel: info

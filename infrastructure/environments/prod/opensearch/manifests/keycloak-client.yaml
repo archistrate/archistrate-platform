@@ -9,7 +9,7 @@
 #
 # prod differs from kind: the client secrets are materialised by ESO from the
 # SAME AWS Secrets Manager entry Dashboards / Data Prepper read
-# (`devenv-prod/opensearch`) through the shared `aws-secrets-manager`
+# (`archistrate-prod/opensearch`) through the shared `aws-secrets-manager`
 # ClusterSecretStore — one source of truth, both sides match, and no
 # keycloak-namespace SA/SecretStore/RoleBinding plumbing.
 #
@@ -49,7 +49,7 @@ spec:
         conversionStrategy: Default
         decodingStrategy: None
         metadataPolicy: None
-        key: devenv-prod/opensearch
+        key: archistrate-prod/opensearch
         property: dashboards-oidc-client-secret
 ---
 apiVersion: k8s.keycloak.org/v2alpha1
@@ -98,7 +98,7 @@ spec:
         conversionStrategy: Default
         decodingStrategy: None
         metadataPolicy: None
-        key: devenv-prod/opensearch
+        key: archistrate-prod/opensearch
         property: data-prepper-oidc-client-secret
 ---
 apiVersion: k8s.keycloak.org/v2alpha1

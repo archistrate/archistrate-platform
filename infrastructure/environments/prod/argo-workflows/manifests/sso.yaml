@@ -3,7 +3,7 @@
 #
 # argo-server-sso: read by the argo-server from its OWN namespace
 # (server.sso.clientId/clientSecret in argo-workflows-values.yaml). ESO
-# materialises it from AWS Secrets Manager `devenv-prod/argo-workflows`
+# materialises it from AWS Secrets Manager `archistrate-prod/argo-workflows`
 # (key `oidc-client-secret`) — the same entry as the Keycloak client secret
 # (manifests/keycloak-client.yaml), so the two always match.
 #
@@ -45,7 +45,7 @@ spec:
   data:
     - secretKey: clientSecret
       remoteRef:
-        key: devenv-prod/argo-workflows
+        key: archistrate-prod/argo-workflows
         property: oidc-client-secret
 ---
 apiVersion: v1

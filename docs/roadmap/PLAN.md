@@ -1722,8 +1722,9 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 |---|---|---|
 | 0.1 | done (2026-12-12) | branch `se3/autonomous_0_1`. [move-manifest.md](move-manifest.md) + [identifier-inventory.md](identifier-inventory.md); workstation backups in `~/backups/devenv-preflight-2026-12-12/`. Follow-ups resolved: no `rustfs-data` exists on the remote host yet (RustFS never deployed there), and `tls.*` were deleted from the workstation (the script path fix is in 0.3a). |
 | 0.1b | done (2026-12-12) | Remote kind (Mac mini, 4 arm64 nodes) recreated 2026-12-12 23:43Z at `main` `a86bf48`. All 17 ApplicationSets (the include list gained `kind-integrations` after this step was written) and 141/141 apps are Synced/Healthy. Argo CD, kagent and Grafana redirect to the Keycloak `platform` realm. All 6 CNPG clusters show `ARCHIVE=True` with a first backup to RustFS. |
-| 0.2 | in progress (2026-12-12) | Transferred + renamed to `archistrate/archistrate-platform` (D1/D2 revised to `archistrate-*`; org on Team; Argo CD fixed with a fine-grained read token after the org's 366-day classic-PAT policy broke it). Local remote updated; push verified (dry run). Open items: [handoffs/0.2.md](handoffs/0.2.md). |
-| 0.3 – 0.7 | not started | |
+| 0.2 | done (2026-12-12) | Transferred + renamed to `archistrate/archistrate-platform` (D1/D2 revised to `archistrate-*`; org on Team; Argo CD uses a fine-grained read token because of the org's 366-day classic-PAT policy). The workstation clone has moved. #122 merged, and `helm-validate`/`terraform-validate` passed on `main` `706426d` once the org Actions policy allowed GitHub-created actions plus an explicit third-party list. Carried over: a fine-grained `MIRROR_IMAGES_PR_TOKEN` (needed before 0.3a mirrors images) and the Mac mini remote. See [handoffs/0.2.md](handoffs/0.2.md). |
+| 0.3a | in progress (2026-12-12) | branch `se3/0.3a-identifier-migration`. Identifiers rewritten (387 files), TLS out of tree, `deploy-argo-cd.sh` requires `ARGOCD_REPO_TOKEN`; helm/terraform validation pass. Open: GHCR re-mirror/build + package visibility. See [handoffs/0.3a.md](handoffs/0.3a.md). |
+| 0.3b – 0.7 | not started | |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
 | 1.1 – 12.1 | not started | update as sessions complete |
 | D.0 – D.8 | not started | after the kind MVP (D47) |

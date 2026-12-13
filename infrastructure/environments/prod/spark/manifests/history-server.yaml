@@ -17,8 +17,8 @@
 # :18080 only from oauth2-proxy and :4180 only from kgateway.
 #
 # Stateless (the event logs are the state): 3 replicas across AZs + PDB.
-# Event logs: s3a://devenv-prod-spark-lakehouse/spark-events/ (Pod Identity role
-# devenv-prod-spark-history: read + cleaner delete on that prefix only).
+# Event logs: s3a://archistrate-prod-spark-lakehouse/spark-events/ (Pod Identity role
+# archistrate-prod-spark-history: read + cleaner delete on that prefix only).
 # ---------------------------------------------------------------------------
 apiVersion: v1
 kind: ServiceAccount
@@ -65,7 +65,7 @@ spec:
       containers:
         - name: history-server
           # Platform Spark image (hadoop-aws/S3A baked in for the EKS overlays).
-          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/spark:4.0.4-1
+          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/spark:4.0.4-1
           imagePullPolicy: IfNotPresent
           command: ["/opt/entrypoint.sh", "/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
           env:
@@ -75,7 +75,7 @@ spec:
               value: 1g
             - name: SPARK_HISTORY_OPTS
               value: >-
-                -Dspark.history.fs.logDirectory=s3a://devenv-prod-spark-lakehouse/spark-events/
+                -Dspark.history.fs.logDirectory=s3a://archistrate-prod-spark-lakehouse/spark-events/
                 -Dspark.hadoop.fs.s3a.aws.credentials.provider=software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
                 -Dspark.hadoop.fs.s3a.endpoint.region=us-east-1
                 -Dspark.history.ui.port=18080
@@ -159,7 +159,7 @@ spec:
       containers:
         - name: oauth2-proxy
           # Mirrored oauth2-proxy (images/agentgateway/images.yaml).
-          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/oauth2-proxy:v7.6.0
+          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/oauth2-proxy:v7.6.0
           imagePullPolicy: IfNotPresent
           env:
             - name: OAUTH2_PROXY_PROVIDER

@@ -59,7 +59,7 @@ they use real S3 buckets (Terraform `modules/platform`) with EKS Pod Identity.
 | | |
 |---|---|
 | S3 API (in-cluster only) | `https://rustfs-svc.rustfs.svc.cluster.local:9000` |
-| CA | `platform-ca-bundle` (`ca.crt`) in namespaces labelled `platform.devenv/trust-bundle: "true"` |
+| CA | `platform-ca-bundle` (`ca.crt`) in namespaces labelled `platform.archistrate.dev/trust-bundle: "true"` |
 | Addressing | path-style |
 | Region | `us-east-1` |
 | Console | `https://rustfs.local` (Keycloak SSO) |
@@ -69,12 +69,12 @@ they use real S3 buckets (Terraform `modules/platform`) with EKS Pod Identity.
 | Principal | Bucket (prefixes) | Consumer | dev/prod equivalent |
 |---|---|---|---|
 | `sa:<ns>:<cluster>` ×6 | `cnpg-<cluster>` | CNPG Barman Cloud backups of `keycloak-db`, `kagent-db`, `grafana-db`, `polaris-db`, `substrate-db`, `agentregistry-db` (injected by the policy into the Barman Cloud sidecar) | (not wired yet: S3 bucket + Pod Identity per cluster) |
-| `sa:ate-system:ate-api-server`, `sa:ate-system:atelet` | `ate-snapshots` | Agent Substrate snapshots (injected by the policy) | `devenv-<env>-substrate-snapshots`, Pod Identity |
-| `sa:opensearch:opensearch` | `opensearch-snapshots` | OpenSearch repository `platform-s3` (repository-s3 IRSA settings) | `devenv-<env>-opensearch-snapshots`, Pod Identity |
-| `sa:spark:spark` | `lakehouse` | Spark drivers + executors: Delta, event logs, checkpoints (S3A) | `devenv-<env>-spark-lakehouse`, Pod Identity |
+| `sa:ate-system:ate-api-server`, `sa:ate-system:atelet` | `ate-snapshots` | Agent Substrate snapshots (injected by the policy) | `archistrate-<env>-substrate-snapshots`, Pod Identity |
+| `sa:opensearch:opensearch` | `opensearch-snapshots` | OpenSearch repository `platform-s3` (repository-s3 IRSA settings) | `archistrate-<env>-opensearch-snapshots`, Pod Identity |
+| `sa:spark:spark` | `lakehouse` | Spark drivers + executors: Delta, event logs, checkpoints (S3A) | `archistrate-<env>-spark-lakehouse`, Pod Identity |
 | `sa:spark:spark-history-server` | `lakehouse` (`spark-events/`, read + delete) | Spark History Server | same, Pod Identity |
 | `user:polaris` | `lakehouse` | Polaris: Iceberg metadata + vended table-scoped credentials (`AssumeRole` + session policy) | Polaris pod role → catalog role |
-| `sa:argo-workflows-system:argo-workflows` | `argo-workflows-artifacts` | Argo Workflows pods (`init`/`wait` executors): artifacts + archived logs | `devenv-<env>-argo-workflows-artifacts`, Pod Identity (workflow role) |
+| `sa:argo-workflows-system:argo-workflows` | `argo-workflows-artifacts` | Argo Workflows pods (`init`/`wait` executors): artifacts + archived logs | `archistrate-<env>-argo-workflows-artifacts`, Pod Identity (workflow role) |
 | `sa:argo-workflows-system:argo-workflows-server` | `argo-workflows-artifacts` (read-only) | Argo Server: UI artifact + archived-log reads | same, Pod Identity (server role, read-only) |
 
 ## Database backups and restore
@@ -102,7 +102,7 @@ Prefer web identity:
    - `AWS_ROLE_ARN` (any value satisfies the SDK; RustFS authorizes by `sub`)
    - `AWS_ENDPOINT_URL_STS`, `AWS_REGION`, `AWS_DEFAULT_REGION`
    - `AWS_CA_BUNDLE=/etc/rustfs-ca/ca.crt`
-3. Label the namespace `platform.devenv/trust-bundle: "true"` (the CA). Java
+3. Label the namespace `platform.archistrate.dev/trust-bundle: "true"` (the CA). Java
    clients ignore `AWS_CA_BUNDLE`: point `-Djavax.net.ssl.trustStore` at
    `/etc/rustfs-ca/truststore.jks` (password `changeit`) or your own mount of
    it. Configure the S3 client exactly as for AWS, plus the endpoint and
@@ -129,7 +129,7 @@ scripts/bootstrap/deploy-rustfs.sh kind
 
 # Ad-hoc admin with the rc CLI and the root keys (the pod label passes the
 # NetworkPolicy).
-kubectl -n rustfs run rc --rm -it --restart=Never --image=ghcr.io/senglehardt/images/rc:v0.1.38 \
+kubectl -n rustfs run rc --rm -it --restart=Never --image=ghcr.io/archistrate/images/rc:v0.1.38 \
   --labels=app=rustfs-iam --env=HOME=/tmp --command -- sh
 #   rc alias set root https://rustfs-svc.rustfs.svc.cluster.local:9000 <root-access-key> <root-secret-key> --insecure
 #   rc admin user list root

@@ -40,10 +40,10 @@
 #   - dev-argo-workflows.yaml Argo Workflows (spark-submit runs there)
 #   Optional: dev-kafka.yaml (KafkaUser spark, `internal` listener peer).
 # AWS prerequisites (Terraform, infrastructure/terraform): S3 bucket
-# devenv-dev-spark-lakehouse, Pod Identity roles spark/spark (drivers +
+# archistrate-dev-spark-lakehouse, Pod Identity roles spark/spark (drivers +
 # executors) and spark/spark-history-server, the SPOT `spark` node group
 # (workload=spark, taint dedicated=spark) for executors, ECR repos. Secrets:
-# AWS SM entry devenv-dev/spark (keys in manifests/external-secrets.yaml) —
+# AWS SM entry archistrate-dev/spark (keys in manifests/external-secrets.yaml) —
 # there is NO local seeder on EKS. After the first sync of the
 # Keycloak clients run scripts/bootstrap/sync-keycloak-realm.sh dev once
 # (grants the `spark` service account polaris-lakehouse-writer).
@@ -85,7 +85,7 @@ spec:
           - name: dev-spark-prereq
             namespace: spark
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -95,7 +95,7 @@ spec:
           - name: dev-spark-operator
             namespace: spark-system
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -109,7 +109,7 @@ spec:
           - name: dev-spark-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -120,7 +120,7 @@ spec:
           - name: dev-spark-secrets
             namespace: spark
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -131,7 +131,7 @@ spec:
           - name: dev-spark-argo-rbac
             namespace: spark
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -142,7 +142,7 @@ spec:
           - name: dev-spark-history-server
             namespace: spark
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -154,7 +154,7 @@ spec:
           - name: dev-spark-connect
             namespace: spark
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -164,7 +164,7 @@ spec:
           - name: dev-spark-networking
             namespace: spark
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -177,7 +177,7 @@ spec:
           - name: dev-spark-argo-workflows
             namespace: argo-workflows-system
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -187,7 +187,7 @@ spec:
           - name: dev-spark-monitoring
             namespace: spark
             wave: "4"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -199,7 +199,7 @@ spec:
           - name: dev-spark-podmonitors
             namespace: spark
             wave: "4"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -210,7 +210,7 @@ spec:
           - name: dev-spark-kafka
             namespace: spark
             wave: "4"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc

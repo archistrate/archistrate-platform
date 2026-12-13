@@ -155,7 +155,7 @@ spec:
 # with a podcert serving certificate (signer servicedns.podcert.ate.dev; only
 # SAN idp.ate-system.svc) — verified against the substrate-ca-bundle ConfigMap
 # that trust-manager copies into this namespace (label
-# platform.devenv/substrate-trust-bundle on the namespace, prereq). substrate's
+# platform.archistrate.dev/substrate-trust-bundle on the namespace, prereq). substrate's
 # own NetworkPolicy admits any source to the IdP (public documents only).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayBackend

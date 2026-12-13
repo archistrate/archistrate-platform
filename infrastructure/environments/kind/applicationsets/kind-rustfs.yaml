@@ -72,7 +72,7 @@ spec:
           - name: kind-rustfs-prereq
             namespace: rustfs
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -82,7 +82,7 @@ spec:
           - name: kind-rustfs-secrets
             namespace: rustfs
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -93,7 +93,7 @@ spec:
           - name: kind-rustfs-certificates
             namespace: rustfs
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -104,7 +104,7 @@ spec:
           - name: kind-rustfs-consumer-access
             namespace: rustfs
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -115,7 +115,7 @@ spec:
           - name: kind-rustfs-server
             namespace: rustfs
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -127,7 +127,7 @@ spec:
           - name: kind-rustfs-networking
             namespace: rustfs
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -138,7 +138,7 @@ spec:
           - name: kind-rustfs-iam
             namespace: rustfs
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc

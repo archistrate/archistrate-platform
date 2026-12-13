@@ -20,7 +20,7 @@ global:
 
 replicaCount: 1
 image:
-  repository: "ghcr.io/senglehardt/images/cert-manager-controller"
+  repository: "ghcr.io/archistrate/images/cert-manager-controller"
   tag: "v1.21.3"
 resources:
   requests: { cpu: 10m, memory: 64Mi }
@@ -36,7 +36,7 @@ prometheus:
 webhook:
   replicaCount: 1
   image:
-    repository: "ghcr.io/senglehardt/images/cert-manager-webhook"
+    repository: "ghcr.io/archistrate/images/cert-manager-webhook"
     tag: "v1.21.3"
   resources:
     requests: { cpu: 10m, memory: 32Mi }
@@ -45,7 +45,7 @@ webhook:
 cainjector:
   replicaCount: 1
   image:
-    repository: "ghcr.io/senglehardt/images/cert-manager-cainjector"
+    repository: "ghcr.io/archistrate/images/cert-manager-cainjector"
     tag: "v1.21.3"
   resources:
     requests: { cpu: 10m, memory: 64Mi }
@@ -53,10 +53,10 @@ cainjector:
 
 acmesolver:
   image:
-    repository: "ghcr.io/senglehardt/images/cert-manager-acmesolver"
+    repository: "ghcr.io/archistrate/images/cert-manager-acmesolver"
     tag: "v1.21.3"
 
 startupapicheck:
   image:
-    repository: "ghcr.io/senglehardt/images/cert-manager-startupapicheck"
+    repository: "ghcr.io/archistrate/images/cert-manager-startupapicheck"
     tag: "v1.21.3"

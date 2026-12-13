@@ -58,7 +58,7 @@ spec:
           - name: prod-kagent-prereq
             namespace: kagent-system
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -68,7 +68,7 @@ spec:
           - name: prod-kagent-crds
             namespace: kagent-system
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -79,7 +79,7 @@ spec:
           - name: prod-kagent-storage
             namespace: kagent
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -90,7 +90,7 @@ spec:
           - name: prod-kagent-secrets
             namespace: kagent
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -101,7 +101,7 @@ spec:
           - name: prod-kagent-substrate-credential-provider
             namespace: kagent
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -112,7 +112,7 @@ spec:
           - name: prod-kagent-modelconfig
             namespace: kagent
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -123,7 +123,7 @@ spec:
           - name: prod-kagent-builtin-prompts
             namespace: kagent
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -134,7 +134,7 @@ spec:
           - name: prod-kagent-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -145,7 +145,7 @@ spec:
           - name: prod-kagent-db
             namespace: kagent-system
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -160,7 +160,7 @@ spec:
           - name: prod-kagent-db-setup
             namespace: kagent-system
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -170,7 +170,7 @@ spec:
           - name: prod-kagent-controller
             namespace: kagent
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -184,7 +184,7 @@ spec:
           - name: prod-kagent-runtime
             namespace: kagent
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -194,7 +194,7 @@ spec:
           - name: prod-kagent-networking
             namespace: kagent-system
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc
@@ -205,7 +205,7 @@ spec:
           - name: prod-kagent-controller-gateway
             namespace: kagent-system
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: prod
             server: https://kubernetes.default.svc

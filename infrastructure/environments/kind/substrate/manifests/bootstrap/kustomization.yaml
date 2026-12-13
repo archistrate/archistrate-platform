@@ -20,7 +20,7 @@ resources:
   - ../../../../../products/substrate/bootstrap
 images:
   - name: substrate-bootstrap
-    newName: ghcr.io/senglehardt/images/substrate-bootstrap
+    newName: ghcr.io/archistrate/images/substrate-bootstrap
     newTag: "v1.0.1-1"
 configMapGenerator:
   - name: substrate-authn-providers

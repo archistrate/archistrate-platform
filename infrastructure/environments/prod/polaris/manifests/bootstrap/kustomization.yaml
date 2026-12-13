@@ -10,5 +10,5 @@ resources:
   - ../../../../../products/polaris/bootstrap-job
 images:
   - name: apache/polaris-admin-tool
-    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/polaris-admin-tool
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/polaris-admin-tool
     newTag: "1.8.0"

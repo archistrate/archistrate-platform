@@ -35,7 +35,7 @@
 #   TOKEN_ENDPOINT=https://iam.local/realms/platform/protocol/openid-connect/token
 #   IAM_HOST=iam.local          TLS name of the token endpoint (its cert is trusted for the token call)
 #   KAFKA_NAMESPACE=kafka  KAFKA_CLUSTER=kafka   (broker CA: Secret <cluster>-cluster-ca-cert)
-#   KAFKA_IMAGE=ghcr.io/senglehardt/images/strimzi-kafka:1.1.0-kafka-4.3.0
+#   KAFKA_IMAGE=ghcr.io/archistrate/images/strimzi-kafka:1.1.0-kafka-4.3.0
 # Env (verify):
 #   INDEX=rag-platform  OS_NAMESPACE=opensearch  OS_POD=opensearch-nodes-0
 #   OS_ADMIN_SECRET=opensearch-admin-credentials (break-glass admin; read-only use here)
@@ -76,7 +76,7 @@ KAFKA_CLIENT_ID="${KAFKA_CLIENT_ID:-kafka-app}"
 TOKEN_ENDPOINT="${TOKEN_ENDPOINT:-https://iam.local/realms/platform/protocol/openid-connect/token}"
 IAM_HOST="${IAM_HOST:-iam.local}"
 KAFKA_NAMESPACE="${KAFKA_NAMESPACE:-kafka}"; KAFKA_CLUSTER="${KAFKA_CLUSTER:-kafka}"
-KAFKA_IMAGE="${KAFKA_IMAGE:-ghcr.io/senglehardt/images/strimzi-kafka:1.1.0-kafka-4.3.0}"
+KAFKA_IMAGE="${KAFKA_IMAGE:-ghcr.io/archistrate/images/strimzi-kafka:1.1.0-kafka-4.3.0}"
 INDEX="${INDEX:-rag-platform}"; OS_NAMESPACE="${OS_NAMESPACE:-opensearch}"; OS_POD="${OS_POD:-opensearch-nodes-0}"
 OS_ADMIN_SECRET="${OS_ADMIN_SECRET:-opensearch-admin-credentials}"; VERIFY_TIMEOUT="${VERIFY_TIMEOUT:-180}"
 if [[ -z "${KUBECONFIG:-}" && -f "$HOME/.kube/config_kind" ]]; then export KUBECONFIG="$HOME/.kube/config_kind"; fi

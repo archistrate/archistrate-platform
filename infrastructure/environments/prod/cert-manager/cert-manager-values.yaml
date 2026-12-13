@@ -6,7 +6,7 @@
 # never cascades into every Certificate/Issuer in the cluster.
 #
 # prod differs from kind:
-#   - Images: ECR mirror (devenv-prod/cert-manager-*); pull auth is the node IAM
+#   - Images: ECR mirror (archistrate-prod/cert-manager-*); pull auth is the node IAM
 #     role (AmazonEC2ContainerRegistryReadOnly), so no imagePullSecrets.
 #   - HA: 2 replicas of controller/webhook/cainjector (leader election keeps a
 #     single active controller/cainjector; the webhook serves from both) with
@@ -31,7 +31,7 @@ podDisruptionBudget:
   enabled: true
   minAvailable: 1
 image:
-  repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/cert-manager-controller"
+  repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/cert-manager-controller"
   tag: "v1.21.3"
 resources:
   requests: { cpu: 20m, memory: 96Mi }
@@ -58,7 +58,7 @@ webhook:
     enabled: true
     minAvailable: 1
   image:
-    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/cert-manager-webhook"
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/cert-manager-webhook"
     tag: "v1.21.3"
   resources:
     requests: { cpu: 10m, memory: 32Mi }
@@ -78,7 +78,7 @@ cainjector:
     enabled: true
     minAvailable: 1
   image:
-    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/cert-manager-cainjector"
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/cert-manager-cainjector"
     tag: "v1.21.3"
   resources:
     requests: { cpu: 10m, memory: 96Mi }
@@ -86,10 +86,10 @@ cainjector:
 
 acmesolver:
   image:
-    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/cert-manager-acmesolver"
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/cert-manager-acmesolver"
     tag: "v1.21.3"
 
 startupapicheck:
   image:
-    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-prod/cert-manager-startupapicheck"
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/cert-manager-startupapicheck"
     tag: "v1.21.3"

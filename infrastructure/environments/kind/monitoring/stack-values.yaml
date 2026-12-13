@@ -77,7 +77,7 @@ prometheus:
   prometheusSpec:
     image:
       registry: ghcr.io
-      repository: senglehardt/images/prometheus
+      repository: archistrate/images/prometheus
       tag: "v3.16.0-distroless"
     replicas: 1
     retention: 7d
@@ -97,7 +97,7 @@ alertmanager:
   alertmanagerSpec:
     image:
       registry: ghcr.io
-      repository: senglehardt/images/alertmanager
+      repository: archistrate/images/alertmanager
       tag: "v0.35.0"
     replicas: 1
     resources:
@@ -109,23 +109,23 @@ alertmanager:
 kube-state-metrics:
   image:
     registry: ghcr.io
-    repository: senglehardt/images/kube-state-metrics
+    repository: archistrate/images/kube-state-metrics
     tag: "v2.20.0"
 prometheus-node-exporter:
   image:
     registry: ghcr.io
-    repository: senglehardt/images/node-exporter
+    repository: archistrate/images/node-exporter
     # The subchart appends "-distroless" (mirrored tag: v1.12.1-distroless).
     tag: "v1.12.1"
 grafana:
   image:
     registry: ghcr.io
-    repository: senglehardt/images/grafana
+    repository: archistrate/images/grafana
     tag: "13.3.1-distroless"
   sidecar:
     image:
       registry: ghcr.io
-      repository: senglehardt/images/k8s-sidecar
+      repository: archistrate/images/k8s-sidecar
       tag: "2.14.3"
   testFramework:
     enabled: false

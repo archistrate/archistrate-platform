@@ -85,7 +85,7 @@ flowchart LR
 
 | Wave | Element | What |
 | --- | --- | --- |
-| -2 | `prereq` | namespace (labels `platform.devenv/substrate-trust-bundle`, and `platform.devenv/trust-bundle` on kind), Argo CD Role, DB StorageClass (+ local PV on kind) |
+| -2 | `prereq` | namespace (labels `platform.archistrate.dev/substrate-trust-bundle`, and `platform.archistrate.dev/trust-bundle` on kind), Argo CD Role, DB StorageClass (+ local PV on kind) |
 | 0 | `secrets` | ExternalSecret `agentregistry-oauth2-proxy` |
 | 0 | `keycloak-client` | `KeycloakOIDCClient` `agentregistry` + `agentregistry-cli` (+ secret) in `keycloak` |
 | 0 | `db` | `cloudnative-pg-cluster` → `agentregistry-db` |
@@ -134,7 +134,7 @@ upstream's authorizer hook or CEL on `request.path`.
 
 ```bash
 export ARCTL_API_TOKEN=$(scripts/agentregistry/agentregistry-token.sh)   # device flow, client agentregistry-cli
-SSL_CERT_FILE=$PWD/tls.crt arctl --registry-url https://agentregistry.local get prompts   # kind: self-signed edge cert
+SSL_CERT_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls/tls.crt" arctl --registry-url https://agentregistry.local get prompts   # kind: self-signed edge cert
 ```
 
 Tokens live 5 minutes. oauth2-proxy accepts them because
@@ -245,9 +245,9 @@ The actor route needs a running substrate; check it with the sample Agent
 
 | | kind | dev / prod |
 | --- | --- | --- |
-| Images | GHCR mirror | ECR `devenv-<env>/agentregistry-server`, `oauth2-proxy`, `postgresql` (Terraform `ecr_repositories`) |
+| Images | GHCR mirror | ECR `archistrate-<env>/agentregistry-server`, `oauth2-proxy`, `postgresql` (Terraform `ecr_repositories`) |
 | Host | `agentregistry.local` (`/etc/hosts`, edge cert SAN) | `agentregistry.dev.example.com` / `agentregistry.example.com` (listener cert + Route53) |
-| Secrets | `agentregistry-local-vault` seeded by `scripts/bootstrap/deploy-agentregistry.sh` | AWS SM `devenv-<env>/agentregistry` (`oidc-client-secret`, `cookie-secret`) |
+| Secrets | `agentregistry-local-vault` seeded by `scripts/bootstrap/deploy-agentregistry.sh` | AWS SM `archistrate-<env>/agentregistry` (`oidc-client-secret`, `cookie-secret`) |
 | Database | 1 instance, local PV `/opt/agentregistry-db-data/instance-1` (worker 1), Barman → RustFS | 2 (dev) / 3 (prod) instances on gp3, PDB, no backups yet (like every dev/prod CNPG DB) |
 | Server / proxy | 1 / 1 replica | 2 / 2 replicas, zone spread, proxy PDB |
 | oauth2-proxy TLS to Keycloak | `ssl-insecure-skip-verify` (self-signed edge) | verified |

@@ -34,7 +34,7 @@ spec:
           - name: dev-kafka-prereq
             namespace: kafka
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -44,7 +44,7 @@ spec:
           - name: dev-kafka-operator
             namespace: strimzi-system
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -58,7 +58,7 @@ spec:
           - name: dev-kafka-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -69,7 +69,7 @@ spec:
           - name: dev-kafka-cluster
             namespace: kafka
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc

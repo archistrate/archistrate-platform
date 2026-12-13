@@ -54,7 +54,7 @@ spec:
       containers:
         - name: oauth2-proxy
           # Mirrored oauth2-proxy (images/kagent/images.yaml).
-          image: ghcr.io/senglehardt/images/oauth2-proxy:v7.15.6
+          image: ghcr.io/archistrate/images/oauth2-proxy:v7.15.6
           imagePullPolicy: IfNotPresent
           env:
             - name: OAUTH2_PROXY_PROVIDER

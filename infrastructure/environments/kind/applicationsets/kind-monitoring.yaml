@@ -81,7 +81,7 @@ spec:
           - name: kind-monitoring-prereq
             namespace: monitoring
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -91,7 +91,7 @@ spec:
           - name: kind-monitoring-prometheus-operator
             namespace: monitoring-system
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -103,7 +103,7 @@ spec:
           - name: kind-monitoring-secrets
             namespace: monitoring
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -114,7 +114,7 @@ spec:
           - name: kind-monitoring-keycloak-client
             namespace: keycloak
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -125,7 +125,7 @@ spec:
           - name: kind-monitoring-grafana-db
             namespace: monitoring
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -137,7 +137,7 @@ spec:
           - name: kind-monitoring-kube-prometheus-stack
             namespace: monitoring
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -150,7 +150,7 @@ spec:
           - name: kind-monitoring-servicemonitors
             namespace: monitoring
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc
@@ -162,7 +162,7 @@ spec:
           - name: kind-monitoring-networking
             namespace: monitoring
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: kind
             server: https://kubernetes.default.svc

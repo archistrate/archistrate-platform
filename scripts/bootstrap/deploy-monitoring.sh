@@ -16,7 +16,7 @@
 #   grafana-admin-password      break-glass local Grafana `admin`
 #
 # dev/prod do NOT use this script (it exits as a no-op there): the same keys
-# live in the AWS Secrets Manager entry devenv-<env>/monitoring (shared
+# live in the AWS Secrets Manager entry archistrate-<env>/monitoring (shared
 # ClusterSecretStore).
 #
 # Usage:
@@ -30,7 +30,7 @@ VAULT="monitoring-local-vault"
 
 if [[ "$ENVIRONMENT" != "kind" ]]; then
   echo "==> monitoring [$ENVIRONMENT]: nothing to seed — secrets come from AWS Secrets Manager"
-  echo "    entry devenv-${ENVIRONMENT}/monitoring (keys: environments/${ENVIRONMENT}/monitoring/manifests/external-secrets.yaml)."
+  echo "    entry archistrate-${ENVIRONMENT}/monitoring (keys: environments/${ENVIRONMENT}/monitoring/manifests/external-secrets.yaml)."
   exit 0
 fi
 

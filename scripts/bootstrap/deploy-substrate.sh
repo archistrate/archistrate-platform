@@ -13,7 +13,7 @@
 #   * ConfigMap substrate-oidc-ca (ate-system) — the per-machine kgateway dev
 #     certificate (<repo>/tls.crt, from kind/scripts/deploy-kgateway.sh), so
 #     ate-api-server can verify Keycloak's https://iam.local issuer.
-# dev/prod: no-op (AWS Secrets Manager entry devenv-<env>/substrate; CA-signed
+# dev/prod: no-op (AWS Secrets Manager entry archistrate-<env>/substrate; CA-signed
 # Keycloak issuer).
 #
 # Usage:
@@ -29,7 +29,7 @@ VAULT="substrate-local-vault"
 GATEWAY_CERT="${GATEWAY_CERT:-$REPO_ROOT/tls.crt}"
 
 if [[ "$ENVIRONMENT" != "kind" ]]; then
-  echo "==> substrate: nothing to seed for '$ENVIRONMENT' (secrets come from AWS Secrets Manager devenv-$ENVIRONMENT/substrate)."
+  echo "==> substrate: nothing to seed for '$ENVIRONMENT' (secrets come from AWS Secrets Manager archistrate-$ENVIRONMENT/substrate)."
   exit 0
 fi
 

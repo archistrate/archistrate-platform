@@ -8,7 +8,7 @@
 # auth.secretRef is namespace-local).
 #
 # The client secret is materialised by ESO from the SAME AWS Secrets Manager
-# entry (`devenv-prod/argo-workflows`, key `oidc-client-secret`) that feeds the
+# entry (`archistrate-prod/argo-workflows`, key `oidc-client-secret`) that feeds the
 # argo-server's argo-server-sso Secret (manifests/sso.yaml) via the shared
 # `aws-secrets-manager` ClusterSecretStore — one source of truth, so both sides
 # always match.
@@ -37,7 +37,7 @@ spec:
   data:
     - secretKey: client-secret
       remoteRef:
-        key: devenv-prod/argo-workflows
+        key: archistrate-prod/argo-workflows
         property: oidc-client-secret
 ---
 apiVersion: k8s.keycloak.org/v2alpha1

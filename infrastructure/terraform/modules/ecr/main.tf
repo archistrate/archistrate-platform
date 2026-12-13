@@ -3,7 +3,7 @@
 #
 # These are the dev/prod analog of the GHCR mirror used on kind. The image refs
 # in the environment values files
-# (e.g. <account>.dkr.ecr.<region>.amazonaws.com/devenv-dev/external-secrets)
+# (e.g. <account>.dkr.ecr.<region>.amazonaws.com/archistrate-dev/external-secrets)
 # resolve to these repositories. Pull auth on EKS is node-level: the managed
 # node role carries AmazonEC2ContainerRegistryReadOnly.
 # ---------------------------------------------------------------------------

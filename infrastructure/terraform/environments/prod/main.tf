@@ -8,11 +8,11 @@
 # ===========================================================================
 
 locals {
-  name_prefix = "devenv-prod"
+  name_prefix = "archistrate-prod"
   region      = "us-east-1"
 
   tags = {
-    Project     = "devenv"
+    Project     = "archistrate"
     Environment = "prod"
     ManagedBy   = "terraform"
   }

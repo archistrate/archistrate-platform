@@ -32,7 +32,7 @@ spec:
             topologyKey: kubernetes.io/hostname
 
   # Mirrored Keycloak server image (ECR).
-  image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/devenv-dev/keycloak:26.7.3
+  image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/keycloak:26.7.3
 
   # PostgreSQL backing store — the dedicated CNPG primary (keycloak-db-rw).
   db:

@@ -27,10 +27,10 @@
 #   - dev-shared-infra.yaml   External Secrets Operator
 #   - dev-keycloak.yaml       realm `platform` (JWT validation; polaris-* roles)
 # Consumers: dev-spark.yaml (principal service-account-spark).
-# AWS prerequisites (Terraform): S3 bucket devenv-dev-spark-lakehouse, the
+# AWS prerequisites (Terraform): S3 bucket archistrate-dev-spark-lakehouse, the
 # Pod Identity role polaris/polaris + the catalog role it assumes
 # (output polaris_catalog_role_arn -> files/polaris.json roleArn), ECR repos.
-# Secrets: AWS SM entry devenv-dev/polaris (keys in
+# Secrets: AWS SM entry archistrate-dev/polaris (keys in
 # manifests/external-secrets.yaml) — there is NO local seeder on EKS.
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
@@ -70,7 +70,7 @@ spec:
           - name: dev-polaris-prereq
             namespace: polaris
             wave: "-2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -80,7 +80,7 @@ spec:
           - name: dev-polaris-secrets
             namespace: polaris
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -91,7 +91,7 @@ spec:
           - name: dev-polaris-db
             namespace: polaris
             wave: "0"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -104,7 +104,7 @@ spec:
           - name: dev-polaris-bootstrap
             namespace: polaris
             wave: "1"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -114,7 +114,7 @@ spec:
           - name: dev-polaris-server
             namespace: polaris
             wave: "2"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -127,7 +127,7 @@ spec:
           - name: dev-polaris-config
             namespace: polaris
             wave: "3"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -137,7 +137,7 @@ spec:
           - name: dev-polaris-networking
             namespace: polaris
             wave: "4"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc
@@ -149,7 +149,7 @@ spec:
           - name: dev-polaris-monitoring
             namespace: polaris
             wave: "4"
-            repoURL: https://github.com/senglehardt/devenv.git
+            repoURL: https://github.com/archistrate/archistrate-platform.git
             targetRevision: main
             project: dev
             server: https://kubernetes.default.svc

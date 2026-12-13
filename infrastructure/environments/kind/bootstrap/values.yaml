@@ -19,7 +19,7 @@ global:
   domain: cd.argo.local
   # Mirrored Argo CD image (infrastructure/images/argo-cd/images.yaml).
   image:
-    repository: "ghcr.io/senglehardt/images/argo-cd"
+    repository: "ghcr.io/archistrate/images/argo-cd"
     tag: "v3.5.2"
 
 # Subset bootstrap — deploy only SOME products without deleting files. This env

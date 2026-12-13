@@ -11,7 +11,7 @@
 #   4. Bundle platform-ca-bundle         trust-manager copies ca.crt into a
 #                                        ConfigMap `platform-ca-bundle` (key
 #                                        ca.crt) in every namespace labelled
-#                                        platform.devenv/trust-bundle: "true"
+#                                        platform.archistrate.dev/trust-bundle: "true"
 #
 # Consumers: opensearch (operator webhook, node HTTP/transport certs, admin and
 # client certs), and the clients that must trust them (kagent, agentgateway).
@@ -50,9 +50,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   isCA: true
-  commonName: devenv-dev-platform-internal-ca
+  commonName: archistrate-dev-platform-internal-ca
   subject:
-    organizations: ["devenv"]
+    organizations: ["archistrate"]
     organizationalUnits: ["platform"]
   secretName: platform-internal-ca
   duration: 87600h # 10y
@@ -92,4 +92,4 @@ spec:
       key: ca.crt
     namespaceSelector:
       matchLabels:
-        platform.devenv/trust-bundle: "true"
+        platform.archistrate.dev/trust-bundle: "true"

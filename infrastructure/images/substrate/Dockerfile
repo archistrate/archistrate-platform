@@ -38,5 +38,5 @@ RUN set -eux; \
 USER 65532
 ENTRYPOINT ["/bin/bash"]
 
-LABEL org.opencontainers.image.source="https://github.com/senglehardt/devenv" \
-      org.opencontainers.image.description="kubectl + kubectl-ate for the substrate bootstrap Job (devenv platform build)"
+LABEL org.opencontainers.image.source="https://github.com/archistrate/archistrate-platform" \
+      org.opencontainers.image.description="kubectl + kubectl-ate for the substrate bootstrap Job (archistrate-platform build)"
