@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 set -euo pipefail
 
@@ -93,32 +93,22 @@ chmod 777 \
     "$LOCAL_MOUNT/agentregistry-db-data/instance-1" \
     "$LOCAL_MOUNT/rustfs-data"
 
-# --- Host kernel prerequisite: vm.max_map_count (OpenSearch) ----------------
-# kind nodes share the HOST kernel and vm.max_map_count is not namespaced, so
-# OpenSearch's mmap requirement (>= 262144) must be met on the host itself. The
-# OpenSearchCluster sets setVMMaxMapCount: false (no privileged init container).
-# Persisted via /etc/sysctl.d so it survives host reboots.
-OS_MAX_MAP_COUNT=262144
-if [[ "$OSTYPE" != "darwin"* ]] && (( $(sysctl -n vm.max_map_count 2>/dev/null || echo 0) < OS_MAX_MAP_COUNT )); then
-    echo "Setting vm.max_map_count=$OS_MAX_MAP_COUNT on the host (OpenSearch requirement; needs sudo)..."
-    sudo sysctl -w vm.max_map_count=$OS_MAX_MAP_COUNT
-    echo "vm.max_map_count=$OS_MAX_MAP_COUNT" | sudo tee /etc/sysctl.d/99-opensearch.conf >/dev/null
-fi
-
-# --- Host kernel prerequisite: inotify limits (multi-node kind) --------------
-# Every kind node's containerd/kubelet takes inotify instances from the HOST
-# kernel; the common Linux/WSL default of 128 runs out with 4 nodes (+ any other
-# kind cluster), and containerd then fails to load its CRI plugin ("failed to
-# create fsnotify watcher: too many open files") so kubeadm init times out.
+# --- Host kernel prerequisites (kind-kernel sysctls; see lib-host-prereqs.sh) --
+# vm.max_map_count: kind nodes share one kernel and vm.max_map_count is not
+# namespaced, so OpenSearch's mmap requirement (>= 262144) must be met on that
+# kernel itself. The OpenSearchCluster sets setVMMaxMapCount: false (no
+# privileged init container).
+# inotify: every kind node's containerd/kubelet takes inotify instances from the
+# shared kernel; the common Linux/WSL default of 128 runs out with 4 nodes (+
+# any other kind cluster), and containerd then fails to load its CRI plugin
+# ("failed to create fsnotify watcher: too many open files") so kubeadm init
+# times out.
 # https://kind.sigs.k8s.io/docs/user/known-issues/#pod-errors-due-to-too-many-open-files
-INOTIFY_INSTANCES=512
-INOTIFY_WATCHES=524288
-if [[ "$OSTYPE" != "darwin"* ]] && { (( $(sysctl -n fs.inotify.max_user_instances 2>/dev/null || echo 0) < INOTIFY_INSTANCES )) || (( $(sysctl -n fs.inotify.max_user_watches 2>/dev/null || echo 0) < INOTIFY_WATCHES )); }; then
-    echo "Raising inotify limits on the host (multi-node kind requirement; needs sudo)..."
-    sudo sysctl -w fs.inotify.max_user_instances=$INOTIFY_INSTANCES fs.inotify.max_user_watches=$INOTIFY_WATCHES
-    printf 'fs.inotify.max_user_instances=%s\nfs.inotify.max_user_watches=%s\n' "$INOTIFY_INSTANCES" "$INOTIFY_WATCHES" \
-        | sudo tee /etc/sysctl.d/99-kind-inotify.conf >/dev/null
-fi
+# shellcheck source=lib-host-prereqs.sh
+source "$SCRIPT_DIR/lib-host-prereqs.sh"
+ensure_kind_sysctl vm.max_map_count 262144 99-opensearch.conf "OpenSearch requirement"
+ensure_kind_sysctl fs.inotify.max_user_instances 512 99-kind-inotify.conf "multi-node kind requirement"
+ensure_kind_sysctl fs.inotify.max_user_watches 524288 99-kind-inotify.conf "multi-node kind requirement"
 
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
 echo "$LOCAL_MOUNT"

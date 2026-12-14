@@ -15,6 +15,7 @@ each one is drafted for approval before the build step that depends on it.
 | [0003](0003-actor-jwt-mcp-auth.md) | Agents call MCP tools with per-actor JWTs | Accepted (retroactive) |
 | [0004](0004-product-owned-keycloak-clients.md) | Products own their Keycloak clients | Accepted (retroactive) |
 | [0005](0005-vendored-charts-and-patch-policy.md) | Vendor Helm charts; local fixes only as patches | Accepted (retroactive) |
+| [0006](0006-mac-container-vm.md) | Keep Docker Desktop as the Mac mini's container VM | Accepted |
 
 ## Template
 

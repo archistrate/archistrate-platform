@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 set -euo pipefail
 
@@ -46,7 +46,8 @@ TLS_SAN="${TLS_SAN%,}"
 
 tls_cert_covers_all_names() {
     local sans name
-    sans="$(openssl x509 -noout -ext subjectAltName -in "$TLS_CERT" 2>/dev/null)" || return 1
+    # -text, not `-ext subjectAltName`: macOS's /usr/bin/openssl (LibreSSL) lacks -ext.
+    sans="$(openssl x509 -noout -text -in "$TLS_CERT" 2>/dev/null)" || return 1
     for name in "${TLS_DNS_NAMES[@]}"; do
         grep -qF "DNS:${name}" <<<"$sans" || return 1
     done

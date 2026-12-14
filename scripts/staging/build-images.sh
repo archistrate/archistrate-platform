@@ -5,7 +5,9 @@
 # Counterpart of mirror-images.sh for images the platform BUILDS rather than
 # copies (an images.yaml entry with a `build:` block). For each such entry:
 #   1. docker buildx build <build.context> (-f <build.dockerfile>) with every
-#      <build.args> key as --build-arg, for <build.platforms>
+#      <build.args> key as --build-arg, for <build.platforms> (default
+#      linux/amd64,linux/arm64: the remote kind host is an arm64 Mac, EKS
+#      nodes are amd64)
 #   2. pushes <registry.target>/images/<name>:<tag>
 #   3. resolves the pushed digest and writes it back into images.yaml
 #
@@ -69,7 +71,7 @@ for comp in "${components[@]}"; do
     tag="$(yq -r ".images[$i].tag" "$file")"
     context="$REPO_ROOT/$(yq -r ".images[$i].build.context" "$file")"
     dockerfile="$(yq -r ".images[$i].build.dockerfile // \"Dockerfile\"" "$file")"
-    platforms="$(yq -r ".images[$i].build.platforms // \"linux/amd64\"" "$file")"
+    platforms="$(yq -r ".images[$i].build.platforms // \"linux/amd64,linux/arm64\"" "$file")"
     dest="$TARGET/images/$name:$tag"
 
     build_args=()

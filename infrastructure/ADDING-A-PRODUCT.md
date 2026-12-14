@@ -771,11 +771,17 @@ argocd admin settings resource-overrides health my-cr.yaml --argocd-cm-path /tmp
 
 ## Host kernel prerequisites (kind)
 
-kind nodes share the **host kernel**; non-namespaced sysctls (e.g. OpenSearch's
-`vm.max_map_count >= 262144`) must be set on the host, not by a privileged init
-container. Add them to `kind/scripts/deploy-kind-argocd.sh` (persisted in
-`/etc/sysctl.d/`) and set the product's own sysctl init container off. On EKS set
-them in the node group (launch template user data) for the product's node group.
+kind nodes share the kernel of the machine that runs Docker; non-namespaced
+sysctls (e.g. OpenSearch's `vm.max_map_count >= 262144`) must be set on that
+kernel, not by a privileged init container. Add an `ensure_kind_sysctl` line to
+`kind/scripts/deploy-kind-argocd.sh` (helper:
+[kind/scripts/lib-host-prereqs.sh](../kind/scripts/lib-host-prereqs.sh)) and set
+the product's own sysctl init container off. On Linux/WSL the helper sets the
+host sysctl and persists it in `/etc/sysctl.d/`. On macOS it reads and sets the
+Docker VM's kernel through a privileged container; Docker Desktop's defaults
+already meet every current minimum (see
+[ADR 0006](../docs/adr/0006-mac-container-vm.md)). On EKS set them in the node
+group (launch template user data) for the product's node group.
 
 ## Operator WITHOUT a Helm chart (vendored raw manifest)
 
@@ -1122,6 +1128,12 @@ Runs in CI on any branch push touching `images/**`; or locally:
 ```bash
 scripts/staging/mirror-images.sh <component>
 ```
+
+Every source must publish **both `linux/amd64` and `linux/arm64`**. The remote
+kind host is an arm64 Mac and EKS nodes are amd64. `mirror-images.sh` rejects a
+source that lacks one (override with `REQUIRED_PLATFORMS`), and it copies the
+whole multi-arch index. `DRY_RUN=1` runs the platform check without copying.
+Platform-built images default to the same two platforms.
 
 ### 5. Per-env values — `infrastructure/environments/<env>/<product>/<component>-values.yaml`
 
@@ -1546,6 +1558,7 @@ Legacy app-of-apps path (only if you use it):
 | `no matches for kind ApplicationSet/AppProject` on install | Argo CRDs not present before the CRs | Ensure CRDs ship in `bootstrap/crds/` (installed first); `argo-cd.crds.install: false` |
 | `helm template` fails for the product | Bad values overlay | Fix `<product>/<component>-values.yaml`; never edit the vendored chart |
 | `ImagePullBackOff` | Image not mirrored / wrong tag / node registry auth missing | Run `mirror-images.sh`; align `images.yaml` tag with values; ensure `deploy-kind.sh` set the kubelet `config.json` (GHCR_USER/GHCR_TOKEN exported) |
+| `exec format error` or `no match for platform in manifest` (arm64 Mac kind) | Image has no arm64 variant | Pick a multi-arch tag (`mirror-images.sh` now rejects single-arch sources); for a built image, keep `build.platforms` at `linux/amd64,linux/arm64` |
 | App `OutOfSync` / forbidden | Namespace-scoped RBAC gap | Prereq `argocd-rbac.yaml` at wave `-2`, or add a cluster kind to `cluster-rbac.yaml`; re-run `deploy-argo-cd.sh` (bootstrap chart) |
 | Healthy resource remains `OutOfSync` after every sync | API/controller defaulted fields omitted from Git | Add only stable defaults to the manifest; do not commit `status` or generated fields |
 | App rejected by project | Namespace not in the AppProject | It's the union of tier component namespaces — check the component's `namespace` |

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
@@ -61,19 +61,15 @@ chmod 777 \
     "$LOCAL_MOUNT/kagent"
 
 # --- Host kernel prerequisite: inotify limits (multi-node kind) --------------
-# Every kind node's containerd/kubelet takes inotify instances from the HOST
+# Every kind node's containerd/kubelet takes inotify instances from the shared
 # kernel; the common Linux/WSL default of 128 runs out with 4 nodes (+ any other
 # kind cluster), and containerd then fails to load its CRI plugin ("failed to
 # create fsnotify watcher: too many open files") so kubeadm init times out.
 # https://kind.sigs.k8s.io/docs/user/known-issues/#pod-errors-due-to-too-many-open-files
-INOTIFY_INSTANCES=512
-INOTIFY_WATCHES=524288
-if [[ "$OSTYPE" != "darwin"* ]] && { (( $(sysctl -n fs.inotify.max_user_instances 2>/dev/null || echo 0) < INOTIFY_INSTANCES )) || (( $(sysctl -n fs.inotify.max_user_watches 2>/dev/null || echo 0) < INOTIFY_WATCHES )); }; then
-    echo "Raising inotify limits on the host (multi-node kind requirement; needs sudo)..."
-    sudo sysctl -w fs.inotify.max_user_instances=$INOTIFY_INSTANCES fs.inotify.max_user_watches=$INOTIFY_WATCHES
-    printf 'fs.inotify.max_user_instances=%s\nfs.inotify.max_user_watches=%s\n' "$INOTIFY_INSTANCES" "$INOTIFY_WATCHES" \
-        | sudo tee /etc/sysctl.d/99-kind-inotify.conf >/dev/null
-fi
+# shellcheck source=lib-host-prereqs.sh
+source "$SCRIPT_DIR/lib-host-prereqs.sh"
+ensure_kind_sysctl fs.inotify.max_user_instances 512 99-kind-inotify.conf "multi-node kind requirement"
+ensure_kind_sysctl fs.inotify.max_user_watches 524288 99-kind-inotify.conf "multi-node kind requirement"
 
 #LOCAL_MOUNT="$(dirname "$0")/../local_mount"
 echo "$LOCAL_MOUNT"

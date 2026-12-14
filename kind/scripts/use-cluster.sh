@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ---------------------------------------------------------------------------
 # Switch this workstation between the LOCAL kind cluster (deploy-kind*.sh on
 # this machine) and the REMOTE kind cluster (same scripts run on the server).
@@ -19,6 +19,10 @@
 #     uncommented entries for the same hostnames outside the block (e.g. the
 #     127.0.0.1 lines scripts/bootstrap/deploy-*.sh append) are removed so the
 #     block is the single source of truth. Unchanged files are not rewritten.
+#     On macOS the DNS cache is flushed after a change.
+#
+# Runs on Linux, WSL and macOS (BSD userland; bash 3.2 or Homebrew bash). On
+# the Mac that hosts the cluster, use `local`.
 #
 # The local deploy scripts always use ~/.kube/config_kind explicitly, so running
 # them never touches the remote cluster, whichever mode is active.
@@ -125,6 +129,11 @@ update_linux_hosts() {
     else
         echo "  Updating /etc/hosts (sudo)..."
         sudo tee /etc/hosts < "$new" > /dev/null
+        if [[ "$OSTYPE" == "darwin"* ]]; then
+            # macOS caches lookups in mDNSResponder; flush so the new IPs apply now.
+            sudo dscacheutil -flushcache
+            sudo killall -HUP mDNSResponder 2>/dev/null || true
+        fi
     fi
     rm -f "$new"
 }
@@ -219,7 +228,9 @@ fetch_remote() {
     scp -q "$REMOTE_SSH:$REMOTE_KUBECONFIG_PATH" "$tmp" || { rm -f "$tmp"; die "scp failed."; }
     # kind writes the API server as 0.0.0.0/127.0.0.1; point it at the server's
     # LAN IP. No tls-server-name needed: kind-config.yaml adds that IP to certSANs.
-    sed -i -E "s#server: https://[^:]+:6443#server: https://${REMOTE_IP}:6443#" "$tmp"
+    # (sed to a new file: `sed -i` differs between GNU and BSD/macOS.)
+    sed -E "s#server: https://[^:]+:6443#server: https://${REMOTE_IP}:6443#" "$tmp" > "$tmp.new"
+    mv "$tmp.new" "$tmp"
     chmod 600 "$tmp"
     mv "$tmp" "$REMOTE_KUBECONFIG"
     check_api "$REMOTE_KUBECONFIG"
