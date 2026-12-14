@@ -146,6 +146,11 @@ RAG material for the SDLC agents (§3.2, Phase E).
 **Pattern: "platform owns tenancy, tenants own delivery."** This is Argo CD's documented multi-tenancy model plus
 **sync impersonation** and **admission policies**.
 
+> **Terminology.** Throughout this plan, *tenant* means a **workload tenant**: a team or repo (e.g.
+> archistrate-workloads) that delivers into **one** platform installation, within grants the platform owns. It is
+> **not** a paying customer. Offering the platform to customers as a SaaS (**customer tenancy**) is Phase S. Phase S
+> may *use* workload tenants as one way to isolate customers, but the two concepts are separate.
+
 ```mermaid
 flowchart LR
   subgraph P[archistrate-platform repo]
@@ -922,6 +927,9 @@ flowchart LR
   P5 --> P8[8 Matrix chat]
   P7 --> PD[D dev on EKS - on-demand]
   P7 --> P10[10 Observability/evals] --> P11[11 Portfolio/product] --> P12[12 Deferred follow-ups]
+  PD --> PS[S SaaS customer tenancy]
+  P11 --> PS
+  P1 -. workload tenants reused .-> PS
 ```
 
 ### Phase 0: Repository restructuring
@@ -1262,6 +1270,8 @@ Examples E.1–E.4 are the **minimum** before Phase 1. The rest can interleave w
 explore something.
 
 ### Phase 1: Platform multi-tenancy (the bridge)
+*"Tenant" in this phase means a **workload tenant** (a team or repo inside one installation, §1.5), not a SaaS customer
+(Phase S).*
 **1.0 🔒 ADR: product dependencies and per-product delivery (reassess the bootstrap include list)** · M–L · R · deps:
 Phase 0 · runs before 1.1, because tenancy builds on whatever delivery model this step chooses
 * **Problem:** `applicationSets.include` in `environments/kind/bootstrap/values.yaml` is a hand-kept brace-list of 17
@@ -1702,8 +1712,7 @@ redaction.
     credentials.
   * **Wrapper charts:** what is wrapped, and why.
   * **Fully integrated with Keycloak** (link AUTH.md).
-  * **GitOps:** Applications are managed by Argo CD and namespace-scoped. Check the "self-managed" claim first: today
-    the root ApplicationSet is self-managed, but Argo CD itself is not (`bootstrap/README.md`).
+  * **GitOps:** Applications are managed by Argo CD and namespace-scoped.
   * **Products included:** the full list, e.g. PostgreSQL (CNPG operator, a database per app) and Kafka (Strimzi
     operator, shared topics).
   * **Links:** Auth (AUTH.md), Identities (IDENTITIES.md), Adding a product, Upgrading.
@@ -1721,7 +1730,82 @@ redaction.
   servers.
 * **11.4** Product framing: brand, license strategy for the product (Apache-2.0 core vs. open-core, building on the
   Step 0.8 license ADR), dependency license audit (refresh 0.8's, plus Synapse/MAS AGPL if chosen in 8.1), packaging as an OCI "distribution", SaaS vs. self-hosted, multi-tenant
-  realms, whether to promote config documents to CRDs (§1.16), and a custom agent console UI (D33).
+  realms, whether to promote config documents to CRDs (§1.16), and a custom agent console UI (D33). The SaaS path
+  itself is **Phase S**.
+
+### Phase S: Platform as a service: customer tenancy (larger initiative, after Phase D, prod EKS and 11.4)
+**Goal:** offer Archistrate to customers as a SaaS, probably with a web application. Each customer is isolated, either
+in **its own tenant** (a separate installation, account or cluster) or by **isolation inside a shared installation**.
+Which one is the core decision of this phase. "Customer tenant" here is a different thing from Phase 1's workload
+tenant (§1.5 terminology note).
+* **Prerequisites:**
+  * the platform running on AWS **dev and prod** (Phase D; prod currently design-only, so revisit D5 first)
+  * the product framing and license (0.8, 11.4)
+  * workload tenancy (Phase 1)
+  * the delivery model from 1.0
+* *Context pack (every S step):* this phase, §1.5–1.6 and §1.18, the Phase 1 ADRs, ADRs 0003/0004 and the 1.0 ADR,
+  AUTH.md, IDENTITIES.md, the 11.4 output.
+* Steps (sizes are estimates; S.1's ADR may reshape S.3–S.7):
+
+**S.0 🔒 Product definition and glossary** · M · R (with you)
+* Decide what a customer buys:
+  * agents and workloads running on a platform you operate
+  * a dedicated platform instance you manage for them
+  * or both, as tiers
+* Who the customer is (company, team or individual), and the target compliance bar (e.g. SOC 2).
+* Define the terms once: customer, customer tenant, workload tenant, Keycloak realm or organization, atespace, account.
+  Use them consistently afterwards.
+
+**S.1 🔒 ADR: customer isolation model** · L · R · deps: S.0
+* Evaluate the spectrum. Don't assume the answer:
+  * **Silo:** an installation per customer (its own AWS account and/or EKS cluster). Provisioned as a fleet by
+    Terraform + Argo CD. Strongest isolation, highest cost per customer.
+  * **Pool:** a shared installation, with each customer as one or more workload tenants (namespaces, AppProject,
+    grants, VAPs from Phase 1), plus per-customer:
+    * Keycloak (a realm or an organization)
+    * a Kafka prefix
+    * databases (a CNPG cluster or a database)
+    * OpenSearch indices and roles
+    * a Substrate atespace
+    * an S3 prefix or bucket
+    * a KMS key
+  * **Middle ground:** virtual control planes (e.g. vCluster or Kamaji), or a cell/shard architecture.
+  * **Hybrid tiers:** pooled for standard customers, silo for enterprise.
+* Criteria:
+  * data isolation and blast radius
+  * **cross-customer agent safety** (customer A's agents can never reach B's tools, data or LLM keys)
+  * noisy neighbours and quotas
+  * compliance and data residency
+  * cost per customer and time to onboard
+  * upgrade strategy (all at once vs. rings)
+  * backup, restore, export and deletion per customer
+  * BYOK for LLM keys
+* Explain how the shared services that make the platform interesting (Postgres, Kafka, S3, secrets, Keycloak,
+  OpenSearch) are shared or split per model.
+
+**S.2 🔒 ADR: SaaS control plane and web application** · L · R · deps: S.1
+* Signup and onboarding, a customer admin console, and a tenant-provisioning API. The API renders customer tenant
+  definitions, or Terraform for silos, into Git, so GitOps stays the delivery path.
+* Customer identity: federation to the customer's own IdP (SSO, SCIM).
+* Where the web app runs (a dedicated control-plane cluster vs. the shared installation). Revisits D33 (custom UI).
+
+**S.3 Customer provisioning automation** · L · R/E · deps: S.1, S.2
+* Implement the chosen model end to end: create a customer, update it, suspend it, delete it. Negative tests prove
+  isolation.
+
+**S.4 Per-customer data lifecycle** · L · R · deps: S.3, 1.5, D.6
+* Backups and point-in-time restore per customer, export, verified deletion (GDPR), per-customer encryption keys,
+  audit logs.
+
+**S.5 Metering, quotas and billing** · M · R · deps: S.3
+* Usage per customer: LLM tokens from agentgateway cost metrics, compute, storage. Plans and limits, and billing
+  integration.
+
+**S.6 Security and compliance review** · M · R · deps: S.3–S.5
+* Cross-customer isolation threat model and penetration test, SOC 2 readiness gaps, incident response per customer.
+
+**S.7 Pilot** · M · R · deps: S.6
+* Onboard two test customers on dev, prove isolation and the lifecycle, then prod with a real design partner.
 
 ### Phase 12: Deferred follow-ups (consider later)
 **12.1 🔒 SMS and voice channels: follow up with you** · S · E (human-led)
@@ -1799,6 +1883,7 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | D47 | When to first deploy dev EKS | after the kind MVP (7.6) ★ / right after Phase 1 as an early platform-only spike / never | ★ CI renders dev continuously in the meantime (§1.18) |
 | D48 | EKS node architecture | **Graviton arm64** ★ / x86_64 / mixed | ★ same arch as the Macs, cheaper; multi-arch images anyway |
 | D49 | dev EKS cost model | on-demand apply/destroy with AWS Budgets ★ / always-on | ★ until spend is measured in D.8 |
+| D50 | SaaS customer isolation | silo (installation per customer) / pool (workload tenants per customer) / virtual control planes / hybrid tiers | decided in S.1 |
 | D45 | Matrix homeserver | **tuwunel** (Rust, Apache-2.0) ★ / Synapse (Python, + MAS, AGPL) kept in the comparison | ★ tuwunel if it passes the 8.1 checks; Synapse remains a live option |
 
 ---
@@ -1830,8 +1915,9 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.3a | done (2026-12-13) | merged as #125 inside 0.3b; branch `se3/0.3a-identifier-migration`. Identifiers rewritten (387 files), TLS out of tree, `deploy-argo-cd.sh` requires `ARGOCD_REPO_TOKEN`; helm/terraform validation and the GHCR mirror/build pass. #123 merged too early and was reverted (#124). Merge only inside 0.3b, after the old cluster is deleted. See [handoffs/0.3a.md](handoffs/0.3a.md). |
 | 0.3b | done (2026-12-13) | 0.3a merged as #125; Mac clone renamed; full rebuild from `main`: 17/17 ApplicationSets, 141/141 Synced/Healthy, all 6 DBs restored from RustFS and archiving, SSO OK, RAG agent answers. `golang-adk` had to be made public. #126 replaced the deprecated OpenAI `gpt-5`/`gpt-5-mini` pins; #127 fixed the opensearch-config connector update. See [handoffs/0.3b.md](handoffs/0.3b.md). |
 | 0.4 | done (2026-12-13) | merged as #129. Private `senglehardt/devenv` created: 45 commits (44 carried over from 2024-12-23 with pre-move paths, plus a split-fixes commit; tip tree = manifest devenv set). Cloned to `~/repos/devenv`, `python/.venv` recreated there and removed from the platform clone; the workspace now opens from devenv and adds `../../../archistrate-platform`. Moved paths removed from the platform, operator CLIs → `scripts/prereqs/`, refs rewritten. `deprecated/` re-audit: 45 files, all platform → stays; ~30 stale doc paths into it fixed. Carried over: verify the Mac mini clone's `origin` is `git@github.com:archistrate/archistrate-platform.git` (needs a shell on the Mac). |
-| 0.5 | in review (2026-12-13) | branch `se3/0.5-portfolio-hygiene`, PR pending. README (new; mermaid architecture, demo placeholder, plan link), `AGENTS.md`, `.github/copilot-instructions.md`, `CODEOWNERS`, `SECURITY.md`, retro ADRs 0001–0005 in `docs/adr/`. Ruleset as code in `.github/rulesets/main.json`, enforced via a new always-run `ci.yml` gate (`ci-ok`). Plan additions: 0.8 (license review → public), 1.0 (bootstrap coupling ADR), 11.0 (README v2). Remaining: merge, then apply the ruleset and enable private vulnerability reporting. See [handoffs/0.5.md](handoffs/0.5.md). |
+| 0.5 | done (2026-12-13) | merged as #131. README, `AGENTS.md`, `.github/copilot-instructions.md`, `CODEOWNERS`, `SECURITY.md`, retro ADRs 0001–0005 in `docs/adr/`. New always-run `ci.yml` gate (`ci-ok`; #131 ran both validations through it, all green). Ruleset `main` (id 29433796) applied from `.github/rulesets/main.json`. Private vulnerability reporting is public-repo-only, so it moves to 0.8. Plan additions: 0.8, 1.0, 11.0, Phase S. See [handoffs/0.5.md](handoffs/0.5.md). |
 | 0.6 – 0.8 | not started | 0.8 (license review → public) added 2026-12-13 |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
+| S.0 – S.7 | not started | SaaS customer tenancy (added 2026-12-13); after Phase D, prod EKS and 11.4 |
