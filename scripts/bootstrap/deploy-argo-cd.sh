@@ -25,8 +25,11 @@
 #       -> point ALL generated Applications at a pushed branch (rewrites every
 #          static ApplicationSet element's targetRevision at apply, no edit).
 #          Forces applicationSets.selfManaged=false: a self-managed generator app
-#          would reconcile the elements back to their git value (main). Re-run
-#          without it after the merge to return to self-managed GitOps.
+#          would reconcile the elements back to their git value (main). After
+#          the merge, return to self-managed GitOps with this script's helm
+#          step (no override), then run `scripts/bootstrap/cnpg-backups.sh
+#          reapply`: the revision change drops each database's backup
+#          generation (Argo CD replaces the whole sources list).
 #
 # Kubeconfig: an exported KUBECONFIG wins (e.g. ~/.kube/config-remote); else
 # ~/.kube/config_kind (kind) or ~/.kube/config.

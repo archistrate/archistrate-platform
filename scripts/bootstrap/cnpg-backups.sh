@@ -27,6 +27,14 @@
 #                         its own archive (or --from another generation), up to
 #                         the latest WAL or --target-time (PITR). DESTRUCTIVE:
 #                         deletes the Cluster, its PVCs and wipes its local PVs.
+#   reapply [app ...]     Put back the generation `valuesObject` of running
+#                         clusters (from the Application's sync history) when
+#                         it is missing, then sync. Needed after any change to
+#                         a database Application's sources (e.g. switching
+#                         ARGOCD_TARGET_REVISION back to main): Argo CD replaces
+#                         the whole sources list, ignoreApplicationDifferences
+#                         cannot keep a field inside it, and the cluster would
+#                         fall back to archiving under the default serverName.
 #   backup <cluster|all>  Take an on-demand base backup now.
 #   status                Generation, mode, archiving and last backup per cluster.
 #   latest <cluster>      Print the newest generation with a completed backup
@@ -257,6 +265,24 @@ EOF
   done
 }
 
+cmd_reapply() {
+  local apps=("$@") app ns cluster vo n=0
+  ((${#apps[@]})) || while read -r c; do apps+=("$(db_field cluster "$c" 1)"); done < <(all_clusters)
+  for app in "${apps[@]}"; do
+    ns="$(db_field app "$app" 2)"; cluster="$(db_field app "$app" 3)"
+    kubectl -n "$ns" get cluster "$cluster" >/dev/null 2>&1 || { echo "  $app: no running cluster, skipped"; continue; }
+    [[ -n "$(app_values "$app")" ]] && { echo "  $app: generation set"; continue; }
+    vo="$(kubectl -n argocd get application "$app" -o json \
+      | yq -p json -o json -I0 '.status.history[] | .sources[0].helm.valuesObject | select(. != null)' | tail -1)"
+    [[ -n "$vo" ]] || { echo "  $app: WARNING: no generation in its sync history; set it by hand"; continue; }
+    kubectl -n argocd patch application "$app" --type json \
+      -p "[{\"op\":\"add\",\"path\":\"/spec/sources/0/helm/valuesObject\",\"value\":$vo}]" >/dev/null
+    sync_app "$app"
+    echo "  $app: restored $(yq -p json '.cluster.plugins[0].parameters.serverName' <<<"$vo")"; n=$((n + 1))
+  done
+  echo "Reapplied $n generation(s)."
+}
+
 cmd_status() {
   local cluster app ns
   printf '%-14s %-34s %-10s %-22s %-8s %s\n' CLUSTER GENERATION MODE PHASE ARCHIVE LAST-BACKUP
@@ -269,7 +295,8 @@ cmd_status() {
     phase="$(yq -p json '.status.phase // "absent"' <<<"$json" | cut -c1-22)"
     arch="$(yq -p json '.status.conditions[] | select(.type == "ContinuousArchiving") | .status' <<<"$json")"
     last="$(kubectl -n "$ns" get backup -l "cnpg.io/cluster=$cluster" -o json 2>/dev/null \
-      | yq -p json '[.items[] | select(.status.phase == "completed")] | sort_by(.status.stoppedAt) | .[-1].status.stoppedAt // "-"')"
+      | yq -p json '.items[] | select(.status.phase == "completed") | .status.stoppedAt' | sort | tail -1)"
+    last="${last:--}"
     printf '%-14s %-34s %-10s %-22s %-8s %s\n' "$cluster" "$(current_generation "$app" "$ns" "$cluster")" \
       "$mode" "$phase" "${arch:--}" "$last"
   done < <(all_clusters)
@@ -281,8 +308,9 @@ CMD="${1:-}"; shift || true
 case "$CMD" in
   bootstrap) cmd_bootstrap "$@" ;;
   restore) cmd_restore "$@" ;;
+  reapply) cmd_reapply "$@" ;;
   backup) cmd_backup "$@" ;;
   status) cmd_status ;;
   latest) [[ -n "${1:-}" ]] || die "usage: $0 latest <cluster>"; latest_generation "$1" ;;
-  *) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,44p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
