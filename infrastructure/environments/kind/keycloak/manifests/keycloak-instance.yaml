@@ -85,7 +85,7 @@ spec:
     httpEnabled: true
 
   hostname:
-    hostname: iam.local
+    hostname: iam.kind.archistrate.dev
     strict: false
     strictBackchannel: false
 

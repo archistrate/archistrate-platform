@@ -9,7 +9,7 @@
 # auto-runs this seeder when kind-agentregistry.yaml is active, so run it by
 # hand only to (re)seed.
 #
-# It adds agentregistry.local to /etc/hosts, WAITS for the prereq wave to create
+# It adds agentregistry.kind.archistrate.dev to /etc/hosts, WAITS for the prereq wave to create
 # the `agentregistry` namespace, then seeds the local mock vault (Secret
 # agentregistry-local-vault) that the kind ExternalSecrets read
 # (manifests/external-secrets.yaml + keycloak-client.yaml). Every value is
@@ -56,7 +56,7 @@ fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
 # --- /etc/hosts: Agent Registry UI via the shared kgateway (127.0.0.1) ----------------
-HOST="agentregistry.local"
+HOST="agentregistry.kind.archistrate.dev"
 if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
   echo "Adding '127.0.0.1   ${HOST}' to /etc/hosts..."
   echo "127.0.0.1   ${HOST}" | sudo tee -a /etc/hosts > /dev/null
@@ -85,7 +85,7 @@ seed_if_absent agentregistry-oidc-client-secret "$(openssl rand -hex 32)"
 seed_if_absent agentregistry-cookie-secret "$(openssl rand -hex 16)"
 
 echo "Done. Argo CD manages agentregistry; ExternalSecrets now materialise from $VAULT."
-echo "Agent Registry UI: https://agentregistry.local (Keycloak SSO; realm role agentregistry-user via"
+echo "Agent Registry UI: https://agentregistry.kind.archistrate.dev (Keycloak SSO; realm role agentregistry-user via"
 echo "group agentregistry-users, publishing needs agentregistry-publisher via agentregistry-admins)."
 echo "arctl: export ARCTL_API_TOKEN=\$(scripts/agentregistry/agentregistry-token.sh)"
-echo "       arctl --registry-url https://agentregistry.local ..."
+echo "       arctl --registry-url https://agentregistry.kind.archistrate.dev ..."

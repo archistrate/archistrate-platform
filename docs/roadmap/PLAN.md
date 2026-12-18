@@ -1075,12 +1075,16 @@ hostname move alone touches ~200 files) · R · deps: 0.1b · (can run in parall
   (`vm.max_map_count` etc.) into the VM.
 * Port `kind/scripts/*` and `use-cluster.sh` to macOS (BSD `sed`, LibreSSL, bash 3.2, DNS cache).
 
-**0.6b `*.kind.archistrate.dev` hostnames + full Mac bootstrap** · M–L · R · deps: 0.6a
+**0.6b `*.kind.archistrate.dev` hostnames + full Mac bootstrap** · M–L · R · deps: 0.6a · ✅ done 2026-12-18
+([handoff](handoffs/0.6b.md))
 * Replace `*.local` hostnames with `*.kind.archistrate.dev`: gateway routes, the TLS SANs, Keycloak redirect URIs and
   issuer, the CoreDNS rewrite, `use-cluster.sh` HOSTNAMES and docs. On macOS, `.local` is reserved for mDNS (Bonjour),
   and `/etc/hosts` entries under it can resolve slowly. Until 0.7 publishes the DNS records, `use-cluster.sh` keeps
   mapping them in `/etc/hosts`.
 * Before the rebuild, raise Docker Desktop's memory limit to 40 GiB (ADR 0006).
+* `.dev` is HSTS-preloaded, so browsers refuse to click through an untrusted cert. `deploy-kgateway.sh` therefore keeps a
+  per-machine local CA (name-constrained to `kind.archistrate.dev`) that signs the gateway cert; trust it once per
+  machine with `use-cluster.sh trust-ca`. 0.7's Let's Encrypt certs replace it.
 * *Done when:* a full kind bootstrap is Healthy on the Mac mini with zero `exec format error`/`ImagePullBackOff`, and
   SSO works on the new hostnames.
 
@@ -1565,8 +1569,9 @@ add **kind → dev promotion**. prod stays design-only (D5) until you decide oth
   ADDING-A-PRODUCT "Adding a product to dev/prod (EKS)".
 
 **D.0 🔒 Cost & account guardrails** · S · E (human-led)
-* AWS account and region, AWS Budgets with alerts (D49), an IAM admin role for Terraform (no long-lived keys; SSO or
-  Identity Center), and the Route 53 delegation of `dev.archistrate.dev` from Cloudflare (Step 0.7).
+* Create a dedicated AWS account named `archistrate` (or `archistrate.dev`), choose its region, and record its account
+  ID. Set up AWS Budgets with alerts (D49), an IAM admin role for Terraform (no long-lived keys; SSO or Identity
+  Center), and the Route 53 delegation of `dev.archistrate.dev` from Cloudflare (Step 0.7).
 
 **D.1 Terraform substrate** · L · R · deps: D.0
 * Initialize remote state (the `global/remote-state` S3 bucket and lock table, with the `archistrate-` prefix from 0.3a).
@@ -1920,8 +1925,9 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.3b | done (2026-12-13) | 0.3a merged as #125; Mac clone renamed; full rebuild from `main`: 17/17 ApplicationSets, 141/141 Synced/Healthy, all 6 DBs restored from RustFS and archiving, SSO OK, RAG agent answers. `golang-adk` had to be made public. #126 replaced the deprecated OpenAI `gpt-5`/`gpt-5-mini` pins; #127 fixed the opensearch-config connector update. See [handoffs/0.3b.md](handoffs/0.3b.md). |
 | 0.4 | done (2026-12-13) | merged as #129. Private `senglehardt/devenv` created: 45 commits (44 carried over from 2024-12-23 with pre-move paths, plus a split-fixes commit; tip tree = manifest devenv set). Cloned to `~/repos/devenv`, `python/.venv` recreated there and removed from the platform clone; the workspace now opens from devenv and adds `../../../archistrate-platform`. Moved paths removed from the platform, operator CLIs → `scripts/prereqs/`, refs rewritten. `deprecated/` re-audit: 45 files, all platform → stays; ~30 stale doc paths into it fixed. Carried over: verify the Mac mini clone's `origin` is `git@github.com:archistrate/archistrate-platform.git` (needs a shell on the Mac). |
 | 0.5 | done (2026-12-13) | merged as #131. README, `AGENTS.md`, `.github/copilot-instructions.md`, `CODEOWNERS`, `SECURITY.md`, retro ADRs 0001–0005 in `docs/adr/`. New always-run `ci.yml` gate (`ci-ok`; #131 ran both validations through it, all green). Ruleset `main` (id 29433796) applied from `.github/rulesets/main.json`. Private vulnerability reporting is public-repo-only, so it moves to 0.8. Plan additions: 0.8, 1.0, 11.0, Phase S. See [handoffs/0.5.md](handoffs/0.5.md). |
-| 0.6a | done (2026-12-13) | branch `se3/0.6-arm64-readiness`. 0.6 split (hostname move → 0.6b). arm64 audit: 63/63 upstream sources, 67/67 GHCR mirrors and 77/77 node images are arm64; gVisor actors run on arm64. `mirror-images.sh` now rejects single-arch sources and copies with `skopeo --all`; `build-images.sh` defaults to multi-arch. Docker Desktop kept ([ADR 0006](../adr/0006-mac-container-vm.md)); kind scripts are macOS-safe. Mac clone `origin` verified (0.4 carry-over). See [handoffs/0.6a.md](handoffs/0.6a.md). |
-| 0.6b – 0.8 | not started | 0.6b = `*.kind.archistrate.dev` + full Mac bootstrap. 0.8 (license review → public) added 2026-12-13 |
+| 0.6a | done (2026-12-13) | merged as #133 (branch `se3/0.6-arm64-readiness`). 0.6 split (hostname move → 0.6b). arm64 audit: 63/63 upstream sources, 67/67 GHCR mirrors and 77/77 node images are arm64; gVisor actors run on arm64. `mirror-images.sh` now rejects single-arch sources and copies with `skopeo --all`; `build-images.sh` defaults to multi-arch. Docker Desktop kept ([ADR 0006](../adr/0006-mac-container-vm.md)); kind scripts are macOS-safe. Mac clone `origin` verified (0.4 carry-over). See [handoffs/0.6a.md](handoffs/0.6a.md). |
+| 0.6b | done (2026-12-18) | merged as #134 (branch `se3/0.6b-kind-hostnames`). `*.local` → `*.kind.archistrate.dev`; a per-machine local CA (name-constrained) signs the gateway cert, trusted via `use-cluster.sh trust-ca`. Mac rebuilt from the branch at 40 GiB: 140/140 Synced/Healthy, zero `exec format error`/`ImagePullBackOff`, all 6 DBs restored from RustFS, and a full Keycloak login works on all 10 web UIs. Fixed on the way: Substrate and RustFS trust seeding (broken since 0.3a), `ARGOCD_TARGET_REVISION` branch pinning, realm sync of `argocd` client URLs after a DB restore, and an early check for placeholder tokens. See [handoffs/0.6b.md](handoffs/0.6b.md). |
+| 0.7 – 0.8 | not started | 0.8 (license review → public) added 2026-12-13 |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |

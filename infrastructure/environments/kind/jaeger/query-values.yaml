@@ -12,7 +12,7 @@
 #
 # The UI has NO authentication of its own. It is published only through
 # jaeger-oauth2-proxy (Keycloak, realm role `jaeger-viewer`) at
-# https://jaeger.local; NetworkPolicy admits :16686 from that proxy only.
+# https://jaeger.kind.archistrate.dev; NetworkPolicy admits :16686 from that proxy only.
 # kind: 1 replica. dev/prod: 2 replicas, PDB, zone spread.
 # ---------------------------------------------------------------------------
 jaeger:

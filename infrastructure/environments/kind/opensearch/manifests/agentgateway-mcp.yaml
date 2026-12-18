@@ -11,7 +11,7 @@
 #
 # AUTHN/AUTHZ chain (no shared secrets):
 #   1. The Gateway-wide AgentgatewayPolicy keycloak-jwt (mode Strict) validates
-#      the caller's Keycloak JWT (iss https://iam.local/realms/platform).
+#      the caller's Keycloak JWT (iss https://iam.kind.archistrate.dev/realms/platform).
 #   2. opensearch-mcp-access (below) additionally requires an OpenSearch RAG
 #      realm role in the token's `groups` claim (microprofile-jwt scope).
 #   3. Backend auth `passthrough` re-attaches the SAME token towards the MCP
@@ -314,7 +314,7 @@ spec:
     jwtAuthentication:
       mode: Optional
       providers:
-        - issuer: https://iam.local/realms/platform
+        - issuer: https://iam.kind.archistrate.dev/realms/platform
           jwks:
             remote:
               url: http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs

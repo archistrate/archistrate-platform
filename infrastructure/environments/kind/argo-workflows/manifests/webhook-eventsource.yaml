@@ -3,11 +3,11 @@
 #
 # The argo-events controller turns this into a Deployment + Service named
 # `<name>-eventsource-svc` (webhook-eventsource-svc:12000), the backend of the
-# `argo-events-webhook` HTTPRoute (networking.yaml, events.argo.local). Events
+# `argo-events-webhook` HTTPRoute (networking.yaml, events.argo.kind.archistrate.dev). Events
 # are published to the `default` EventBus (eventbus.yaml); a Sensor is needed to
 # turn them into Workflows.
 #
-#   curl -k -X POST https://events.argo.local/trigger \
+#   curl -k -X POST https://events.argo.kind.archistrate.dev/trigger \
 #     -H "Authorization: Bearer <token>" -d '{"hello":"world"}'
 #
 # Requests without the bearer token are rejected (the route is reachable from

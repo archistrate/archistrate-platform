@@ -7,7 +7,7 @@
 # Recipe: infrastructure/IDENTITIES.md §7.5 (steps 1-8).
 #
 # 1. REST API (/v0) — who may read and who may change the catalog.
-#      agentregistry-api           Host agentregistry.local, /v0/...  (edge:
+#      agentregistry-api           Host agentregistry.kind.archistrate.dev, /v0/...  (edge:
 #                                  agentregistry-oauth2-proxy forwards the
 #                                  user's token, oauth2-proxy.yaml)
 #      agentregistry-api-internal  /agentregistry/v0/... -> /v0/...  (in-cluster
@@ -50,7 +50,7 @@ spec:
       sectionName: http
   # oauth2-proxy passes the edge Host header through (pass-host-header).
   hostnames:
-    - agentregistry.local
+    - agentregistry.kind.archistrate.dev
   rules:
     - matches:
         - path:

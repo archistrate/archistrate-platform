@@ -174,7 +174,7 @@ server:
     enabled: true
     # Keycloak's PUBLIC frontend URL; in-cluster it resolves via the CoreDNS
     # rewrite wired by kind/scripts/deploy-kgateway.sh (same as Argo CD).
-    issuer: https://iam.local/realms/platform
+    issuer: https://iam.kind.archistrate.dev/realms/platform
     clientId:
       name: argo-server-sso
       key: client-id
@@ -182,7 +182,7 @@ server:
       name: argo-server-sso
       key: client-secret
     # baseHref path + /oauth2/callback; the HTTPRoute strips /argo-workflows.
-    redirectUrl: https://workflows.argo.local/argo-workflows/oauth2/callback
+    redirectUrl: https://workflows.argo.kind.archistrate.dev/argo-workflows/oauth2/callback
     rbac:
       # Map users to ServiceAccounts via rbac-rule annotations (manifests/sso.yaml).
       enabled: true
@@ -197,7 +197,7 @@ server:
     issuerAlias: ""
     customGroupClaimName: groups
     userInfoPath: ""
-    # KIND ONLY: iam.local is served with kgateway's self-signed dev cert.
+    # KIND ONLY: iam.kind.archistrate.dev is served with kgateway's self-signed dev cert.
     insecureSkipVerify: true
     filterGroupsRegex: []
   httproute:

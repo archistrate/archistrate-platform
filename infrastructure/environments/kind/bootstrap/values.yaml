@@ -16,7 +16,7 @@ global:
   environment: kind
   project: kind
   # Argo CD UI hostname (kgateway HTTPRoute + generated links).
-  domain: cd.argo.local
+  domain: cd.argo.kind.archistrate.dev
   # Mirrored Argo CD image (infrastructure/images/argo-cd/images.yaml).
   image:
     repository: "ghcr.io/archistrate/images/argo-cd"
@@ -149,9 +149,9 @@ argo-cd:
   # also auto-repairs drift with no human login at all.
   #
   # DNS (kind, split-horizon): the issuer below is Keycloak's PUBLIC frontend
-  # URL (iam.local). On the host `/etc/hosts` maps it to 127.0.0.1, but IN-CLUSTER
+  # URL (iam.kind.archistrate.dev). On the host `/etc/hosts` maps it to 127.0.0.1, but IN-CLUSTER
   # argocd-server resolves it via a CoreDNS `rewrite` (wired by
-  # kind/scripts/deploy-kgateway.sh) that points iam.local at the kgateway
+  # kind/scripts/deploy-kgateway.sh) that points iam.kind.archistrate.dev at the kgateway
   # Service, so OIDC discovery + token exchange complete in-cluster. SSO is now
   # end-to-end verified. See platforms/keycloak/README.md "Argo CD SSO".
   # -------------------------------------------------------------------------
@@ -163,16 +163,16 @@ argo-cd:
       timeout.reconciliation.jitter: 30s
       # break glass: keep the local `admin` account enabled for emergency access
       admin.enabled: true
-      url: "https://cd.argo.local"
-      # KIND ONLY: the OIDC issuer (iam.local) is fronted by kgateway with a
-      # self-signed dev cert (generated per-machine by deploy-kgateway.sh, not in
-      # git), so argocd-server cannot chain-verify it. Skip OIDC provider cert
+      url: "https://cd.argo.kind.archistrate.dev"
+      # KIND ONLY: the OIDC issuer (iam.kind.archistrate.dev) is fronted by kgateway with a
+      # dev cert from a per-machine local CA (deploy-kgateway.sh, not in git) that
+      # pods do not trust, so argocd-server cannot chain-verify it. Skip OIDC provider cert
       # verification for local dev. In dev/prod use a real CA-signed cert (or
       # pin it via oidc.config `rootCA`) and remove this.
       oidc.tls.insecure.skip.verify: "true"
       oidc.config: |
         name: Keycloak
-        issuer: https://iam.local/realms/platform
+        issuer: https://iam.kind.archistrate.dev/realms/platform
         clientID: argocd
         clientSecret: $oidc.keycloak.clientSecret
         requestedScopes: ["openid", "profile", "email"]

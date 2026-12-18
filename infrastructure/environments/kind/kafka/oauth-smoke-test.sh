@@ -5,7 +5,7 @@
 # Materialises the two runtime values client-oauth.properties needs — a PKCS12
 # truststore trusting the Strimzi cluster CA (broker TLS) + the kgateway cert
 # (token-endpoint TLS), and the kafka-app client secret — then produces and
-# consumes against kafka-oauth.local:9095 using the Strimzi Kafka image (it
+# consumes against kafka-oauth.kind.archistrate.dev:9095 using the Strimzi Kafka image (it
 # bundles the strimzi-kafka-oauth client callback handler on its classpath).
 #
 # Requires: kubectl (kind context), docker, openssl. Run from the host.
@@ -32,8 +32,8 @@ mkdir -p "$WORK"
 echo "==> Extracting Strimzi cluster CA (broker TLS)..."
 kubectl get secret kafka-cluster-ca-cert -n kafka -o jsonpath='{.data.ca\.crt}' | base64 -d > "$WORK/kafka-ca.crt"
 
-echo "==> Fetching kgateway cert for iam.local (token-endpoint TLS)..."
-openssl s_client -connect "$GATEWAY_IP:443" -servername iam.local </dev/null 2>/dev/null \
+echo "==> Fetching kgateway cert for iam.kind.archistrate.dev (token-endpoint TLS)..."
+openssl s_client -connect "$GATEWAY_IP:443" -servername iam.kind.archistrate.dev </dev/null 2>/dev/null \
   | openssl x509 > "$WORK/gateway.crt"
 
 echo "==> Building PKCS12 truststore ($WORK/truststore.p12) via the Kafka image's keytool..."
@@ -58,23 +58,23 @@ sed -e "s|REPLACE_WITH_kafka-app_CLIENT_SECRET|${CLIENT_SECRET}|" \
 # --add-host maps the gateway hostnames to GATEWAY_IP inside the container (with
 # --network host, 127.0.0.1 is the host's loopback where kgateway publishes the
 # :9095 and :443 hostPorts).
-HOSTS=(--add-host "iam.local:$GATEWAY_IP"
-       --add-host "kafka-oauth.local:$GATEWAY_IP"
-       --add-host "kafka-oauth-broker-0.local:$GATEWAY_IP"
-       --add-host "kafka-oauth-broker-1.local:$GATEWAY_IP"
-       --add-host "kafka-oauth-broker-2.local:$GATEWAY_IP")
+HOSTS=(--add-host "iam.kind.archistrate.dev:$GATEWAY_IP"
+       --add-host "kafka-oauth.kind.archistrate.dev:$GATEWAY_IP"
+       --add-host "kafka-oauth-broker-0.kind.archistrate.dev:$GATEWAY_IP"
+       --add-host "kafka-oauth-broker-1.kind.archistrate.dev:$GATEWAY_IP"
+       --add-host "kafka-oauth-broker-2.kind.archistrate.dev:$GATEWAY_IP")
 
 echo "==> Producing 3 messages to '$TOPIC'..."
 printf 'oauth-msg-1\noauth-msg-2\noauth-msg-3\n' | \
   docker run --rm -i --network host "${HOSTS[@]}" -v "$WORK:/work" \
     --entrypoint /opt/kafka/bin/kafka-console-producer.sh "$IMAGE" \
-    --bootstrap-server kafka-oauth.local:9095 --topic "$TOPIC" \
+    --bootstrap-server kafka-oauth.kind.archistrate.dev:9095 --topic "$TOPIC" \
     --producer.config /work/client-oauth.properties
 
 echo "==> Consuming from '$TOPIC' (group '$GROUP')..."
 docker run --rm -i --network host "${HOSTS[@]}" -v "$WORK:/work" \
   --entrypoint /opt/kafka/bin/kafka-console-consumer.sh "$IMAGE" \
-  --bootstrap-server kafka-oauth.local:9095 --topic "$TOPIC" --group "$GROUP" \
+  --bootstrap-server kafka-oauth.kind.archistrate.dev:9095 --topic "$TOPIC" --group "$GROUP" \
   --from-beginning --max-messages 3 --timeout-ms 20000 \
   --consumer.config /work/client-oauth.properties
 

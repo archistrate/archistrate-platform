@@ -7,7 +7,7 @@ v2 (`2.23.0`, official chart `jaegertracing/jaeger` `4.20.1`) delivered as the
 land here, so a single agent run is visible as one trace from the browser click
 to every model and MCP tool call. Traces are stored in the **platform-shared
 OpenSearch** cluster. The UI is at `https://jaeger.<host>` (kind:
-`https://jaeger.local`) behind **Keycloak SSO**. kind, dev and prod run the same
+`https://jaeger.kind.archistrate.dev`) behind **Keycloak SSO**. kind, dev and prod run the same
 tier.
 
 > TL;DR of the decisions:
@@ -329,8 +329,8 @@ the fallback if Prometheus is ever removed.
 | Resources (collector) | 50m–500m CPU, 128–512Mi | 250m–2 CPU, 512Mi–1Gi | same |
 | Sampling at roots | 100% | 10% | 10% |
 | Retention / shards | 3d / 1+1 | 7d / 1+1 | 14d / 3+1 |
-| Hostname | `jaeger.local` (`/etc/hosts`, gateway cert SAN) | `jaeger.dev.example.com` | `jaeger.example.com` |
-| Keycloak TLS | oauth2-proxy `ssl-insecure-skip-verify` (self-signed `iam.local`) | verified | verified |
+| Hostname | `jaeger.kind.archistrate.dev` (`/etc/hosts`, gateway cert SAN) | `jaeger.dev.example.com` | `jaeger.example.com` |
+| Keycloak TLS | oauth2-proxy `ssl-insecure-skip-verify` (self-signed `iam.kind.archistrate.dev`) | verified | verified |
 | Secrets | `jaeger-local-vault` (seeded by `scripts/bootstrap/deploy-jaeger.sh`) | AWS SM `archistrate-dev/jaeger` | AWS SM `archistrate-prod/jaeger` |
 | Terraform | — | ECR repo `jaeger` only (no IAM: storage is in-cluster) | same |
 
@@ -338,7 +338,7 @@ the fallback if Prometheus is ever removed.
 
 **Deploy on kind.**
 ```bash
-# Existing kind cluster: the gateway certificate must include jaeger.local.
+# Existing kind cluster: the gateway certificate must include jaeger.kind.archistrate.dev.
 # deploy-kgateway.sh regenerates tls.crt when a SAN is missing and re-creates
 # the edge Gateway proxy. HTTPRoutes and the jaeger ListenerPolicy (category
 # `kgateway`, not `all`) survive its `kubectl delete all` cleanup.
@@ -346,15 +346,15 @@ kind/scripts/deploy-kgateway.sh
 # Push the branch, then let the self-managed root pick up kind-jaeger.yaml (or):
 scripts/argocd/deploy-applicationsets.sh kind     # also runs deploy-jaeger.sh (vault + /etc/hosts)
 scripts/bootstrap/sync-keycloak-realm.sh kind     # jaeger-viewer / jaeger-users on an existing realm
-kind/scripts/use-cluster.sh local                 # (or remote) refreshes the *.local hosts block
+kind/scripts/use-cluster.sh local                 # (or remote) refreshes the *.kind.archistrate.dev hosts block
 ```
 The opensearch tier must sync first (new roles, NetworkPolicy, ISM payload).
 Its securityconfig change re-runs the `securityadmin` Job automatically.
-Then open `https://jaeger.local` as `platform-admin`.
+Then open `https://jaeger.kind.archistrate.dev` as `platform-admin`.
 
-**Generate a trace.** Chat with any kagent agent (`https://kagent.local`), or
+**Generate a trace.** Chat with any kagent agent (`https://kagent.kind.archistrate.dev`), or
 force one edge request: `curl -k -H 'x-client-trace-id: test-1'
-https://kagent.local/`. In Jaeger pick service `kgateway-edge`, or the agent's
+https://kagent.kind.archistrate.dev/`. In Jaeger pick service `kgateway-edge`, or the agent's
 name.
 
 **Onboard a new producer.** Export traces only to
@@ -453,5 +453,5 @@ infrastructure/
   environments/<env>/{kagent,substrate}/        OTLP trace exporters (consumers)
   terraform/environments/<env>/main.tf          ECR repo `jaeger`
 scripts/bootstrap/deploy-jaeger.sh              kind vault seeder + /etc/hosts
-kind/scripts/deploy-kgateway.sh                 gateway cert SAN jaeger.local
+kind/scripts/deploy-kgateway.sh                 gateway cert SAN jaeger.kind.archistrate.dev
 ```

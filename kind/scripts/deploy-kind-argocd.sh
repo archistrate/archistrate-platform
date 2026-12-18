@@ -11,6 +11,19 @@ if [[ -z "${ARGOCD_REPO_TOKEN:-}" && "${ARGOCD_REPO_PUBLIC:-0}" != "1" ]]; then
     exit 1
 fi
 
+# Catch placeholders (e.g. a pasted `…`) before the old cluster is deleted: a bad
+# token otherwise only surfaces ~20 min later as a GHCR 403 / ImagePullBackOff.
+check_token() {
+    local name="$1" value="$2" pattern="$3"
+    [[ -z "$value" || "$value" =~ $pattern ]] && return 0
+    echo "Error: $name does not look like a real token (length ${#value}); was a placeholder exported?" >&2
+    exit 1
+}
+check_token GHCR_TOKEN "${GHCR_TOKEN:-}" '^[A-Za-z0-9_]{36,}$'
+check_token GITHUB_TOKEN "${GITHUB_TOKEN:-}" '^[A-Za-z0-9_]{36,}$'
+check_token ARGOCD_REPO_TOKEN "${ARGOCD_REPO_TOKEN:-}" '^[A-Za-z0-9_]{36,}$'
+check_token OPENAI_API_KEY "${OPENAI_API_KEY:-}" '^[A-Za-z0-9_-]{20,}$'
+
 # sed in-place flags differ between BSD (macOS) and GNU (Linux)
 if [[ "$OSTYPE" == "darwin"* ]]; then
     SED_I_BAK=(-i '.bak')
@@ -224,7 +237,7 @@ reset_mounts
 "$SCRIPT_DIR/deploy-metrics-server.sh"
 # Prometheus/Alertmanager/Grafana now come from GitOps: the monitoring tier
 # (infrastructure/environments/kind/applicationsets/kind-monitoring.yaml) —
-# kube-prometheus-stack with Grafana behind Keycloak SSO at https://grafana.local.
+# kube-prometheus-stack with Grafana behind Keycloak SSO at https://grafana.kind.archistrate.dev.
 # It is optional: drop kind-monitoring.yaml from applicationSets.include in
 # infrastructure/environments/kind/bootstrap/values.yaml to run without it.
 # Fallback WITHOUT Argo CD (imperative helm install, no SSO, port-forward only):
@@ -253,7 +266,7 @@ BOOTSTRAP_DIR="$SCRIPT_DIR/../../scripts/bootstrap"
 echo ""
 echo "kind cluster + kgateway + Argo CD ready."
 echo "Watch:  KUBECONFIG=~/.kube/config_kind kubectl -n argocd get applicationsets,applications"
-echo "Make it the active cluster (kubectl + *.local hosts): $SCRIPT_DIR/use-cluster.sh local"
+echo "Make it the active cluster (kubectl + *.kind.archistrate.dev hosts): $SCRIPT_DIR/use-cluster.sh local"
 
 echo "Configuring Docker container auto-restart policies..."
 CURRENT_CLUSTER=$(kind get clusters | head -n 1)

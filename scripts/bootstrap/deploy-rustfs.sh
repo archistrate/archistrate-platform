@@ -7,7 +7,7 @@
 # kind-rustfs ApplicationSet. scripts/argocd/deploy-applicationsets.sh auto-runs
 # this seeder when kind-rustfs.yaml is active, so run it by hand only to (re)seed.
 #
-# It adds rustfs.local to /etc/hosts, WAITS for the prereq wave to create the
+# It adds rustfs.kind.archistrate.dev to /etc/hosts, WAITS for the prereq wave to create the
 # `rustfs` namespace, then seeds the local mock vault Secrets the
 # ExternalSecrets read (manifests/external-secrets.yaml). Every value is
 # generated ONCE and kept on re-run:
@@ -17,8 +17,8 @@
 #   rustfs-iam-<user>-local-vault  secret-key of each least-privilege IAM user
 #                                  in manifests/iam.yaml grants.txt (one Secret
 #                                  per user so consumers get only their own)
-# plus Secret rustfs-oidc-ca, RustFS's outbound trust: the kgateway dev
-# certificate (tls.crt, https://iam.local) + this cluster's CA (the Kubernetes
+# plus Secret rustfs-oidc-ca, RustFS's outbound trust: the local kind CA that
+# signs the kgateway cert (ca.crt, https://iam.kind.archistrate.dev) + this cluster's CA (the Kubernetes
 # API server = the ServiceAccount issuer for workload STS). Re-run after a
 # recreate: the cluster CA is new each time.
 #
@@ -51,8 +51,9 @@ fi
 command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required."; exit 1; }
 command -v openssl >/dev/null 2>&1 || { echo "Error: openssl is required."; exit 1; }
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-GATEWAY_CERT="${GATEWAY_CERT:-$REPO_ROOT/tls.crt}"
+# Written by kind/scripts/deploy-kgateway.sh (same TLS_DIR default).
+TLS_DIR="${TLS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls}"
+GATEWAY_CA="${GATEWAY_CA:-$TLS_DIR/ca.crt}"
 
 if [[ -z "${KUBECONFIG:-}" ]]; then
   PREFERRED_KUBECONFIG="$HOME/.kube/config_kind"
@@ -68,7 +69,7 @@ fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
 # --- /etc/hosts: RustFS console via the shared kgateway (127.0.0.1) ----------
-HOST="rustfs.local"
+HOST="rustfs.kind.archistrate.dev"
 if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
   echo "Adding '127.0.0.1   ${HOST}' to /etc/hosts..."
   echo "127.0.0.1   ${HOST}" | sudo tee -a /etc/hosts > /dev/null
@@ -101,12 +102,12 @@ for user in "${IAM_USERS[@]}"; do
   seed_if_absent "rustfs-iam-${user}-local-vault" secret-key "$(secret_key)"
 done
 
-echo "==> Publishing RustFS outbound trust (Secret rustfs-oidc-ca: kgateway dev cert + cluster CA)..."
+echo "==> Publishing RustFS outbound trust (Secret rustfs-oidc-ca: local kind CA + cluster CA)..."
 TRUST="$(kubectl -n "$NAMESPACE" get configmap kube-root-ca.crt -o jsonpath='{.data.ca\.crt}')"
-if [[ -s "$GATEWAY_CERT" ]]; then
-  TRUST="$(cat "$GATEWAY_CERT")"$'\n'"$TRUST"
+if [[ -s "$GATEWAY_CA" ]]; then
+  TRUST="$(cat "$GATEWAY_CA")"$'\n'"$TRUST"
 else
-  echo "    $GATEWAY_CERT not found (run kind/scripts/deploy-kgateway.sh): console SSO cannot reach https://iam.local until re-seeded."
+  echo "    $GATEWAY_CA not found (run kind/scripts/deploy-kgateway.sh): console SSO cannot reach https://iam.kind.archistrate.dev until re-seeded."
 fi
 OLD_TRUST="$(kubectl -n "$NAMESPACE" get secret rustfs-oidc-ca -o jsonpath='{.data.ca\.crt}' 2>/dev/null | base64 -d 2>/dev/null || true)"
 if [[ "$OLD_TRUST" != "$TRUST" ]]; then
@@ -119,4 +120,4 @@ fi
 echo "Done. Argo CD manages rustfs; ExternalSecrets now materialise from the rustfs vault Secrets."
 echo "Workload STS: projected ServiceAccount token (audience rustfs-sts) -> AssumeRoleWithWebIdentity on the S3 endpoint."
 echo "S3 endpoint (in-cluster only): https://rustfs-svc.rustfs.svc.cluster.local:9000 (path-style, us-east-1, platform CA)."
-echo "Console: https://rustfs.local (Keycloak SSO; realm role rustfs-admin via group rustfs-admins)."
+echo "Console: https://rustfs.kind.archistrate.dev (Keycloak SSO; realm role rustfs-admin via group rustfs-admins)."

@@ -16,8 +16,8 @@
 # Usage:
 #   AGENT_USER_PASSWORD=... scripts/kagent/invoke-agent-as.sh <namespace>/<agent> <username> "<message>"
 #   (prompts for the password when AGENT_USER_PASSWORD is unset)
-# Env: KUBECONFIG (honoured), ISSUER (default https://iam.local/realms/platform),
-#      REDIRECT_URI (default https://kagent.local/oauth2/callback), SHOW_CLAIMS=1,
+# Env: KUBECONFIG (honoured), ISSUER (default https://iam.kind.archistrate.dev/realms/platform),
+#      REDIRECT_URI (default https://kagent.kind.archistrate.dev/oauth2/callback), SHOW_CLAIMS=1,
 #      AGENT_TIMEOUT (seconds to wait for the reply, default 300)
 # An agent turn (model + tool calls) often takes one to several minutes;
 # progress goes to stderr, the reply to stdout.
@@ -27,8 +27,8 @@ set -euo pipefail
 
 [[ $# -eq 3 && "$1" == */* ]] || { sed -n '/^# Usage:/,/^# Env:/p' "$0" | sed 's/^# \{0,1\}//' | head -n -1; exit 2; }
 AGENT_NS="${1%%/*}"; AGENT="${1#*/}"; USERNAME="$2"; MESSAGE="$3"
-ISSUER="${ISSUER:-https://iam.local/realms/platform}"
-REDIRECT_URI="${REDIRECT_URI:-https://kagent.local/oauth2/callback}"
+ISSUER="${ISSUER:-https://iam.kind.archistrate.dev/realms/platform}"
+REDIRECT_URI="${REDIRECT_URI:-https://kagent.kind.archistrate.dev/oauth2/callback}"
 for c in kubectl curl jq; do command -v "$c" >/dev/null 2>&1 || { echo "Error: $c is required."; exit 1; }; done
 if [[ -z "${KUBECONFIG:-}" && -f "$HOME/.kube/config_kind" ]]; then export KUBECONFIG="$HOME/.kube/config_kind"; fi
 AGENT_TIMEOUT="${AGENT_TIMEOUT:-300}"
@@ -36,7 +36,7 @@ log() { echo "==> $*" >&2; }
 kubectl --request-timeout=10s -n keycloak get secret kagent-oidc-client -o name >/dev/null \
   || { echo "Error: cannot read keycloak/kagent-oidc-client (KUBECONFIG=${KUBECONFIG:-default}; e.g. export KUBECONFIG=~/.kube/config-remote)"; exit 1; }
 if [[ -z "${AGENT_USER_PASSWORD:-}" ]]; then read -r -s -p "Password for $USERNAME (input hidden): " AGENT_USER_PASSWORD; echo >&2; fi
-CURL=(curl -sS); [[ "$ISSUER" == https://*.local/* ]] && CURL+=(-k)
+CURL=(curl -sS); [[ "$ISSUER" == https://*.kind.archistrate.dev/* ]] && CURL+=(-k)
 
 TMP="$(mktemp -d)"; chmod 700 "$TMP"; PF_PID=""
 cleanup() { [[ -n "$PF_PID" ]] && kill "$PF_PID" 2>/dev/null; rm -rf "$TMP"; }

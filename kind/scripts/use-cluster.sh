@@ -3,10 +3,13 @@
 # Switch this workstation between the LOCAL kind cluster (deploy-kind*.sh on
 # this machine) and the REMOTE kind cluster (same scripts run on the server).
 #
-#   use-cluster.sh local          kubectl -> ~/.kube/config_kind,   *.local -> 127.0.0.1
-#   use-cluster.sh remote         kubectl -> ~/.kube/config-remote, *.local -> $KIND_REMOTE_IP
+#   use-cluster.sh local          kubectl -> ~/.kube/config_kind,   *.kind.archistrate.dev -> 127.0.0.1
+#   use-cluster.sh remote         kubectl -> ~/.kube/config-remote, *.kind.archistrate.dev -> $KIND_REMOTE_IP
 #   use-cluster.sh fetch-remote   copy the server's kubeconfig into ~/.kube/config-remote
 #                                 (run after every re-bootstrap of the remote cluster)
+#   use-cluster.sh trust-ca [local|remote]
+#                                 trust the kind CA that signs the gateway cert (the
+#                                 remote one is copied by fetch-remote) in this OS's store
 #   use-cluster.sh status         show what is currently active
 #
 # What a switch touches:
@@ -19,7 +22,8 @@
 #     uncommented entries for the same hostnames outside the block (e.g. the
 #     127.0.0.1 lines scripts/bootstrap/deploy-*.sh append) are removed so the
 #     block is the single source of truth. Unchanged files are not rewritten.
-#     On macOS the DNS cache is flushed after a change.
+#     On macOS the DNS cache is flushed after a change. Pre-0.6b `*.local`
+#     aliases of the managed names are removed too.
 #
 # Runs on Linux, WSL and macOS (BSD userland; bash 3.2 or Homebrew bash). On
 # the Mac that hosts the cluster, use `local`.
@@ -31,12 +35,20 @@
 #   KIND_REMOTE_IP          server LAN IP (must be in kind-config.yaml certSANs) [192.168.1.47]
 #   KIND_REMOTE_SSH         scp source for fetch-remote               [stevenenglehardt@$KIND_REMOTE_IP]
 #   KIND_REMOTE_KUBECONFIG  kubeconfig path on the server, relative to its home [.kube/config_kind]
+#   KIND_REMOTE_CA          kind CA path on the server, relative to its home [.local/state/archistrate/tls/ca.crt]
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
 REMOTE_IP="${KIND_REMOTE_IP:-192.168.1.47}"
 REMOTE_SSH="${KIND_REMOTE_SSH:-stevenenglehardt@${REMOTE_IP}}"
 REMOTE_KUBECONFIG_PATH="${KIND_REMOTE_KUBECONFIG:-.kube/config_kind}"
+REMOTE_CA_PATH="${KIND_REMOTE_CA:-.local/state/archistrate/tls/ca.crt}"
+
+# Written by kind/scripts/deploy-kgateway.sh (same TLS_DIR default).
+TLS_DIR="${TLS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls}"
+LOCAL_CA="$TLS_DIR/ca.crt"
+REMOTE_CA="$TLS_DIR/remote-ca.crt"
+KIND_DOMAIN="kind.archistrate.dev"
 
 KUBE_DIR="$HOME/.kube"
 DEFAULT_KUBECONFIG="$KUBE_DIR/config"
@@ -46,27 +58,28 @@ REMOTE_KUBECONFIG="$KUBE_DIR/config-remote"
 # Every hostname the kind environment serves through kgateway (kept in sync with
 # the /etc/hosts loops in scripts/bootstrap/deploy-{argo-cd,kagent,kafka,...}.sh).
 HOSTNAMES=(
-    kagent.local
-    cd.argo.local
-    workflows.argo.local
-    events.argo.local
-    iam.local
-    agentgateway.local
-    opensearch.local
-    polaris.local
-    spark.local
-    spark-connect.local
-    grafana.local
-    jaeger.local
-    agentregistry.local
-    kafka.local
-    kafka-broker-0.local
-    kafka-broker-1.local
-    kafka-broker-2.local
-    kafka-oauth.local
-    kafka-oauth-broker-0.local
-    kafka-oauth-broker-1.local
-    kafka-oauth-broker-2.local
+    kagent.kind.archistrate.dev
+    cd.argo.kind.archistrate.dev
+    workflows.argo.kind.archistrate.dev
+    events.argo.kind.archistrate.dev
+    iam.kind.archistrate.dev
+    agentgateway.kind.archistrate.dev
+    opensearch.kind.archistrate.dev
+    polaris.kind.archistrate.dev
+    spark.kind.archistrate.dev
+    spark-connect.kind.archistrate.dev
+    grafana.kind.archistrate.dev
+    jaeger.kind.archistrate.dev
+    rustfs.kind.archistrate.dev
+    agentregistry.kind.archistrate.dev
+    kafka.kind.archistrate.dev
+    kafka-broker-0.kind.archistrate.dev
+    kafka-broker-1.kind.archistrate.dev
+    kafka-broker-2.kind.archistrate.dev
+    kafka-oauth.kind.archistrate.dev
+    kafka-oauth-broker-0.kind.archistrate.dev
+    kafka-oauth-broker-1.kind.archistrate.dev
+    kafka-oauth-broker-2.kind.archistrate.dev
 )
 
 BEGIN_MARK="# BEGIN archistrate-kind (managed by kind/scripts/use-cluster.sh)"
@@ -82,7 +95,7 @@ POWERSHELL="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
 die() { echo "Error: $*" >&2; exit 1; }
 
 usage() {
-    sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -91,10 +104,17 @@ is_wsl() { [[ -f "$WIN_HOSTS" && -x "$POWERSHELL" ]] && grep -qi microsoft /proc
 # Reads a hosts file (LF) on stdin, writes it back with the managed block set to $1.
 render_hosts() {
     local ip="$1" mode="$2"
-    awk -v ip="$ip" -v mode="$mode" -v names="${HOSTNAMES[*]}" \
+    awk -v ip="$ip" -v mode="$mode" -v names="${HOSTNAMES[*]}" -v domain=".$KIND_DOMAIN" \
         -v begin="$BEGIN_MARK" -v end="$END_MARK" \
         -v lbegin="$LEGACY_BEGIN_MARK" -v lend="$LEGACY_END_MARK" '
-        BEGIN { n = split(names, h, " "); for (i = 1; i <= n; i++) managed[h[i]] = 1 }
+        BEGIN {
+            n = split(names, h, " ")
+            for (i = 1; i <= n; i++) {
+                managed[h[i]] = 1
+                # Pre-0.6b alias: <name>.local
+                managed[substr(h[i], 1, length(h[i]) - length(domain)) ".local"] = 1
+            }
+        }
         $0 == begin || $0 == lbegin { skip = 1; next }
         skip { if ($0 == end || $0 == lend) skip = 0; next }
         /^[[:space:]]*#/ || NF < 2 { lines[++c] = $0; next }
@@ -136,6 +156,10 @@ update_linux_hosts() {
         fi
     fi
     rm -f "$new"
+    if is_wsl && ! grep -qiE '^[[:space:]]*generateHosts[[:space:]]*=[[:space:]]*false' /etc/wsl.conf 2>/dev/null; then
+        echo "  NOTE: WSL rewrites /etc/hosts at startup (dropping this block). Re-run this after a WSL restart,"
+        echo "        or set [network] generateHosts = false in /etc/wsl.conf."
+    fi
 }
 
 update_windows_hosts() {
@@ -234,16 +258,64 @@ fetch_remote() {
     chmod 600 "$tmp"
     mv "$tmp" "$REMOTE_KUBECONFIG"
     check_api "$REMOTE_KUBECONFIG"
+
+    mkdir -p "$TLS_DIR"
+    if scp -q "$REMOTE_SSH:$REMOTE_CA_PATH" "$REMOTE_CA.new" 2>/dev/null; then
+        if [[ -f "$REMOTE_CA" ]] && cmp -s "$REMOTE_CA.new" "$REMOTE_CA"; then
+            rm -f "$REMOTE_CA.new"
+            echo "  Remote kind CA unchanged ($REMOTE_CA)."
+        else
+            mv "$REMOTE_CA.new" "$REMOTE_CA"
+            echo "  Remote kind CA saved to $REMOTE_CA. Trust it once: $0 trust-ca remote"
+        fi
+    else
+        rm -f "$REMOTE_CA.new"
+        echo "  WARNING: no kind CA at $REMOTE_SSH:$REMOTE_CA_PATH (run deploy-kgateway.sh there first)."
+    fi
+}
+
+# Adds the kind CA to this machine's trust store (and, on WSL, the Windows user
+# store that Chrome/Edge use). Firefox keeps its own store: import it there by hand.
+trust_ca() {
+    local which="${1:-local}" ca name win
+    case "$which" in
+        local)  ca="$LOCAL_CA" ;;
+        remote) ca="$REMOTE_CA" ;;
+        *)      usage 1 ;;
+    esac
+    [[ -f "$ca" ]] || die "$ca not found (local: run deploy-kgateway.sh; remote: run '$0 fetch-remote')."
+    openssl x509 -noout -subject -enddate -in "$ca"
+    name="archistrate-kind-$which-ca"
+    if [[ "$OSTYPE" == "darwin"* ]]; then
+        echo "  Adding to the macOS System keychain (sudo, then approve the trust-settings dialog on the"
+        echo "  Mac's screen; macOS requires it even under sudo, so this waits until it is answered)..."
+        sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$ca"
+    elif [[ -d /usr/local/share/ca-certificates ]] && command -v update-ca-certificates > /dev/null; then
+        echo "  Adding to the system CA bundle (sudo)..."
+        sudo cp "$ca" "/usr/local/share/ca-certificates/$name.crt"
+        sudo update-ca-certificates > /dev/null
+    else
+        echo "  WARNING: unknown trust store on this OS; import $ca by hand."
+    fi
+    if is_wsl; then
+        win="$("$POWERSHELL" -NoProfile -Command '[IO.Path]::GetTempPath()' | tr -d '\r\n')"
+        cp "$ca" "$(wslpath -u "$win")/$name.crt"
+        echo "  Adding to the Windows user Root store (confirm the dialog)..."
+        /mnt/c/Windows/System32/certutil.exe -user -addstore Root "$win$name.crt" > /dev/null \
+            || die "certutil failed; Windows store unchanged."
+        rm -f "$(wslpath -u "$win")/$name.crt"
+    fi
+    echo "Done. Restart the browser so it picks up the new CA."
 }
 
 status() {
     local active="(not a symlink)" hosts_ip
     [[ -L "$DEFAULT_KUBECONFIG" ]] && active="$(readlink "$DEFAULT_KUBECONFIG")"
     echo "kubeconfig : $DEFAULT_KUBECONFIG -> $active (KUBECONFIG in this shell: ${KUBECONFIG:-<unset>})"
-    hosts_ip="$(awk -v b="$BEGIN_MARK" -v lb="$LEGACY_BEGIN_MARK" '$0 == b || $0 == lb {f = 1} f && $2 == "iam.local" {print $1; exit}' /etc/hosts)"
+    hosts_ip="$(awk -v b="$BEGIN_MARK" -v lb="$LEGACY_BEGIN_MARK" '$0 == b || $0 == lb {f = 1} f && $2 == "iam.kind.archistrate.dev" {print $1; exit}' /etc/hosts)"
     echo "/etc/hosts : ${hosts_ip:-no managed block}"
     if is_wsl; then
-        hosts_ip="$(tr -d '\r' < "$WIN_HOSTS" | awk -v b="$BEGIN_MARK" -v lb="$LEGACY_BEGIN_MARK" '$0 == b || $0 == lb {f = 1} f && $2 == "iam.local" {print $1; exit}')"
+        hosts_ip="$(tr -d '\r' < "$WIN_HOSTS" | awk -v b="$BEGIN_MARK" -v lb="$LEGACY_BEGIN_MARK" '$0 == b || $0 == lb {f = 1} f && $2 == "iam.kind.archistrate.dev" {print $1; exit}')"
         echo "Windows    : ${hosts_ip:-no managed block}"
     fi
     [[ -L "$DEFAULT_KUBECONFIG" ]] && check_api "$DEFAULT_KUBECONFIG"
@@ -253,6 +325,7 @@ status() {
 case "${1:-}" in
     local | remote) switch_to "$1" ;;
     fetch-remote)   fetch_remote ;;
+    trust-ca)       trust_ca "${2:-local}" ;;
     status)         status ;;
     -h | --help)    usage 0 ;;
     *)              usage 1 ;;

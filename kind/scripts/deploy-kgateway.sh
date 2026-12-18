@@ -32,47 +32,76 @@ mkdir -p "$TLS_DIR"
 chmod 700 "$TLS_DIR"
 TLS_KEY="$TLS_DIR/tls.key"
 TLS_CERT="$TLS_DIR/tls.crt"
+CA_KEY="$TLS_DIR/ca.key"
+CA_CERT="$TLS_DIR/ca.crt"
 
 # Every hostname the gateway serves. An existing cert missing ANY of them (e.g.
 # a product added after it was generated) is regenerated.
+KIND_DOMAIN="kind.archistrate.dev"
 TLS_DNS_NAMES=(
-    distributed.local kagent.local iam.local '*.argo.local' cd.argo.local
-    workflows.argo.local events.argo.local agentgateway.local opensearch.local
-    polaris.local spark.local spark-connect.local grafana.local jaeger.local
-    rustfs.local agentregistry.local
+    "distributed.$KIND_DOMAIN" "kagent.$KIND_DOMAIN" "iam.$KIND_DOMAIN" "*.argo.$KIND_DOMAIN"
+    "cd.argo.$KIND_DOMAIN" "workflows.argo.$KIND_DOMAIN" "events.argo.$KIND_DOMAIN"
+    "agentgateway.$KIND_DOMAIN" "opensearch.$KIND_DOMAIN" "polaris.$KIND_DOMAIN" "spark.$KIND_DOMAIN"
+    "spark-connect.$KIND_DOMAIN" "grafana.$KIND_DOMAIN" "jaeger.$KIND_DOMAIN" "rustfs.$KIND_DOMAIN"
+    "agentregistry.$KIND_DOMAIN"
 )
 TLS_SAN="$(printf 'DNS:%s,' "${TLS_DNS_NAMES[@]}")"
 TLS_SAN="${TLS_SAN%,}"
 
-tls_cert_covers_all_names() {
-    local sans name
+# .dev is HSTS-preloaded, so browsers refuse to click through an untrusted cert.
+# A local CA, kept across rebuilds, signs the gateway cert; trust ca.crt once per
+# machine (kind/scripts/use-cluster.sh trust-ca). The name constraint limits the
+# CA to *.kind.archistrate.dev. Step 0.7's Let's Encrypt certs replace it.
+if [[ ! -f "$CA_KEY" || ! -f "$CA_CERT" ]]; then
+    echo "Creating the local kind CA (3650 days, constrained to .$KIND_DOMAIN)..."
+    rm -f "$TLS_KEY" "$TLS_CERT"
+    openssl req -x509 -newkey rsa:4096 -nodes -sha256 -days 3650 \
+        -keyout "$CA_KEY" -out "$CA_CERT" \
+        -subj "/O=Archistrate/CN=Archistrate kind dev CA ($(hostname -s))" \
+        -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+        -addext "keyUsage=critical,keyCertSign,cRLSign" \
+        -addext "nameConstraints=critical,permitted;DNS:$KIND_DOMAIN"
+    chmod 600 "$CA_KEY"
+fi
+
+tls_cert_is_current() {
+    local text name
     # -text, not `-ext subjectAltName`: macOS's /usr/bin/openssl (LibreSSL) lacks -ext.
-    sans="$(openssl x509 -noout -text -in "$TLS_CERT" 2>/dev/null)" || return 1
+    text="$(openssl x509 -noout -text -in "$TLS_CERT" 2>/dev/null)" || return 1
     for name in "${TLS_DNS_NAMES[@]}"; do
-        grep -qF "DNS:${name}" <<<"$sans" || return 1
+        grep -qF "DNS:${name}" <<<"$text" || return 1
     done
+    openssl verify -CAfile "$CA_CERT" "$TLS_CERT" >/dev/null 2>&1 || return 1
+    openssl x509 -noout -checkend $((30 * 86400)) -in "$TLS_CERT" >/dev/null
 }
 
-if [[ -f "$TLS_KEY" && -f "$TLS_CERT" ]] && ! tls_cert_covers_all_names; then
-    echo "TLS certificate at $TLS_CERT is missing gateway hostnames; regenerating..."
+if [[ -f "$TLS_KEY" && -f "$TLS_CERT" ]] && ! tls_cert_is_current; then
+    echo "TLS certificate at $TLS_CERT is missing hostnames, not from the local CA, or expiring; regenerating..."
     rm -f "$TLS_KEY" "$TLS_CERT"
 fi
 
 if [[ ! -f "$TLS_KEY" ]] || [[ ! -f "$TLS_CERT" ]]; then
-    echo "Creating self-signed TLS certificate (3650 days)..."
-    openssl req -x509 -newkey rsa:4096 \
-        -keyout "$TLS_KEY" \
-        -out "$TLS_CERT" \
-        -days 3650 \
-        -nodes \
-        -sha256 \
-        -subj "/CN=distributed.local" \
-        -addext "subjectAltName=${TLS_SAN}"
+    # 397 days: Apple platforms reject server certs valid for over 825 days, even from a private CA.
+    echo "Creating the gateway TLS certificate (397 days, signed by the local kind CA)..."
+    TLS_EXT="$(mktemp)"
+    printf '%s\n' \
+        "basicConstraints=critical,CA:FALSE" \
+        "keyUsage=critical,digitalSignature,keyEncipherment" \
+        "extendedKeyUsage=serverAuth" \
+        "subjectAltName=${TLS_SAN}" > "$TLS_EXT"
+    openssl req -new -newkey rsa:2048 -nodes -sha256 \
+        -keyout "$TLS_KEY" -subj "/CN=distributed.$KIND_DOMAIN" |
+        openssl x509 -req -sha256 -days 397 \
+            -CA "$CA_CERT" -CAkey "$CA_KEY" -set_serial "0x$(openssl rand -hex 16)" \
+            -extfile "$TLS_EXT" -out "$TLS_CERT"
+    rm -f "$TLS_EXT"
+    chmod 600 "$TLS_KEY"
     echo "TLS cert: $TLS_CERT"
     echo "TLS key:  $TLS_KEY"
 else
     echo "TLS certificate already exists at $TLS_CERT"
 fi
+echo "Local kind CA: $CA_CERT (trust it once per machine: kind/scripts/use-cluster.sh trust-ca)"
 
 # --- Clean up nginx ingress ---
 if kubectl get namespace ingress-nginx >/dev/null 2>&1; then
@@ -182,28 +211,31 @@ kubectl rollout status deployment/distributed-gateway -n "$KGATEWAY_NAMESPACE" -
 echo "Applying shared mock-oauth JWKS endpoint (DirectResponse + HTTPRoute)..."
 kubectl apply -k "$REPO_ROOT/infrastructure/environments/kind/mock-oauth/manifests"
 
-# --- In-cluster DNS for iam.local (split-horizon fix for Argo CD OIDC) --------
-# On the HOST, /etc/hosts maps iam.local -> 127.0.0.1 (kgateway). But IN-CLUSTER
-# pods (argocd-server doing Keycloak OIDC discovery at
-# https://iam.local/realms/platform) have no such mapping, so CoreDNS returns
-# NXDOMAIN ("no such host"). Add a CoreDNS `rewrite` so iam.local resolves to the
-# kgateway proxy Service, letting the OIDC handshake complete in-cluster. See
+# --- In-cluster DNS for iam.$KIND_DOMAIN (split-horizon fix for OIDC) ---------
+# On the HOST, /etc/hosts maps iam.$KIND_DOMAIN to kgateway. IN-CLUSTER pods
+# (argocd-server doing Keycloak OIDC discovery at https://iam.$KIND_DOMAIN/realms/platform)
+# would otherwise get NXDOMAIN, or, once Step 0.7 publishes the public A record,
+# 127.0.0.1 (the pod itself). A CoreDNS `rewrite` sends the name to the kgateway
+# proxy Service so the OIDC handshake completes in-cluster. See
 # platforms/keycloak/README.md "Known limitation — split-horizon DNS".
 GATEWAY_FQDN="distributed-gateway.${KGATEWAY_NAMESPACE}.svc.cluster.local"
-echo "Ensuring CoreDNS rewrite: iam.local -> ${GATEWAY_FQDN}..."
+REWRITE="rewrite name iam.$KIND_DOMAIN $GATEWAY_FQDN"
+echo "Ensuring CoreDNS rewrite: iam.$KIND_DOMAIN -> ${GATEWAY_FQDN}..."
 COREFILE="$(kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')"
-if ! grep -q "rewrite name iam.local " <<<"$COREFILE"; then
-    NEW_COREFILE="$(awk -v tgt="$GATEWAY_FQDN" '
-        /^\.:53 \{/ { print; print "    rewrite name iam.local " tgt; next }
-        { print }
-    ' <<<"$COREFILE")"
+# Drop any other iam.* rewrite (the pre-0.6b iam.local one) and insert ours once.
+NEW_COREFILE="$(awk -v rw="$REWRITE" '
+    $1 == "rewrite" && $2 == "name" && $3 ~ /^iam\./ { next }
+    /^\.:53 \{/ { print; print "    " rw; next }
+    { print }
+' <<<"$COREFILE")"
+if [[ "$NEW_COREFILE" != "$COREFILE" ]]; then
     # SSA: the coredns ConfigMap is created by kubeadm/kind (no client-side
     # last-applied-configuration annotation), so a plain `kubectl apply` warns.
     kubectl -n kube-system create configmap coredns \
         --from-literal=Corefile="$NEW_COREFILE" \
         --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
     kubectl -n kube-system rollout restart deployment coredns
-    echo "  CoreDNS rewrite added; CoreDNS restarting."
+    echo "  CoreDNS rewrite updated; CoreDNS restarting."
 else
     echo "  CoreDNS rewrite already present; skipping."
 fi

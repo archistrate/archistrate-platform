@@ -47,10 +47,10 @@ spec:
         # LOCAL DEV secret — replace via KeycloakOIDCClient/secretRef in dev/prod.
         secret: change-me-argocd-oidc-client-secret
         redirectUris:
-          - "https://cd.argo.local/auth/callback"
-          - "http://cd.argo.local/auth/callback"
+          - "https://cd.argo.kind.archistrate.dev/auth/callback"
+          - "http://cd.argo.kind.archistrate.dev/auth/callback"
         webOrigins:
-          - "https://cd.argo.local"
+          - "https://cd.argo.kind.archistrate.dev"
         # No defaultClientScopes override — the client inherits the realm's
         # built-in default scopes (profile, email, roles, web-origins, basic…),
         # so `openid profile email` requested by Argo CD all validate. The groups

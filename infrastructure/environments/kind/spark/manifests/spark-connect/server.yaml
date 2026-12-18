@@ -8,14 +8,14 @@
 # run it.
 #
 # Identity & access (edge, kgateway — gateway.yaml):
-#   client -> https://spark-connect.local:443 (gRPC over TLS, kgateway)
+#   client -> https://spark-connect.kind.archistrate.dev:443 (gRPC over TLS, kgateway)
 #          -> JWT validated against Keycloak realm `platform` (JWKS from the
 #             in-cluster Service), and RBAC requires realm role
 #             `spark-connect-user` in the token's `groups` claim
 #             (microprofile-jwt) -> spark-connect:15002
 #   Users get a token with the public `spark-connect` Keycloak client (device
 #   flow): scripts/spark/spark-connect-token.sh, then
-#     sc://spark-connect.local:443/;use_ssl=true;token=<access token>
+#     sc://spark-connect.kind.archistrate.dev:443/;use_ssl=true;token=<access token>
 # The SERVER's own identity towards Polaris/Kafka is the `spark` service
 # account (same credentials as batch jobs) — Spark Connect does not propagate
 # end-user identity to the catalog (see platforms/spark/README.md).

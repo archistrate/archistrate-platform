@@ -9,7 +9,7 @@
 # namespace-local auth.secretRef).
 #
 #   agentregistry      CONFIDENTIAL, STANDARD flow — browser SSO through
-#                      agentregistry-oauth2-proxy (https://agentregistry.local).
+#                      agentregistry-oauth2-proxy (https://agentregistry.kind.archistrate.dev).
 #                      Its secret comes from the SAME vault entry oauth2-proxy
 #                      reads (agentregistry-local-vault/
 #                      agentregistry-oidc-client-secret in `agentregistry`),
@@ -93,7 +93,7 @@ spec:
   client:
     displayName: Agent Registry
     enabled: true
-    appUrl: "https://agentregistry.local"
+    appUrl: "https://agentregistry.kind.archistrate.dev"
     auth:
       method: client-secret
       secretRef:
@@ -102,9 +102,9 @@ spec:
     loginFlows:
       - STANDARD
     redirectUris:
-      - "https://agentregistry.local/oauth2/callback"
+      - "https://agentregistry.kind.archistrate.dev/oauth2/callback"
     webOrigins:
-      - "https://agentregistry.local"
+      - "https://agentregistry.kind.archistrate.dev"
 ---
 apiVersion: k8s.keycloak.org/v2alpha1
 kind: KeycloakOIDCClient

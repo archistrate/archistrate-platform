@@ -13,15 +13,15 @@
 # Usage:
 #   scripts/substrate/substrate-token.sh [issuer] | kubectl ate --token-file=- get atespaces
 #   SUBSTRATE_TOKEN_SUB=1 scripts/substrate/substrate-token.sh   # print your `sub` instead
-# issuer default: https://iam.local/realms/platform (kind; -k for the
-# self-signed dev certificate on *.local issuers only).
+# issuer default: https://iam.kind.archistrate.dev/realms/platform (kind; -k for the
+# self-signed dev certificate on *.kind.archistrate.dev issuers only).
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
-ISSUER="${1:-https://iam.local/realms/platform}"
+ISSUER="${1:-https://iam.kind.archistrate.dev/realms/platform}"
 CLIENT_ID="${SUBSTRATE_CLIENT_ID:-substrate}"
 CURL=(curl -fsS)
-[[ "$ISSUER" == https://*.local/* ]] && CURL+=(-k)
+[[ "$ISSUER" == https://*.kind.archistrate.dev/* ]] && CURL+=(-k)
 command -v jq >/dev/null 2>&1 || { echo "Error: jq is required." >&2; exit 1; }
 
 device="$("${CURL[@]}" -d "client_id=$CLIENT_ID" -d "scope=openid" \

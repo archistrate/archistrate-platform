@@ -47,7 +47,7 @@ they use real S3 buckets (Terraform `modules/platform`) with EKS Pod Identity.
 >   `grants.txt` lists one principal per line (`sa:<ns>:<sa>` or `user:<name>`)
 >   with its bucket, optional key prefixes, and `rw` or `rd` access. A
 >   PostSync Job generates and applies the policies.
-> - **Console = Keycloak SSO** at `https://rustfs.local`. Realm roles
+> - **Console = Keycloak SSO** at `https://rustfs.kind.archistrate.dev`. Realm roles
 >   `rustfs-admin` and `rustfs-viewer` map to RustFS policies of the same name
 >   through the `microprofile-jwt` `groups` claim
 >   ([platforms/keycloak](../keycloak/README.md#rustfs-console-sso-product-owned-client-kind-only)).
@@ -62,7 +62,7 @@ they use real S3 buckets (Terraform `modules/platform`) with EKS Pod Identity.
 | CA | `platform-ca-bundle` (`ca.crt`) in namespaces labelled `platform.archistrate.dev/trust-bundle: "true"` |
 | Addressing | path-style |
 | Region | `us-east-1` |
-| Console | `https://rustfs.local` (Keycloak SSO) |
+| Console | `https://rustfs.kind.archistrate.dev` (Keycloak SSO) |
 
 ## Consumers
 
@@ -160,5 +160,5 @@ Check on the first deploy:
   `AWS_ENDPOINT_URL_STS` / `AWS_CA_BUNDLE`;
 - the Barman sidecar in CNPG instance and recovery pods;
 - Polaris vending end to end with Spark;
-- console SSO: RustFS trust for `https://iam.local`, the OIDC round trip and
+- console SSO: RustFS trust for `https://iam.kind.archistrate.dev`, the OIDC round trip and
   the kgateway `BackendTLSPolicy`.

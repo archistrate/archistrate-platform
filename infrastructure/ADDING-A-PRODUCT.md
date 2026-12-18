@@ -871,7 +871,7 @@ the East/West `Gateway` so every agent/MCP/A2A call must carry a valid Keycloak
 JWT (mode `Strict`). Two split-horizon-aware settings matter:
 
 - **issuer** must equal the token `iss` — Keycloak stamps its **frontend** URL
-  (`https://iam.local/realms/platform`), not the in-cluster service.
+  (`https://iam.kind.archistrate.dev/realms/platform`), not the in-cluster service.
 - **jwks.remote.url** is where the gateway *fetches* keys — point it at the
   **in-cluster** Keycloak Service over plain HTTP
   (`http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs`)
@@ -1419,7 +1419,7 @@ product — e.g. [`environments/dev/keycloak`](environments/dev/keycloak) — an
 | **Image pull auth** | node kubelet `config.json` (GHCR) | **node IAM role** `AmazonEC2ContainerRegistryReadOnly` — so **drop `imagePullSecrets`** entirely |
 | **Storage** | static local PVs + `no-provisioner` StorageClass pinned to kind workers | **dynamic gp3** via the AWS EBS CSI addon — a dedicated `<product>-gp3-retain` StorageClass (`provisioner: ebs.csi.aws.com`, `reclaimPolicy: Retain`, `encrypted: "true"`), **no static PVs** |
 | **Secrets (ESO)** | per-namespace `kubernetes`-provider `SecretStore` over an in-cluster mock vault, seeded by a `deploy-<product>.sh` script | the **shared `aws-secrets-manager` `ClusterSecretStore`** (AWS Secrets Manager via **EKS Pod Identity**). `ExternalSecret`s reference it **directly** — **no per-namespace `ServiceAccount` / reader `Role` / `SecretStore`**. Store one JSON secret `archistrate-dev/<product>` and address keys with `remoteRef.property` |
-| **Hostnames** | `*.local` + `/etc/hosts` + self-signed kgateway cert | real `*.dev.example.com` (Route53) + CA-signed ACM/cert-manager TLS. Keep the **same kgateway** `HTTPRoute`/`TLSRoute` shape; only the `hostnames` change (drop `ssl-insecure-skip-verify`, OIDC `tls.insecure.skip.verify`) |
+| **Hostnames** | `*.kind.archistrate.dev` + `/etc/hosts` + self-signed kgateway cert | real `*.dev.example.com` (Route53) + CA-signed ACM/cert-manager TLS. Keep the **same kgateway** `HTTPRoute`/`TLSRoute` shape; only the `hostnames` change (drop `ssl-insecure-skip-verify`, OIDC `tls.insecure.skip.verify`) |
 | **Replicas / resources** | single-node footprint | HA counts + real requests/limits (multi-node/multi-AZ anti-affinity) |
 | **AWS API access** | n/a | if the product's controller calls an AWS API (Secrets Manager, S3, Route53…), add a **Pod Identity role** for its ServiceAccount in Terraform — see below |
 | **Dedicated nodes** (optional) | kind workers | memory/IO-heavy stateful tiers get their own Terraform node group with `labels` + `taints` (`modules/eks` `node_groups`); the workload adds the matching `nodeSelector` + `tolerations` and a zone `topologySpreadConstraints` (e.g. OpenSearch: `workload=opensearch`, `dedicated=opensearch:NoSchedule`) |

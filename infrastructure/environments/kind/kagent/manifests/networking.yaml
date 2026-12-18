@@ -5,11 +5,11 @@
 # oauth2-proxy (Keycloak SSO), which in turn proxies the kagent UI. Both the
 # oauth2-proxy and the UI are control-plane resources, so they live in
 # kagent-system; this route lives there too (same namespace as the backend
-# Service) so no ReferenceGrant is needed. Hostname kagent.local matches the
+# Service) so no ReferenceGrant is needed. Hostname kagent.kind.archistrate.dev matches the
 # oauth2-proxy OIDC_REDIRECT_URL in values.yaml. The oauth2-proxy Service is
 # <release>-oauth2-proxy on port 4180.
 #
-# Add `127.0.0.1  kagent.local` to /etc/hosts to reach it from the host.
+# Add `127.0.0.1  kagent.kind.archistrate.dev` to /etc/hosts to reach it from the host.
 # ---------------------------------------------------------------------------
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -24,7 +24,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - "kagent.local"
+    - "kagent.kind.archistrate.dev"
   rules:
     - matches:
         - path:
@@ -44,7 +44,7 @@ spec:
           port: 4180
           weight: 1
 ---
-# HTTP -> HTTPS redirect for kagent.local (attaches to the gateway :80 http
+# HTTP -> HTTPS redirect for kagent.kind.archistrate.dev (attaches to the gateway :80 http
 # listener). 301 permanent to the same host on https.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -59,7 +59,7 @@ spec:
       namespace: kgateway-system
       sectionName: http
   hostnames:
-    - "kagent.local"
+    - "kagent.kind.archistrate.dev"
   rules:
     # Explicit default match — the Gateway API CRD defaults rules[].matches to
     # PathPrefix `/` when omitted, which made Argo CD see a permanent diff.

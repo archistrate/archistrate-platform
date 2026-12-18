@@ -20,7 +20,7 @@
 # — a broker fetching the ClusterIP Service URL above is matched by path alone.
 #
 # Issuer / audience contract every consumer agrees on:
-#   iss = https://mock-oauth.local        aud = <the consumer's clientId>
+#   iss = https://mock-oauth.kind.archistrate.dev        aud = <the consumer's clientId>
 #   signing key id (kid) = mock-oauth-key    alg = RS256
 # ---------------------------------------------------------------------------
 apiVersion: gateway.kgateway.dev/v1alpha1

@@ -7,7 +7,7 @@
 # ApplicationSet. scripts/argocd/deploy-applicationsets.sh auto-runs this seeder
 # when kind-jaeger.yaml is active, so run it by hand only to (re)seed.
 #
-# It adds jaeger.local to /etc/hosts, WAITS for the prereq wave to create the
+# It adds jaeger.kind.archistrate.dev to /etc/hosts, WAITS for the prereq wave to create the
 # `jaeger` namespace, then seeds the local mock vault (Secret jaeger-local-vault)
 # that the kind ExternalSecrets read (manifests/external-secrets.yaml +
 # keycloak-client.yaml). Every value is generated ONCE and kept on re-run:
@@ -52,7 +52,7 @@ fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
 # --- /etc/hosts: Jaeger UI via the shared kgateway (127.0.0.1) ----------------
-HOST="jaeger.local"
+HOST="jaeger.kind.archistrate.dev"
 if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
   echo "Adding '127.0.0.1   ${HOST}' to /etc/hosts..."
   echo "127.0.0.1   ${HOST}" | sudo tee -a /etc/hosts > /dev/null
@@ -81,5 +81,5 @@ seed_if_absent jaeger-oidc-client-secret "$(openssl rand -hex 32)"
 seed_if_absent jaeger-cookie-secret "$(openssl rand -hex 16)"
 
 echo "Done. Argo CD manages jaeger; ExternalSecrets now materialise from $VAULT."
-echo "Jaeger UI: https://jaeger.local (Keycloak SSO; realm role jaeger-viewer via group jaeger-users)."
+echo "Jaeger UI: https://jaeger.kind.archistrate.dev (Keycloak SSO; realm role jaeger-viewer via group jaeger-users)."
 echo "OTLP ingest (in-cluster only): jaeger-collector.jaeger.svc.cluster.local:4317 (gRPC) / :4318 (HTTP)."

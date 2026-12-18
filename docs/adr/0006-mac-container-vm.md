@@ -30,7 +30,9 @@ and a RAG agent running:
 * Keep **Docker Desktop**.
 * Raise its memory limit from 32 to **40 GiB**. That leaves 24 GiB for macOS and gives the cluster room for the
   Phase 3+ tiers and the Phase 7 sandboxes. Keep 14 vCPUs and 1 GiB swap. Apply the change before the 0.6b rebuild
-  (changing the limit restarts the VM and every kind node).
+  (changing the limit restarts the VM and every kind node). **Applied 2026-12-13 (Step 0.6b):** `MemoryMiB: 40960`
+  in `~/Library/Group Containers/group.com.docker/settings-store.json` (backup `*.pre-0.6b.bak`), then
+  `docker desktop restart`. `docker info` reports 14 CPUs and 39.1 GiB.
 * The host kernel prerequisites live in the VM. `kind/scripts/lib-host-prereqs.sh` checks them there through a
   privileged container and raises any that are too low. Raised values do not survive a VM restart, so a future
   minimum above Docker Desktop's defaults must also be persisted in the VM's own configuration.

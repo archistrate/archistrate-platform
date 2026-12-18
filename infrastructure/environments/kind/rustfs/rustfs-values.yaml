@@ -14,7 +14,7 @@
 #   endpoint     https://rustfs-svc.rustfs.svc.cluster.local:9000 (path-style,
 #                us-east-1). TLS from cert-manager (manifests/certificates.yaml);
 #                clients trust the platform CA (platform-ca-bundle).
-#   console      https://rustfs.local (kgateway, manifests/networking.yaml),
+#   console      https://rustfs.kind.archistrate.dev (kgateway, manifests/networking.yaml),
 #                Keycloak SSO only: realm roles rustfs-admin / rustfs-viewer ->
 #                RustFS policies of the same name via the microprofile-jwt
 #                `groups` claim (manifests/keycloak-client.yaml, iam.yaml).
@@ -69,26 +69,26 @@ ingress:
 tls:
   enabled: true
   existingSecret: rustfs-tls
-  # Outbound trust: the kgateway dev cert (https://iam.local, Keycloak) + the
+  # Outbound trust: the kgateway dev cert (https://iam.kind.archistrate.dev, Keycloak) + the
   # cluster CA (Kubernetes API server, workload STS). Secret rustfs-oidc-ca is
   # seeded by scripts/bootstrap/deploy-rustfs.sh from both.
   trustSecret: rustfs-oidc-ca
 
 # Keycloak OIDC for the console. Discovery, JWKS and the token exchange go to
-# https://iam.local, which CoreDNS rewrites to the in-cluster kgateway
+# https://iam.kind.archistrate.dev, which CoreDNS rewrites to the in-cluster kgateway
 # (kind/scripts/deploy-kgateway.sh) — a private address, so it must be on
 # RUSTFS_OUTBOUND_ALLOW_ORIGINS.
 extraEnv:
   - name: RUSTFS_BROWSER_REDIRECT_URL
-    value: https://rustfs.local
+    value: https://rustfs.kind.archistrate.dev
   # Private origins RustFS may call: Keycloak (console SSO) and the Kubernetes
   # API server (ServiceAccount issuer discovery + JWKS for workload STS).
   - name: RUSTFS_OUTBOUND_ALLOW_ORIGINS
-    value: https://iam.local,https://kubernetes.default.svc.cluster.local
+    value: https://iam.kind.archistrate.dev,https://kubernetes.default.svc.cluster.local
   - name: RUSTFS_IDENTITY_OPENID_ENABLE
     value: "on"
   - name: RUSTFS_IDENTITY_OPENID_CONFIG_URL
-    value: https://iam.local/realms/platform
+    value: https://iam.kind.archistrate.dev/realms/platform
   - name: RUSTFS_IDENTITY_OPENID_CLIENT_ID
     value: rustfs
   - name: RUSTFS_IDENTITY_OPENID_CLIENT_SECRET
@@ -96,7 +96,7 @@ extraEnv:
   - name: RUSTFS_IDENTITY_OPENID_SCOPES
     value: openid,profile,email,microprofile-jwt
   - name: RUSTFS_IDENTITY_OPENID_REDIRECT_URI
-    value: https://rustfs.local/rustfs/admin/v3/oidc/callback/default
+    value: https://rustfs.kind.archistrate.dev/rustfs/admin/v3/oidc/callback/default
   - name: RUSTFS_IDENTITY_OPENID_REDIRECT_URI_DYNAMIC
     value: "off"
   - name: RUSTFS_IDENTITY_OPENID_GROUPS_CLAIM

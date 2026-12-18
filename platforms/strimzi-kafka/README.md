@@ -72,7 +72,7 @@ listeners:
 
 | Listener | Port | Who | Auth |
 | --- | --- | --- | --- |
-| `oauth` (cluster-ip, advertised `*.local` SNI hosts) | `:9095` | external clients via kgateway only | SASL/OAUTHBEARER (Keycloak token) |
+| `oauth` (cluster-ip, advertised `*.kind.archistrate.dev` SNI hosts) | `:9095` | external clients via kgateway only | SASL/OAUTHBEARER (Keycloak token) |
 | `internal` (type internal) | `:9096` | in-cluster clients listed in `networkPolicyPeers` (today: OpenSearch Data Prepper; Spark drivers/executors in `spark`) | SASL/OAUTHBEARER **or OAuth-over-PLAIN**: PLAIN-only clients send their Keycloak clientId/secret and the broker runs the client-credentials grant (issuer check off for PLAIN only — the broker fetches the token itself from in-cluster Keycloak) |
 
 Either way the principal is the token's `azp` and authorization is the
@@ -105,8 +105,8 @@ never go Ready).
 
 | Endpoint | Local address (SNI) | Gateway listener | Strimzi Service |
 | --- | --- | --- | --- |
-| OAuth bootstrap | `kafka-oauth.local:9095` | `kafka-oauth-bootstrap` | `kafka-kafka-oauth-bootstrap:9095` |
-| OAuth broker 0/1/2 | `kafka-oauth-broker-{0,1,2}.local:9095` | `kafka-oauth-broker-{0,1,2}` | `kafka-kafka-oauth-{0,1,2}:9095` |
+| OAuth bootstrap | `kafka-oauth.kind.archistrate.dev:9095` | `kafka-oauth-bootstrap` | `kafka-kafka-oauth-bootstrap:9095` |
+| OAuth broker 0/1/2 | `kafka-oauth-broker-{0,1,2}.kind.archistrate.dev:9095` | `kafka-oauth-broker-{0,1,2}` | `kafka-kafka-oauth-{0,1,2}:9095` |
 
 `scripts/bootstrap/deploy-kafka.sh` adds these hostnames to `/etc/hosts` (all
 resolve to `127.0.0.1`, where the kind worker publishes the gateway host ports).
@@ -116,7 +116,7 @@ the move to OAuth.
 ## OAuth (SASL/OAUTHBEARER against Keycloak)
 
 The external listener authenticates clients with **OAuth2 / OIDC** access tokens
-issued by the in-cluster **Keycloak** (`iam.local`, realm `platform`). Strimzi
+issued by the in-cluster **Keycloak** (`iam.kind.archistrate.dev`, realm `platform`). Strimzi
 1.1.0 removed the built-in `type: oauth` listener auth, so it is configured as
 `type: custom` using the bundled `strimzi-kafka-oauth` server callback handler —
 functionally the same RS256 JWT validation, just expressed via `custom` (the
@@ -127,7 +127,7 @@ grant on the `kafka-app` client) and gets an access token, then presents it over
 SASL/OAUTHBEARER. The broker validates the token's RS256 signature against
 Keycloak's JWKS and checks the `iss` claim **locally** — no per-request IdP call.
 
-- **Issuer** (`iss`): `https://iam.local/realms/platform`.
+- **Issuer** (`iss`): `https://iam.kind.archistrate.dev/realms/platform`.
 - **JWKS**: fetched in-cluster over HTTP from
   `http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs`
   (no TLS trust needed; the JWKS host may differ from the issuer because Keycloak
@@ -151,7 +151,7 @@ real Kafka client workload needs the same secret). The listener config lives in
 **Verify at runtime:**
 
 - Clients must request tokens from the canonical
-  `https://iam.local/realms/platform` endpoint so the token `iss` matches
+  `https://iam.kind.archistrate.dev/realms/platform` endpoint so the token `iss` matches
   `oauth.valid.issuer.uri`.
 - The broker pods (namespace `kafka`) must reach `keycloak-service:8080` in the
   `keycloak` namespace — confirm no default-deny ingress NetworkPolicy there

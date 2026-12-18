@@ -29,7 +29,7 @@
 #   4 openid_substrate_actor  Substrate Actor JWTs (kagent agents' own identity,
 #                      audience `opensearch`, JWKS from idp.ate-system.svc via
 #                      agentgateway). username = actor/<atespace>/<actor>.
-# Split-horizon (same as agentgateway): Keycloak stamps iss=https://iam.local/...
+# Split-horizon (same as agentgateway): Keycloak stamps iss=https://iam.kind.archistrate.dev/...
 # (frontend URL) but keys are fetched from the IN-CLUSTER Service over HTTP.
 # ---------------------------------------------------------------------------
 apiVersion: v1
@@ -83,7 +83,7 @@ stringData:
               config:
                 subject_key: preferred_username
                 roles_key: groups
-                required_issuer: "https://iam.local/realms/platform"
+                required_issuer: "https://iam.kind.archistrate.dev/realms/platform"
                 jwks_uri: "http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs"
                 openid_connect_idp:
                   enable_ssl: false

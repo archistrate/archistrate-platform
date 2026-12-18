@@ -7,11 +7,11 @@
 #     `kubectl ate` with a token from the product-owned `substrate` client
 #     (manifests/keycloak-client.yaml). The audience is the client id: the CLI
 #     sends Keycloak's ID token (aud=substrate). See platforms/substrate/README.md.
-# kind: Keycloak's issuer https://iam.local is served by kgateway with the
-# per-machine self-signed dev certificate, so the provider trusts the bundle
+# kind: Keycloak's issuer https://iam.kind.archistrate.dev is served by kgateway with the
+# per-machine dev certificate from the local kind CA, so the provider trusts the CA bundle
 # scripts/bootstrap/deploy-substrate.sh seeds (ConfigMap substrate-oidc-ca); the
 # bootstrap script publishes it next to authentication.yaml as oidc-ca.crt. In
-# cluster, iam.local resolves to kgateway via the CoreDNS rewrite
+# cluster, iam.kind.archistrate.dev resolves to kgateway via the CoreDNS rewrite
 # (kind/scripts/deploy-kgateway.sh), exactly like Argo CD SSO.
 # ---------------------------------------------------------------------------
 apiVersion: kustomize.config.k8s.io/v1beta1

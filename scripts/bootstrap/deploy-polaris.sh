@@ -52,7 +52,7 @@ fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
 # --- /etc/hosts: Polaris REST API via the shared kgateway (127.0.0.1) --------
-HOST="polaris.local"
+HOST="polaris.kind.archistrate.dev"
 if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
   echo "Adding '127.0.0.1   ${HOST}' to /etc/hosts..."
   echo "127.0.0.1   ${HOST}" | sudo tee -a /etc/hosts > /dev/null

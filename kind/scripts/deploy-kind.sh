@@ -154,7 +154,7 @@ reset_mounts
 echo ""
 echo "kind cluster + kgateway ready."
 echo "Watch:  KUBECONFIG=~/.kube/config_kind kubectl -n argocd get applicationsets,applications"
-echo "Make it the active cluster (kubectl + *.local hosts): $SCRIPT_DIR/use-cluster.sh local"
+echo "Make it the active cluster (kubectl + *.kind.archistrate.dev hosts): $SCRIPT_DIR/use-cluster.sh local"
 
 echo "Configuring Docker container auto-restart policies..."
 CURRENT_CLUSTER=$(kind get clusters | head -n 1)

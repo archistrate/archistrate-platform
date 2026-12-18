@@ -14,7 +14,7 @@
 #                                          #   rewrite manifests/jwks.yaml
 #
 # The token's claims must match what the consumer validates:
-#   iss = https://mock-oauth.local   (Strimzi validIssuerUri)
+#   iss = https://mock-oauth.kind.archistrate.dev   (Strimzi validIssuerUri)
 #   aud = <clientId>                 (Strimzi clientId, when checkAudience=true)
 #   preferred_username = <user>      (Strimzi userNameClaim)
 # ---------------------------------------------------------------------------
@@ -24,7 +24,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KEY="$SCRIPT_DIR/signing.key"
 JWKS_MANIFEST="$SCRIPT_DIR/manifests/jwks.yaml"
 KID="mock-oauth-key"
-ISS="https://mock-oauth.local"
+ISS="https://mock-oauth.kind.archistrate.dev"
 
 AUD="kafka-broker"
 SUB="mock-oauth-test"

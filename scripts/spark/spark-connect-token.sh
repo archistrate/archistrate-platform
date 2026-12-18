@@ -10,18 +10,18 @@
 #
 # Usage:
 #   TOKEN=$(scripts/spark/spark-connect-token.sh [issuer])   # prompts on stderr
-#   pyspark --remote "sc://spark-connect.local:443/;use_ssl=true;token=$TOKEN"
-# issuer default: https://iam.local/realms/platform (kind). kind uses the
-# self-signed kgateway cert: export GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=<repo>/tls.crt
+#   pyspark --remote "sc://spark-connect.kind.archistrate.dev:443/;use_ssl=true;token=$TOKEN"
+# issuer default: https://iam.kind.archistrate.dev/realms/platform (kind). kind uses the
+# kgateway cert from the local kind CA: export GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=$TLS_DIR/ca.crt
 # for the gRPC client; this script passes -k (KIND ONLY) when the issuer is
-# *.local.
+# *.kind.archistrate.dev.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
-ISSUER="${1:-https://iam.local/realms/platform}"
+ISSUER="${1:-https://iam.kind.archistrate.dev/realms/platform}"
 CLIENT_ID="${SPARK_CONNECT_CLIENT_ID:-spark-connect}"
 CURL=(curl -fsS)
-[[ "$ISSUER" == https://*.local/* ]] && CURL+=(-k)
+[[ "$ISSUER" == https://*.kind.archistrate.dev/* ]] && CURL+=(-k)
 command -v jq >/dev/null 2>&1 || { echo "Error: jq is required." >&2; exit 1; }
 
 device="$("${CURL[@]}" -d "client_id=$CLIENT_ID" -d "scope=openid microprofile-jwt" \

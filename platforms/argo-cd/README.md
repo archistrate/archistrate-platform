@@ -21,7 +21,7 @@ infrastructure/
 ├── environments/kind/deprecated/argo-cd/
 │   ├── server-values.yaml                       # chart overrides (HA, namespaced, image)
 │   └── manifests/
-│       ├── httproute.yaml                        # kgateway exposure (argocd.local)
+│       ├── httproute.yaml                        # kgateway exposure (cd.argo.kind.archistrate.dev)
 │       └── rbac.yaml                             # controller RBAC (this doc)
 └── releases/
     ├── kind-argo-cd.yaml                         # app-of-apps parent
@@ -194,13 +194,13 @@ cross-namespace resources, so it cannot create its own cluster grant.
 
 ## Access
 
-Exposed at `argocd.local` through kgateway
+Exposed at `cd.argo.kind.archistrate.dev` through kgateway
 ([`manifests/httproute.yaml`](../../infrastructure/environments/kind/deprecated/argo-cd/manifests/httproute.yaml));
-add `127.0.0.1 argocd.local` to `/etc/hosts`.
+add `127.0.0.1 cd.argo.kind.archistrate.dev` to `/etc/hosts`.
 
 ```bash
 # Admin password (initial):
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 # CLI (self-signed cert → --insecure):
-argocd login --insecure --grpc-web argocd.local --username admin
+argocd login --insecure --grpc-web cd.argo.kind.archistrate.dev --username admin
 ```

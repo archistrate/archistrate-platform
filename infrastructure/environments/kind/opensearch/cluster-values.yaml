@@ -267,7 +267,7 @@ cluster:
           secretKeyRef:
             name: opensearch-dashboards-oidc
             key: COOKIE_PASSWORD
-      # KIND ONLY: iam.local is fronted by kgateway's self-signed dev cert, so
+      # KIND ONLY: iam.kind.archistrate.dev is fronted by kgateway's self-signed dev cert, so
       # the server-side OIDC discovery/token calls cannot chain-verify it (same
       # trade-off as Argo CD's oidc.tls.insecure.skip.verify and kagent's
       # ssl-insecure-skip-verify). This only changes Node's DEFAULT; the
@@ -289,12 +289,12 @@ cluster:
       opensearch.requestHeadersAllowlist: '["securitytenant","Authorization"]'
       # Keycloak SSO (native OIDC; client opensearch-dashboards).
       opensearch_security.auth.type: "openid"
-      opensearch_security.openid.connect_url: "https://iam.local/realms/platform/.well-known/openid-configuration"
+      opensearch_security.openid.connect_url: "https://iam.kind.archistrate.dev/realms/platform/.well-known/openid-configuration"
       opensearch_security.openid.client_id: "opensearch-dashboards"
       opensearch_security.openid.client_secret: "${OPENID_CLIENT_SECRET}"
       opensearch_security.openid.scope: "openid profile email microprofile-jwt"
-      opensearch_security.openid.base_redirect_url: "https://opensearch.local"
-      opensearch_security.openid.logout_url: "https://iam.local/realms/platform/protocol/openid-connect/logout"
+      opensearch_security.openid.base_redirect_url: "https://opensearch.kind.archistrate.dev"
+      opensearch_security.openid.logout_url: "https://iam.kind.archistrate.dev/realms/platform/protocol/openid-connect/logout"
       opensearch_security.cookie.secure: "true"
       opensearch_security.cookie.password: "${COOKIE_PASSWORD}"
       # Dashboards multi-tenancy is out of scope (deferred; see README).

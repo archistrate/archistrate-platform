@@ -32,7 +32,7 @@ fetch it via the gateway ClusterIP Service directly.
 
 | Field | Value |
 | --- | --- |
-| issuer (`iss`) | `https://mock-oauth.local` |
+| issuer (`iss`) | `https://mock-oauth.kind.archistrate.dev` |
 | audience (`aud`) | the consumer's `clientId` (Kafka uses `kafka-broker`) |
 | username claim | `preferred_username` |
 | `kid` / `alg` | `mock-oauth-key` / `RS256` |

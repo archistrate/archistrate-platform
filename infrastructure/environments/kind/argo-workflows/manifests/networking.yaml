@@ -6,13 +6,13 @@
 # same-namespace (argo-workflows-system) so no ReferenceGrant is needed; the
 # cross-namespace parentRef is allowed because the gateway listeners accept
 # routes from all namespaces. Hostnames are covered by the gateway cert SANs
-# (see deploy-kgateway.sh): workflows.argo.local, events.argo.local.
+# (see deploy-kgateway.sh): workflows.argo.kind.archistrate.dev, events.argo.kind.archistrate.dev.
 #
 # TLS is terminated at the gateway (https listener); backends are plain HTTP.
 # Add these hostnames to /etc/hosts -> 127.0.0.1 (deploy-argo-cd.sh seeds them).
 # ---------------------------------------------------------------------------
 ---
-# 1) Webhook EventSource ingress. Routes events.argo.local to the webhook
+# 1) Webhook EventSource ingress. Routes events.argo.kind.archistrate.dev to the webhook
 #    EventSource Service on :12000.
 #    The backend `webhook-eventsource-svc` is created by argo-events from the
 #    `webhook` EventSource (webhook-eventsource.yaml, wave 2).
@@ -29,7 +29,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - events.argo.local
+    - events.argo.kind.archistrate.dev
   rules:
     - matches:
         - path:
@@ -42,7 +42,7 @@ spec:
           port: 12000
           weight: 1
 ---
-# 2) Argo Workflows server (UI/API). workflows.argo.local/argo-workflows -> :2746.
+# 2) Argo Workflows server (UI/API). workflows.argo.kind.archistrate.dev/argo-workflows -> :2746.
 #    Matches the chart's server.baseHref (/argo-workflows/). argo-server serves
 #    /api, /oauth2/* and assets at ROOT paths (baseHref only rewrites the UI's
 #    <base href>), so the prefix is stripped before forwarding.
@@ -59,7 +59,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - workflows.argo.local
+    - workflows.argo.kind.archistrate.dev
   rules:
     - matches:
         - path:
@@ -78,7 +78,7 @@ spec:
           port: 2746
           weight: 1
 ---
-# 3) Root redirect. workflows.argo.local/ -> /argo-workflows (301). Exact match
+# 3) Root redirect. workflows.argo.kind.archistrate.dev/ -> /argo-workflows (301). Exact match
 #    on `/` so it does not shadow the /argo-workflows prefix route above.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -93,7 +93,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - workflows.argo.local
+    - workflows.argo.kind.archistrate.dev
   rules:
     - matches:
         - path:
@@ -122,8 +122,8 @@ spec:
       namespace: kgateway-system
       sectionName: http
   hostnames:
-    - workflows.argo.local
-    - events.argo.local
+    - workflows.argo.kind.archistrate.dev
+    - events.argo.kind.archistrate.dev
   rules:
     # Explicit default match — the CRD defaults it when omitted, causing a permanent Argo CD diff.
     - matches:

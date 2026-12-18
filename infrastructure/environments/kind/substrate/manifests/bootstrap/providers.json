@@ -1,7 +1,7 @@
 [
   {
     "name": "keycloak",
-    "issuer": "https://iam.local/realms/platform",
+    "issuer": "https://iam.kind.archistrate.dev/realms/platform",
     "audiences": [
       "substrate"
     ],

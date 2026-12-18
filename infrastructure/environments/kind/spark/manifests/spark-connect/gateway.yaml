@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # Spark Connect edge (kind): gRPC route + Keycloak JWT authn/authz at kgateway.
 #
-#   HTTPRoute spark-connect   https://spark-connect.local (distributed-gateway
+#   HTTPRoute spark-connect   https://spark-connect.kind.archistrate.dev (distributed-gateway
 #                             `https` listener, TLS terminated at the gateway;
 #                             hostname in the gateway cert SANs) -> :15002 over
 #                             HTTP/2 cleartext (Service appProtocol
@@ -12,7 +12,7 @@
 #                             used to attach the JWT + RBAC policy.
 #   GatewayExtension          JWT provider = Keycloak realm `platform`.
 #     keycloak-jwt            issuer: the PUBLIC frontend URL users' tokens carry
-#                             (device flow via https://iam.local); keys fetched
+#                             (device flow via https://iam.kind.archistrate.dev); keys fetched
 #                             from the IN-CLUSTER Keycloak Service (split-horizon,
 #                             same as agentgateway's keycloak-jwt policy).
 #   TrafficPolicy             Strict JWT on the route + CEL RBAC: the token's
@@ -39,7 +39,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - spark-connect.local
+    - spark-connect.kind.archistrate.dev
   rules:
     # Only the Spark Connect gRPC service (and its add-on artifact service).
     - matches:
@@ -65,7 +65,7 @@ spec:
     validationMode: Strict
     providers:
       - name: keycloak
-        issuer: https://iam.local/realms/platform
+        issuer: https://iam.kind.archistrate.dev/realms/platform
         jwks:
           remote:
             url: http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs

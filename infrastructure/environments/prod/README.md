@@ -37,7 +37,7 @@ environments/prod/
 | Storage | static local-path PVs pinned to workers | **gp3** EBS, dynamically provisioned (Retain for roots of trust) |
 | Image registry | GHCR mirror (`ghcr.io/archistrate/images/...`) | **ECR** (`<account>.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/...`) |
 | Image pull auth | kubelet `config.json` | node IAM role (`AmazonEC2ContainerRegistryReadOnly`) |
-| Hostnames | `*.local` + `/etc/hosts` | `*.example.com` (Route53 + ACM/CA-signed TLS) |
+| Hostnames | `*.kind.archistrate.dev` + `/etc/hosts` | `*.example.com` (Route53 + ACM/CA-signed TLS) |
 | Argo CD OIDC | self-signed prod cert (`insecure.skip.verify`) | CA-signed cert, no skip-verify |
 | Argo Workflows SSO | local dev client secret, `insecureSkipVerify: true` | client secret from AWS SM via ESO, CA-signed cert |
 | Argo Workflows artifacts | none | **S3** (`archistrate-prod-argo-workflows-artifacts`) via EKS Pod Identity |

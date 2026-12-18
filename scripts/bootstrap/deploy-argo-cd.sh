@@ -24,6 +24,9 @@
 #   ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh kind
 #       -> point ALL generated Applications at a pushed branch (rewrites every
 #          static ApplicationSet element's targetRevision at apply, no edit).
+#          Forces applicationSets.selfManaged=false: a self-managed generator app
+#          would reconcile the elements back to their git value (main). Re-run
+#          without it after the merge to return to self-managed GitOps.
 #
 # Kubeconfig: an exported KUBECONFIG wins (e.g. ~/.kube/config-remote); else
 # ~/.kube/config_kind (kind) or ~/.kube/config.
@@ -144,7 +147,7 @@ HELM_ARGS=(upgrade --install argocd "$CHART"
   --namespace argocd --create-namespace
   -f "$VALUES_FILE" --wait --timeout 10m)
 if [[ -n "$TARGET_REVISION" ]]; then
-  HELM_ARGS+=(--set "global.targetRevision=$TARGET_REVISION")
+  HELM_ARGS+=(--set "global.targetRevision=$TARGET_REVISION" --set applicationSets.selfManaged=false)
 fi
 echo "==> helm ${HELM_ARGS[*]}"
 helm "${HELM_ARGS[@]}"
@@ -153,13 +156,13 @@ echo "==> Waiting for argocd-server..."
 kubectl -n argocd rollout status deploy/argocd-server --timeout=300s
 
 # --- /etc/hosts entries so the kgateway HTTPRoutes resolve locally -----------
-# Argo CD (cd.argo.local) plus the Argo Workflows/Events subdomains, all served
-# by the shared gateway on 127.0.0.1. Also iam.local, agentgateway.local,
-# opensearch.local, polaris.local (Iceberg REST catalog), spark.local (Spark
-# History Server), spark-connect.local (Spark Connect gRPC), grafana.local
-# (Grafana, monitoring tier), jaeger.local (Jaeger UI, jaeger tier) and
-# agentregistry.local (Agent Registry UI/API, agentregistry tier).
-for host in cd.argo.local workflows.argo.local events.argo.local iam.local agentgateway.local opensearch.local polaris.local spark.local spark-connect.local grafana.local jaeger.local agentregistry.local; do
+# Argo CD (cd.argo.kind.archistrate.dev) plus the Argo Workflows/Events subdomains, all served
+# by the shared gateway on 127.0.0.1. Also iam.kind.archistrate.dev, agentgateway.kind.archistrate.dev,
+# opensearch.kind.archistrate.dev, polaris.kind.archistrate.dev (Iceberg REST catalog), spark.kind.archistrate.dev (Spark
+# History Server), spark-connect.kind.archistrate.dev (Spark Connect gRPC), grafana.kind.archistrate.dev
+# (Grafana, monitoring tier), jaeger.kind.archistrate.dev (Jaeger UI, jaeger tier) and
+# agentregistry.kind.archistrate.dev (Agent Registry UI/API, agentregistry tier).
+for host in cd.argo.kind.archistrate.dev workflows.argo.kind.archistrate.dev events.argo.kind.archistrate.dev iam.kind.archistrate.dev agentgateway.kind.archistrate.dev opensearch.kind.archistrate.dev polaris.kind.archistrate.dev spark.kind.archistrate.dev spark-connect.kind.archistrate.dev grafana.kind.archistrate.dev jaeger.kind.archistrate.dev agentregistry.kind.archistrate.dev; do
   if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
     HOST_ENTRY="127.0.0.1   ${host}"
     echo "Adding '$HOST_ENTRY' to /etc/hosts..."
@@ -178,6 +181,7 @@ done
 # parallel, each waiting for its tier's namespace, so this step lasts until the
 # last ApplicationSet wave has started (~30 min on a fresh kind build).
 SELF_MANAGED="$(yq -r '.applicationSets.selfManaged // true' "$VALUES_FILE" 2>/dev/null)"
+[[ -n "$TARGET_REVISION" ]] && SELF_MANAGED=false
 SKIP_CNPG_STEP=""; [[ -n "$CNPG_PID" ]] && SKIP_CNPG_STEP=1
 if [[ "$SELF_MANAGED" == "true" ]]; then
   echo "==> ApplicationSets self-managed by Argo CD; seeding local secrets only..."
@@ -201,5 +205,5 @@ else
 fi
 echo "Admin password:"
 echo "  kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo"
-echo "UI (after /etc/hosts + kgateway): https://cd.argo.local"
-echo "CLI: argocd login --insecure --grpc-web cd.argo.local --username admin"
+echo "UI (after /etc/hosts + kgateway): https://cd.argo.kind.archistrate.dev"
+echo "CLI: argocd login --insecure --grpc-web cd.argo.kind.archistrate.dev --username admin"

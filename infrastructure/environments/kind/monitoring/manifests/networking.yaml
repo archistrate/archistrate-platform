@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # monitoring networking (kind) — Grafana route + NetworkPolicies.
 #
-# EXPOSURE: https://grafana.local (shared kgateway, TLS terminated at the
+# EXPOSURE: https://grafana.kind.archistrate.dev (shared kgateway, TLS terminated at the
 # gateway; hostname in the gateway cert SANs, kind/scripts/deploy-kgateway.sh)
 # -> Service kube-prometheus-stack-grafana:80 (container :3000). Grafana itself
 # enforces Keycloak SSO. Prometheus and Alertmanager are NOT routed (no SSO of
@@ -33,7 +33,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - grafana.local
+    - grafana.kind.archistrate.dev
   rules:
     - matches:
         - path:
@@ -59,7 +59,7 @@ spec:
       namespace: kgateway-system
       sectionName: http
   hostnames:
-    - grafana.local
+    - grafana.kind.archistrate.dev
   rules:
     # Explicit default match — the CRD defaults it when omitted, causing a permanent Argo CD diff.
     - matches:

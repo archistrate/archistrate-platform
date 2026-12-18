@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # Spark networking (kind) — History Server route + NetworkPolicies.
 #
-# EXPOSURE: https://spark.local (shared kgateway, TLS terminated at the
+# EXPOSURE: https://spark.kind.archistrate.dev (shared kgateway, TLS terminated at the
 # gateway; hostname in the gateway cert SANs) -> oauth2-proxy (Keycloak SSO)
 # -> Spark History Server. Spark Connect has its own gRPC route
 # (spark-connect/). Nothing else in `spark` is published.
@@ -30,7 +30,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - spark.local
+    - spark.kind.archistrate.dev
   rules:
     - matches:
         - path:
@@ -56,7 +56,7 @@ spec:
       namespace: kgateway-system
       sectionName: http
   hostnames:
-    - spark.local
+    - spark.kind.archistrate.dev
   rules:
     - matches:
         - path:

@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# agentgateway UI — published at https://agentgateway.local (kind), behind
+# agentgateway UI — published at https://agentgateway.kind.archistrate.dev (kind), behind
 # Keycloak sign-in.
 #
 # The UI is served by the PROXY's admin server on :15000 (/ui), not by the
@@ -21,7 +21,7 @@
 # Only users with the `agentgateway-ui-viewer` realm role (group
 # `agentgateway-ui-users`, realm-import.yaml) may sign in.
 #
-# Host setup: `127.0.0.1  agentgateway.local` in /etc/hosts (deploy-argo-cd.sh
+# Host setup: `127.0.0.1  agentgateway.kind.archistrate.dev` in /etc/hosts (deploy-argo-cd.sh
 # seeds it) and the name is in the kgateway cert SANs (deploy-kgateway.sh).
 # ---------------------------------------------------------------------------
 ---
@@ -108,11 +108,11 @@ spec:
           env:
             - name: OAUTH2_PROXY_PROVIDER
               value: oidc
-            # Resolved in-cluster via the CoreDNS iam.local rewrite (deploy-kgateway.sh).
+            # Resolved in-cluster via the CoreDNS iam.kind.archistrate.dev rewrite (deploy-kgateway.sh).
             - name: OAUTH2_PROXY_OIDC_ISSUER_URL
-              value: https://iam.local/realms/platform
+              value: https://iam.kind.archistrate.dev/realms/platform
             - name: OAUTH2_PROXY_REDIRECT_URL
-              value: https://agentgateway.local/oauth2/callback
+              value: https://agentgateway.kind.archistrate.dev/oauth2/callback
             - name: OAUTH2_PROXY_UPSTREAMS
               value: http://agentgateway-ui:15000/
             - name: OAUTH2_PROXY_HTTP_ADDRESS
@@ -136,7 +136,7 @@ spec:
               value: "true"
             - name: OAUTH2_PROXY_SILENCE_PING_LOGGING
               value: "true"
-            # KIND ONLY: iam.local uses the self-signed kgateway dev cert.
+            # KIND ONLY: iam.kind.archistrate.dev uses the self-signed kgateway dev cert.
             - name: OAUTH2_PROXY_SSL_INSECURE_SKIP_VERIFY
               value: "true"
             - name: OAUTH2_PROXY_CLIENT_ID
@@ -211,7 +211,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - agentgateway.local
+    - agentgateway.kind.archistrate.dev
   rules:
     - matches:
         - path:
@@ -256,7 +256,7 @@ spec:
           port: 4180
           weight: 1
 ---
-# HTTP -> HTTPS redirect for agentgateway.local (gateway :80 http listener).
+# HTTP -> HTTPS redirect for agentgateway.kind.archistrate.dev (gateway :80 http listener).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -270,7 +270,7 @@ spec:
       namespace: kgateway-system
       sectionName: http
   hostnames:
-    - agentgateway.local
+    - agentgateway.kind.archistrate.dev
   rules:
     # Explicit default match — the CRD defaults it when omitted, causing a permanent Argo CD diff.
     - matches:

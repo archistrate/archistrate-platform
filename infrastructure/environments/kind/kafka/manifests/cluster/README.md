@@ -27,9 +27,9 @@ graph TB
     C1 -->|":29094"| B2[broker-2]
   end
   subgraph "TLSRoute + SNI (what you have now)"
-    C2[client] -->|"SNI kafka-broker-0.local :9094"| S0[broker-0]
-    C2 -->|"SNI kafka-broker-1.local :9094"| S1[broker-1]
-    C2 -->|"SNI kafka-broker-2.local :9094"| S2[broker-2]
+    C2[client] -->|"SNI kafka-broker-0.kind.archistrate.dev :9094"| S0[broker-0]
+    C2 -->|"SNI kafka-broker-1.kind.archistrate.dev :9094"| S1[broker-1]
+    C2 -->|"SNI kafka-broker-2.kind.archistrate.dev :9094"| S2[broker-2]
   end
 ```
 

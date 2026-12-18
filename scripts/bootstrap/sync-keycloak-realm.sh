@@ -35,6 +35,12 @@
 #                              script enables it too if it ever isn't.)
 #                              A client the operator hasn't created yet is
 #                              skipped — re-run once the product has synced.
+#   spec.realm.clients[] URLs  redirectUris/webOrigins of import-defined clients
+#                              (argocd) are REPLACED with the file's values when
+#                              they differ: a realm restored from a CNPG backup
+#                              otherwise keeps stale callback URLs (e.g. the
+#                              pre-0.6b *.local ones) and SSO fails with
+#                              "Invalid parameter: redirect_uri".
 #   client device grant        for every product-owned KeycloakOIDCClient whose
 #                              loginFlows contain DEVICE: set the client
 #                              attribute oauth2.device.authorization.grant.enabled
@@ -235,6 +241,26 @@ for i in $(seq 0 $((n - 1))); do
       fi
     fi
   done < <(yq -r ".spec.realm.scopeMappings[$i].roles // [] | .[]" "$REALM_FILE")
+done
+
+# --- 3b) URLs of import-defined clients (Git is authoritative) ---------------
+echo "--> import-defined client URLs"
+n="$(yq -r '.spec.realm.clients // [] | length' "$REALM_FILE")"
+for i in $(seq 0 $((n - 1))); do
+  cid="$(yq -r ".spec.realm.clients[$i].clientId" "$REALM_FILE")"
+  live="$(kc get clients -r "$REALM" -q "clientId=$cid" --fields id,redirectUris,webOrigins)"
+  uuid="$(yq -p json -r '.[0].id // ""' <<<"$live")"
+  [[ -n "$uuid" ]] || { echo "    ! client $cid not found in realm $REALM — skipped"; continue; }
+  for field in redirectUris webOrigins; do
+    want="$(yq -o json -I0 ".spec.realm.clients[$i].$field // [] | sort" "$REALM_FILE")"
+    have="$(yq -p json -o json -I0 ".[0].$field // [] | sort" <<<"$live")"
+    if [[ "$want" == "$have" ]]; then
+      echo "    = $cid $field"
+    else
+      echo "    ~ $cid $field: $have -> $want"
+      mut update "clients/$uuid" -r "$REALM" -s "$field=$want"; changes=$((changes + 1))
+    fi
+  done
 done
 
 # --- 4) users (kind / --with-users only) --------------------------------------

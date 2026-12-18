@@ -3,10 +3,10 @@
 # Registry UI and REST API (the OSS server has no authentication of its own).
 #
 # Request path (browser):
-#   browser -> kgateway `distributed-gateway` (TLS, https://agentregistry.local)
+#   browser -> kgateway `distributed-gateway` (TLS, https://agentregistry.kind.archistrate.dev)
 #     -> agentregistry-oauth2-proxy :4180 (Keycloak OIDC, client `agentregistry`;
 #        only realm role agentregistry-user may sign in)
-#     -> /v0/...  agentgateway East/West (Host agentregistry.local): Keycloak JWT
+#     -> /v0/...  agentgateway East/West (Host agentregistry.kind.archistrate.dev): Keycloak JWT
 #                 (Gateway-wide keycloak-jwt, Strict) + realm-role authz per
 #                 HTTP method (agentgateway.yaml) -> agentregistry :12121
 #     -> else     agentregistry :12121 (UI pages/assets and the server's
@@ -17,7 +17,7 @@
 # authorizes the USER on every API call; the cookie is refreshed before
 # Keycloak's 5m token expiry because agentgateway rejects expired JWTs.
 #
-# Request path (CLI): `arctl --registry-url https://agentregistry.local` with
+# Request path (CLI): `arctl --registry-url https://agentregistry.kind.archistrate.dev` with
 # ARCTL_API_TOKEN = a Keycloak access token from the public client
 # agentregistry-cli (scripts/agentregistry/agentregistry-token.sh). oauth2-proxy
 # verifies it (skip-jwt-bearer-tokens; issuer, signature, azp, realm role) and
@@ -59,11 +59,11 @@ spec:
           env:
             - name: OAUTH2_PROXY_PROVIDER
               value: oidc
-            # Resolved in-cluster via the CoreDNS iam.local rewrite (deploy-kgateway.sh).
+            # Resolved in-cluster via the CoreDNS iam.kind.archistrate.dev rewrite (deploy-kgateway.sh).
             - name: OAUTH2_PROXY_OIDC_ISSUER_URL
-              value: https://iam.local/realms/platform
+              value: https://iam.kind.archistrate.dev/realms/platform
             - name: OAUTH2_PROXY_REDIRECT_URL
-              value: https://agentregistry.local/oauth2/callback
+              value: https://agentregistry.kind.archistrate.dev/oauth2/callback
             # Longest prefix wins: the REST API goes through agentgateway.
             - name: OAUTH2_PROXY_UPSTREAMS
               value: http://agentregistry:12121/,http://agentgateway.agentgateway.svc.cluster.local:8080/v0/
@@ -108,7 +108,7 @@ spec:
               value: "true"
             - name: OAUTH2_PROXY_UPSTREAM_TIMEOUT
               value: 60s
-            # KIND ONLY: iam.local uses the self-signed kgateway dev cert.
+            # KIND ONLY: iam.kind.archistrate.dev uses the self-signed kgateway dev cert.
             - name: OAUTH2_PROXY_SSL_INSECURE_SKIP_VERIFY
               value: "true"
             - name: OAUTH2_PROXY_CLIENT_ID

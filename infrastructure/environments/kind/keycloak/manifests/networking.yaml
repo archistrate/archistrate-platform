@@ -4,9 +4,9 @@
 # HTTPRoute forwarding the shared kgateway's HTTPS listener to the operator-
 # created Keycloak Service (`<keycloak-name>-service` = keycloak-service:8080).
 # Lives in the keycloak namespace (same as the backend) so no ReferenceGrant is
-# needed. Hostname iam.local matches the Keycloak CR spec.hostname.
+# needed. Hostname iam.kind.archistrate.dev matches the Keycloak CR spec.hostname.
 #
-# Add `127.0.0.1  iam.local` to /etc/hosts to reach it from the host
+# Add `127.0.0.1  iam.kind.archistrate.dev` to /etc/hosts to reach it from the host
 # (the keycloak secret-seeder script / bootstrap does this).
 # ---------------------------------------------------------------------------
 apiVersion: gateway.networking.k8s.io/v1
@@ -22,7 +22,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - "iam.local"
+    - "iam.kind.archistrate.dev"
   rules:
     - matches:
         - path:
@@ -35,7 +35,7 @@ spec:
           port: 8080
           weight: 1
 ---
-# HTTP -> HTTPS redirect for iam.local (attaches to the gateway :80 http
+# HTTP -> HTTPS redirect for iam.kind.archistrate.dev (attaches to the gateway :80 http
 # listener). 301 permanent to the same host on https.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -50,7 +50,7 @@ spec:
       namespace: kgateway-system
       sectionName: http
   hostnames:
-    - "iam.local"
+    - "iam.kind.archistrate.dev"
   rules:
     # Explicit default match — the Gateway API CRD defaults rules[].matches to
     # PathPrefix `/` when omitted, which made Argo CD see a permanent diff.

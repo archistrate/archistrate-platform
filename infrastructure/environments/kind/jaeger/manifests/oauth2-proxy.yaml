@@ -2,7 +2,7 @@
 # jaeger-oauth2-proxy (kind) — Keycloak sign-in in front of the Jaeger UI.
 #
 # Request path:
-#   browser -> kgateway `distributed-gateway` (TLS, https://jaeger.local)
+#   browser -> kgateway `distributed-gateway` (TLS, https://jaeger.kind.archistrate.dev)
 #     -> jaeger-oauth2-proxy :4180 (Keycloak OIDC, client `jaeger`)
 #     -> jaeger-query :16686
 # Only users with realm role `jaeger-viewer` (group jaeger-users) may sign in.
@@ -46,11 +46,11 @@ spec:
           env:
             - name: OAUTH2_PROXY_PROVIDER
               value: oidc
-            # Resolved in-cluster via the CoreDNS iam.local rewrite (deploy-kgateway.sh).
+            # Resolved in-cluster via the CoreDNS iam.kind.archistrate.dev rewrite (deploy-kgateway.sh).
             - name: OAUTH2_PROXY_OIDC_ISSUER_URL
-              value: https://iam.local/realms/platform
+              value: https://iam.kind.archistrate.dev/realms/platform
             - name: OAUTH2_PROXY_REDIRECT_URL
-              value: https://jaeger.local/oauth2/callback
+              value: https://jaeger.kind.archistrate.dev/oauth2/callback
             - name: OAUTH2_PROXY_UPSTREAMS
               value: http://jaeger-query:16686/
             - name: OAUTH2_PROXY_HTTP_ADDRESS
@@ -76,7 +76,7 @@ spec:
               value: "true"
             - name: OAUTH2_PROXY_SILENCE_PING_LOGGING
               value: "true"
-            # KIND ONLY: iam.local uses the self-signed kgateway dev cert.
+            # KIND ONLY: iam.kind.archistrate.dev uses the self-signed kgateway dev cert.
             - name: OAUTH2_PROXY_SSL_INSECURE_SKIP_VERIFY
               value: "true"
             - name: OAUTH2_PROXY_CLIENT_ID

@@ -46,7 +46,7 @@ spec:
             # claim = the Keycloak client_id, so a KafkaUser named after the
             # client governs its ACLs. jwks.endpoint.uri uses the in-cluster
             # Keycloak Service (HTTP, no TLS trust needed); valid.issuer.uri
-            # matches the `iss` string Keycloak mints via the iam.local gateway.
+            # matches the `iss` string Keycloak mints via the iam.kind.archistrate.dev gateway.
             #
             # `>-` folds to ONE line: a JAAS entry must be a single properties
             # value ending in `;` — a literal `|` block embeds newlines the Kafka
@@ -62,7 +62,7 @@ spec:
             # client tokens are validated by the strimzi server callback handler.
             oauthbearer.sasl.jaas.config: >-
               org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required
-              oauth.valid.issuer.uri="https://iam.local/realms/platform"
+              oauth.valid.issuer.uri="https://iam.kind.archistrate.dev/realms/platform"
               oauth.jwks.endpoint.uri="http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs"
               oauth.username.claim="azp"
               oauth.check.audience="false"
@@ -70,20 +70,20 @@ spec:
         configuration:
           bootstrap:
             alternativeNames:
-              - kafka-oauth.local
+              - kafka-oauth.kind.archistrate.dev
           brokers:
             - broker: 0
-              advertisedHost: kafka-oauth-broker-0.local
+              advertisedHost: kafka-oauth-broker-0.kind.archistrate.dev
               advertisedPort: 9095
             - broker: 1
-              advertisedHost: kafka-oauth-broker-1.local
+              advertisedHost: kafka-oauth-broker-1.kind.archistrate.dev
               advertisedPort: 9095
             - broker: 2
-              advertisedHost: kafka-oauth-broker-2.local
+              advertisedHost: kafka-oauth-broker-2.kind.archistrate.dev
               advertisedPort: 9095
       # In-cluster OAuth listener for platform consumers (first: OpenSearch Data
       # Prepper, Kafka rag-documents -> OpenSearch rag-*). The `oauth` listener
-      # above advertises the *.local SNI hosts, which don't resolve in-cluster,
+      # above advertises the *.kind.archistrate.dev SNI hosts, which don't resolve in-cluster,
       # so in-cluster clients need their own listener (advertises the Services:
       # bootstrap kafka-kafka-bootstrap.kafka.svc:9096).
       #
@@ -97,7 +97,7 @@ spec:
       # Either way the principal is the token's `azp` (= Keycloak clientId) and
       # authorization is the KafkaUser ACLs (kafka-user.yaml). The broker fetches
       # those tokens from the in-cluster Keycloak Service, where Keycloak derives
-      # the issuer from the request (http://iam.local:8080/...), so the PLAIN
+      # the issuer from the request (http://iam.kind.archistrate.dev:8080/...), so the PLAIN
       # mechanism skips the issuer check — the signature (JWKS) and expiry are
       # still verified, and the token endpoint is the broker's own trusted config.
       - name: internal
@@ -130,7 +130,7 @@ spec:
             # unsecuredLoginStringClaim_sub: see the `oauth` listener above.
             oauthbearer.sasl.jaas.config: >-
               org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required
-              oauth.valid.issuer.uri="https://iam.local/realms/platform"
+              oauth.valid.issuer.uri="https://iam.kind.archistrate.dev/realms/platform"
               oauth.jwks.endpoint.uri="http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs"
               oauth.username.claim="azp"
               oauth.check.audience="false"

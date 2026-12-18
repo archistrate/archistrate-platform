@@ -51,7 +51,7 @@ fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
 # --- /etc/hosts: Grafana via the shared kgateway (127.0.0.1) ----------------
-HOST="grafana.local"
+HOST="grafana.kind.archistrate.dev"
 if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
   echo "Adding '127.0.0.1   ${HOST}' to /etc/hosts..."
   echo "127.0.0.1   ${HOST}" | sudo tee -a /etc/hosts > /dev/null
@@ -79,6 +79,6 @@ seed_if_absent grafana-oidc-client-secret "$(openssl rand -hex 32)"
 seed_if_absent grafana-admin-password "$(openssl rand -base64 24 | tr -d '\n')"
 
 echo "Done. Argo CD manages monitoring; ExternalSecrets now materialise from $VAULT."
-echo "Grafana: https://grafana.local (Keycloak SSO; realm roles grafana-admin/-editor/-viewer)."
-echo "Break-glass local admin (https://grafana.local/login?disableAutoLogin=true, user 'admin'):"
+echo "Grafana: https://grafana.kind.archistrate.dev (Keycloak SSO; realm roles grafana-admin/-editor/-viewer)."
+echo "Break-glass local admin (https://grafana.kind.archistrate.dev/login?disableAutoLogin=true, user 'admin'):"
 echo "  kubectl -n $NAMESPACE get secret $VAULT -o jsonpath='{.data.grafana-admin-password}' | base64 -d; echo"

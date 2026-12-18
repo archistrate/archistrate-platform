@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # agentregistry networking (kind) — UI route + NetworkPolicies.
 #
-# EXPOSURE: https://agentregistry.local (shared kgateway, TLS terminated at the
+# EXPOSURE: https://agentregistry.kind.archistrate.dev (shared kgateway, TLS terminated at the
 # gateway; hostname in the gateway cert SANs, kind/scripts/deploy-kgateway.sh)
 # -> agentregistry-oauth2-proxy (Keycloak SSO) -> UI, and /v0 via agentgateway
 # (oauth2-proxy.yaml). The registry MCP server is East/West only
@@ -36,7 +36,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - agentregistry.local
+    - agentregistry.kind.archistrate.dev
   rules:
     - matches:
         - path:
@@ -62,7 +62,7 @@ spec:
       namespace: kgateway-system
       sectionName: http
   hostnames:
-    - agentregistry.local
+    - agentregistry.kind.archistrate.dev
   rules:
     # Explicit default match — the CRD defaults it when omitted, causing a permanent Argo CD diff.
     - matches:

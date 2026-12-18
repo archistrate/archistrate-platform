@@ -62,7 +62,7 @@ ui:
     repository: "kagent-ui"
     tag: "1.0.0"
   # Lets share-link tools return absolute URLs.
-  externalUrl: "https://kagent.local"
+  externalUrl: "https://kagent.kind.archistrate.dev"
 
 # Application configuration (ControllerConfig schema, rendered to
 # /etc/kagent/controller.yaml).
@@ -166,7 +166,7 @@ kagent-tools:
 #
 # oauth2-proxy authenticates users against the shared Keycloak `platform` realm
 # and forwards the JWT to the controller (trusted-proxy). Reach the UI through
-# the oauth2-proxy HTTPRoute at https://kagent.local (manifests/networking.yaml).
+# the oauth2-proxy HTTPRoute at https://kagent.kind.archistrate.dev (manifests/networking.yaml).
 # The confidential client `kagent` is OWNED BY KAGENT (KeycloakOIDCClient in
 # manifests/keycloak-client.yaml). Only realm role `kagent-user` passes.
 # Secrets come from ESO (kagent-oauth2-proxy), from the same vault entry as the
@@ -190,11 +190,11 @@ oauth2-proxy:
   extraEnv:
     - name: KAGENT_OAUTH2_PROXY_SIGNIN_TEMPLATE_CHECKSUM
       value: '{{ include "kagent.oauth2ProxySignInHTML" . | sha256sum }}'
-    # Resolved in-cluster via the CoreDNS iam.local rewrite (deploy-kgateway.sh).
+    # Resolved in-cluster via the CoreDNS iam.kind.archistrate.dev rewrite (deploy-kgateway.sh).
     - name: OIDC_ISSUER_URL
-      value: "https://iam.local/realms/platform"
+      value: "https://iam.kind.archistrate.dev/realms/platform"
     - name: OIDC_REDIRECT_URL
-      value: "https://kagent.local/oauth2/callback"
+      value: "https://kagent.kind.archistrate.dev/oauth2/callback"
     # /api/ goes via agentgateway (strict JWT + kagent-user) to the controller;
     # everything else (UI, /a2a/, /mcp) goes to the UI nginx.
     - name: UPSTREAM_URL
@@ -214,7 +214,7 @@ oauth2-proxy:
     skip-auth-route: "^/(health|login)$"
     skip-auth-regex: "^/(login|assets/|env-config\\.js|logo-.*\\.png|favicon\\.ico).*$"
     custom-templates-dir: "/templates"
-    # KIND ONLY: iam.local is fronted by a self-signed dev cert. Remove in dev/prod.
+    # KIND ONLY: iam.kind.archistrate.dev is fronted by a self-signed dev cert. Remove in dev/prod.
     ssl-insecure-skip-verify: true
     # microprofile-jwt carries realm roles in `groups`; only kagent-user may sign in.
     scope: "openid profile email microprofile-jwt"

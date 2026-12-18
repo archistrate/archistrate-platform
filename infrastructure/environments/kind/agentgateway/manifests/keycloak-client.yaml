@@ -94,6 +94,6 @@ spec:
     loginFlows:
       - STANDARD
     redirectUris:
-      - "https://agentgateway.local/oauth2/callback"
+      - "https://agentgateway.kind.archistrate.dev/oauth2/callback"
     webOrigins:
-      - "https://agentgateway.local"
+      - "https://agentgateway.kind.archistrate.dev"

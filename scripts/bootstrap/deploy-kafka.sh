@@ -37,8 +37,8 @@ else
 fi
 
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
-for host in kafka.local kafka-broker-0.local kafka-broker-1.local kafka-broker-2.local \
-            kafka-oauth.local kafka-oauth-broker-0.local kafka-oauth-broker-1.local kafka-oauth-broker-2.local; do
+for host in kafka.kind.archistrate.dev kafka-broker-0.kind.archistrate.dev kafka-broker-1.kind.archistrate.dev kafka-broker-2.kind.archistrate.dev \
+            kafka-oauth.kind.archistrate.dev kafka-oauth-broker-0.kind.archistrate.dev kafka-oauth-broker-1.kind.archistrate.dev kafka-oauth-broker-2.kind.archistrate.dev; do
   if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts; then
     HOST_ENTRY="127.0.0.1   ${host}"
     #echo "==> Adding 127.0.0.1 $host to /etc/hosts..."

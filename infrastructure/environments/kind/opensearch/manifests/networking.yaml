@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # OpenSearch networking (kind) — North/South Dashboards route + NetworkPolicies.
 #
-# EXPOSURE: only OpenSearch Dashboards is published (https://opensearch.local
+# EXPOSURE: only OpenSearch Dashboards is published (https://opensearch.kind.archistrate.dev
 # via the shared kgateway, TLS terminated at the gateway — hostname is in the
 # gateway cert SANs, kind/scripts/deploy-kgateway.sh). The REST API (9200) is
 # deliberately IN-CLUSTER ONLY (no route) — external REST exposure is deferred
@@ -39,7 +39,7 @@ spec:
       namespace: kgateway-system
       sectionName: https
   hostnames:
-    - opensearch.local
+    - opensearch.kind.archistrate.dev
   rules:
     - matches:
         - path:
@@ -69,7 +69,7 @@ spec:
       namespace: kgateway-system
       sectionName: http
   hostnames:
-    - opensearch.local
+    - opensearch.kind.archistrate.dev
   rules:
     - matches:
         - path:

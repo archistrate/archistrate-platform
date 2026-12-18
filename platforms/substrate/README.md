@@ -192,9 +192,9 @@ asset is not fetched from the internet as a fallback (only `gs://` URLs are).
 | **kagent agents (actors)** | Actor JWT minted per actor by ate-idp-server keys; injected by the egress gateway (`RemoteMCPServer.spec.actorJwt`) | `actor/<atespace>/<actor>` (iss `https://idp.ate-system.svc`) | Relying parties: agentgateway `/mcp/actors/*` (opensearch, agentregistry) + OpenSearch (§4.1) |
 
 - **Keycloak integration.** ate-api-server trusts the `platform` realm as the
-  JWT provider `keycloak`. On kind, the issuer `https://iam.local` uses the
+  JWT provider `keycloak`. On kind, the issuer `https://iam.kind.archistrate.dev` uses the
   per-machine gateway certificate, which `deploy-substrate.sh` publishes as
-  ConfigMap `substrate-oidc-ca`. Inside the cluster, `iam.local` resolves to
+  ConfigMap `substrate-oidc-ca`. Inside the cluster, `iam.kind.archistrate.dev` resolves to
   kgateway through the CoreDNS rewrite, exactly like Argo CD SSO. dev/prod use
   the system roots.
 - **Authorization stays in substrate.** Access policies name individual

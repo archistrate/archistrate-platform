@@ -73,10 +73,10 @@ environment's realm import (scope-mapped into `microprofile-jwt`, so clients
 must request that scope). Polaris registers no Keycloak client of its own.
 
 **Issuer**: kind relaxes the issuer check (`quarkus.oidc.token.issuer=any`)
-because in-cluster tokens carry `http://iam.local:8080/…` (Keycloak derives it
-from the request) while browser/CLI tokens carry `https://iam.local/…`;
+because in-cluster tokens carry `http://iam.kind.archistrate.dev:8080/…` (Keycloak derives it
+from the request) while browser/CLI tokens carry `https://iam.kind.archistrate.dev/…`;
 signature (realm JWKS from the in-cluster Service — discovery is off because
-in-cluster discovery advertises unreachable `iam.local:8080` URLs), expiry and
+in-cluster discovery advertises unreachable `iam.kind.archistrate.dev:8080` URLs), expiry and
 principal existence are still enforced. dev/prod pin the public issuer.
 
 ### Storage (credential vending on EKS)

@@ -217,8 +217,8 @@ lakehouse/S3.
 
 ```bash
 TOKEN=$(scripts/spark/spark-connect-token.sh)           # device login; needs spark-connect-user
-export GRPC_DEFAULT_SSL_ROOTS_FILE_PATH="${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls/tls.crt"     # kind self-signed gateway cert only
-pyspark --remote "sc://spark-connect.local:443/;use_ssl=true;token=$TOKEN"
+export GRPC_DEFAULT_SSL_ROOTS_FILE_PATH="${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls/ca.crt"     # kind local dev CA (deploy-kgateway.sh) only
+pyspark --remote "sc://spark-connect.kind.archistrate.dev:443/;use_ssl=true;token=$TOKEN"
 ```
 
 ### D) Isolated team namespace (hybrid)
@@ -283,7 +283,7 @@ Iceberg + Delta via Polaris with a Keycloak token) under the default-deny
 NetworkPolicies; Kafka produce + `spark-kafka-to-lakehouse`; History Server SSO
 (scripted Keycloak login); Spark Connect edge (no token → `UNAUTHENTICATED`,
 no role → `PERMISSION_DENIED`, role → served); PodMonitors + dashboards in
-Grafana; `polaris.local` 200/401. The built image was verified locally (jar
+Grafana; `polaris.kind.archistrate.dev` 200/401. The built image was verified locally (jar
 checksums, class loading, S3A init, Delta + Iceberg end to end against a local
 Polaris). Dev/prod manifests pass server-side dry-run against the live CRD
 schemas; Terraform validates.
@@ -321,5 +321,5 @@ scripts/bootstrap/deploy-argo-cd.sh kind
 scripts/bootstrap/sync-keycloak-realm.sh kind
 # 5. Smoke:
 argo submit -n argo-workflows-system --from workflowtemplate/spark-platform-smoke --watch
-# Browse https://spark.local (platform-admin is in lakehouse-admins on kind).
+# Browse https://spark.kind.archistrate.dev (platform-admin is in lakehouse-admins on kind).
 ```

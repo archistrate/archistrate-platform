@@ -19,7 +19,7 @@
 #   wave  2  server       polaris chart (mixed auth: root + Keycloak OIDC)
 #   wave  3  config       polaris-config Job (tracked, health = result; catalog lakehouse,
 #                         principal/catalog roles, grants, principals)
-#   wave  4  networking   https://polaris.local route + NetworkPolicies
+#   wave  4  networking   https://polaris.kind.archistrate.dev route + NetworkPolicies
 #   wave  4  monitoring   Grafana dashboard (metrics: chart ServiceMonitor)
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):

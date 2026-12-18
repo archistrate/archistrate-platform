@@ -24,7 +24,7 @@
 #                             API access, no RBAC)
 #   wave  1  oauth2-proxy     Keycloak sign-in (realm role agentregistry-user);
 #                             /v0 -> agentgateway
-#   wave  2  networking       https://agentregistry.local route + NetworkPolicies
+#   wave  2  networking       https://agentregistry.kind.archistrate.dev route + NetworkPolicies
 #   wave  3  agentgateway     /v0 API (GET: agentregistry-user, else
 #                             agentregistry-publisher), /mcp/agentregistry
 #                             (Keycloak) and /mcp/actors/agentregistry
@@ -46,7 +46,7 @@
 #                             every API call fails)
 # Optional: kind-kagent.yaml + kind-substrate.yaml (wave-3 kagent element and
 # the actor route's substrate-ca-bundle), kind-monitoring.yaml. kgateway is
-# out-of-band (kind/scripts/deploy-kgateway.sh, agentregistry.local SAN).
+# out-of-band (kind/scripts/deploy-kgateway.sh, agentregistry.kind.archistrate.dev SAN).
 # Host prerequisite: /opt/agentregistry-db-data/instance-1 (kind/kind-config.yaml,
 # filled by kind/scripts/deploy-kind-argocd.sh — requires a kind (re)create).
 # Local secrets + /etc/hosts: scripts/bootstrap/deploy-agentregistry.sh

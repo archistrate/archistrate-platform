@@ -51,7 +51,7 @@ spec:
   - name: kafka-oauth-bootstrap
     protocol: TLS
     port: 9095
-    hostname: kafka-oauth.local
+    hostname: kafka-oauth.kind.archistrate.dev
     tls:
       mode: Passthrough
     allowedRoutes:
@@ -62,7 +62,7 @@ spec:
   - name: kafka-oauth-broker-0
     protocol: TLS
     port: 9095
-    hostname: kafka-oauth-broker-0.local
+    hostname: kafka-oauth-broker-0.kind.archistrate.dev
     tls:
       mode: Passthrough
     allowedRoutes:
@@ -73,7 +73,7 @@ spec:
   - name: kafka-oauth-broker-1
     protocol: TLS
     port: 9095
-    hostname: kafka-oauth-broker-1.local
+    hostname: kafka-oauth-broker-1.kind.archistrate.dev
     tls:
       mode: Passthrough
     allowedRoutes:
@@ -84,7 +84,7 @@ spec:
   - name: kafka-oauth-broker-2
     protocol: TLS
     port: 9095
-    hostname: kafka-oauth-broker-2.local
+    hostname: kafka-oauth-broker-2.kind.archistrate.dev
     tls:
       mode: Passthrough
     allowedRoutes:

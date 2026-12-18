@@ -3,7 +3,7 @@
 #
 # Jaeger v2 distributed tracing: the vendored jaeger chart rendered TWICE in
 # namespace `jaeger` (no operator, no CRDs), storing traces in the
-# platform-SHARED OpenSearch cluster, UI behind Keycloak at https://jaeger.local.
+# platform-SHARED OpenSearch cluster, UI behind Keycloak at https://jaeger.kind.archistrate.dev.
 #
 #   wave -2  prereq            namespace jaeger (trust-bundle label), Argo CD
 #                              RBAC (jaeger; ListenerPolicies in kgateway-system)
@@ -17,7 +17,7 @@
 #   wave  1  query             jaeger-query: UI/API (OpenSearch read, Prometheus
 #                              for the Monitor tab)
 #   wave  1  oauth2-proxy      Keycloak sign-in (realm role jaeger-viewer)
-#   wave  2  networking        https://jaeger.local route + NetworkPolicies
+#   wave  2  networking        https://jaeger.kind.archistrate.dev route + NetworkPolicies
 #                              (OTLP producer allow-list)
 #   wave  3  monitoring        ServiceMonitors + alerts + Prometheus ingress
 #                              (only if the monitoring tier's CRDs exist)
@@ -40,7 +40,7 @@
 #   - kind-shared-infra.yaml   External Secrets Operator
 #   - kind-keycloak.yaml       realm `platform` (jaeger-viewer role, jaeger-users)
 # Optional: kind-monitoring.yaml, kind-agentgateway.yaml (wave-3 elements);
-# kgateway is out-of-band (kind/scripts/deploy-kgateway.sh, jaeger.local SAN).
+# kgateway is out-of-band (kind/scripts/deploy-kgateway.sh, jaeger.kind.archistrate.dev SAN).
 # Local secrets + /etc/hosts: scripts/bootstrap/deploy-jaeger.sh (auto-run by
 # scripts/argocd/deploy-applicationsets.sh). Realm role/group reach an EXISTING
 # realm via scripts/bootstrap/sync-keycloak-realm.sh kind.

@@ -30,7 +30,7 @@ spec:
       namespace: kgateway-system
       sectionName: kafka-oauth-bootstrap
   hostnames:
-    - kafka-oauth.local
+    - kafka-oauth.kind.archistrate.dev
   rules:
     - backendRefs:
         - group: ""
@@ -53,7 +53,7 @@ spec:
       namespace: kgateway-system
       sectionName: kafka-oauth-broker-0
   hostnames:
-    - kafka-oauth-broker-0.local
+    - kafka-oauth-broker-0.kind.archistrate.dev
   rules:
     - backendRefs:
         - group: ""
@@ -76,7 +76,7 @@ spec:
       namespace: kgateway-system
       sectionName: kafka-oauth-broker-1
   hostnames:
-    - kafka-oauth-broker-1.local
+    - kafka-oauth-broker-1.kind.archistrate.dev
   rules:
     - backendRefs:
         - group: ""
@@ -99,7 +99,7 @@ spec:
       namespace: kgateway-system
       sectionName: kafka-oauth-broker-2
   hostnames:
-    - kafka-oauth-broker-2.local
+    - kafka-oauth-broker-2.kind.archistrate.dev
   rules:
     - backendRefs:
         - group: ""

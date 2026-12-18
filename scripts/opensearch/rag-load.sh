@@ -3,7 +3,7 @@
 # Load documents into the RAG knowledge base (rag-platform) through Kafka.
 #
 #   files ──chunk──▶ JSON lines ──▶ Kafka topic rag-documents (OAUTHBEARER via
-#   kafka-oauth.local) ──▶ Data Prepper ──▶ OpenSearch rag-platform (the index's
+#   kafka-oauth.kind.archistrate.dev) ──▶ Data Prepper ──▶ OpenSearch rag-platform (the index's
 #   ingest pipeline adds the `embedding`)
 #
 # Each file becomes one document: document_id = slug of its path, title = its
@@ -27,13 +27,13 @@
 #
 # Env (Kafka):
 #   KAFKA_TOPIC=rag-documents
-#   KAFKA_BOOTSTRAP=kafka-oauth.local:9095   KAFKA_BROKER_HOSTS="kafka-oauth-broker-0.local ..."
+#   KAFKA_BOOTSTRAP=kafka-oauth.kind.archistrate.dev:9095   KAFKA_BROKER_HOSTS="kafka-oauth-broker-0.kind.archistrate.dev ..."
 #   GATEWAY_IP=127.0.0.1        where kgateway publishes :443/:9095 (another host's IP for a remote kind)
 #   KAFKA_CLIENT_ID=kafka-app   Keycloak client used as the Kafka principal (needs Write on the topic:
 #                               KafkaUser ACLs, or scripts/local/identities.sh kafka_user)
 #   KAFKA_CLIENT_SECRET         default: Secret keycloak/<client>-oidc-client, key client-secret
-#   TOKEN_ENDPOINT=https://iam.local/realms/platform/protocol/openid-connect/token
-#   IAM_HOST=iam.local          TLS name of the token endpoint (its cert is trusted for the token call)
+#   TOKEN_ENDPOINT=https://iam.kind.archistrate.dev/realms/platform/protocol/openid-connect/token
+#   IAM_HOST=iam.kind.archistrate.dev          TLS name of the token endpoint (its cert is trusted for the token call)
 #   KAFKA_NAMESPACE=kafka  KAFKA_CLUSTER=kafka   (broker CA: Secret <cluster>-cluster-ca-cert)
 #   KAFKA_IMAGE=ghcr.io/archistrate/images/strimzi-kafka:1.1.0-kafka-4.3.0
 # Env (verify):
@@ -69,12 +69,12 @@ done
 (( CHUNK_OVERLAP < CHUNK_SIZE )) || { echo "Error: --overlap must be smaller than --chunk-size"; exit 2; }
 
 KAFKA_TOPIC="${KAFKA_TOPIC:-rag-documents}"
-KAFKA_BOOTSTRAP="${KAFKA_BOOTSTRAP:-kafka-oauth.local:9095}"
-KAFKA_BROKER_HOSTS="${KAFKA_BROKER_HOSTS:-kafka-oauth-broker-0.local kafka-oauth-broker-1.local kafka-oauth-broker-2.local}"
+KAFKA_BOOTSTRAP="${KAFKA_BOOTSTRAP:-kafka-oauth.kind.archistrate.dev:9095}"
+KAFKA_BROKER_HOSTS="${KAFKA_BROKER_HOSTS:-kafka-oauth-broker-0.kind.archistrate.dev kafka-oauth-broker-1.kind.archistrate.dev kafka-oauth-broker-2.kind.archistrate.dev}"
 GATEWAY_IP="${GATEWAY_IP:-127.0.0.1}"
 KAFKA_CLIENT_ID="${KAFKA_CLIENT_ID:-kafka-app}"
-TOKEN_ENDPOINT="${TOKEN_ENDPOINT:-https://iam.local/realms/platform/protocol/openid-connect/token}"
-IAM_HOST="${IAM_HOST:-iam.local}"
+TOKEN_ENDPOINT="${TOKEN_ENDPOINT:-https://iam.kind.archistrate.dev/realms/platform/protocol/openid-connect/token}"
+IAM_HOST="${IAM_HOST:-iam.kind.archistrate.dev}"
 KAFKA_NAMESPACE="${KAFKA_NAMESPACE:-kafka}"; KAFKA_CLUSTER="${KAFKA_CLUSTER:-kafka}"
 KAFKA_IMAGE="${KAFKA_IMAGE:-ghcr.io/archistrate/images/strimzi-kafka:1.1.0-kafka-4.3.0}"
 INDEX="${INDEX:-rag-platform}"; OS_NAMESPACE="${OS_NAMESPACE:-opensearch}"; OS_POD="${OS_POD:-opensearch-nodes-0}"
