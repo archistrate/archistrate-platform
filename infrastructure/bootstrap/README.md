@@ -11,6 +11,12 @@ scripts/bootstrap/deploy-argo-cd.sh kind
 #   + kubectl apply the static ApplicationSets under environments/kind/applicationsets/
 ```
 
+Argo CD itself is **not** managed by Argo CD: a merged change to `environments/<env>/bootstrap/values.yaml`
+(for example an `argocd-cm` setting) takes effect only when this chart is applied again. Re-run
+`deploy-argo-cd.sh`, or only its `helm upgrade --install argocd infrastructure/bootstrap -n argocd -f
+infrastructure/environments/<env>/bootstrap/values.yaml --wait` step (check the change first: diff
+`helm get manifest argocd -n argocd` against `helm template`).
+
 ## What it renders
 
 | Template | Purpose |
