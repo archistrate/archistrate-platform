@@ -1111,10 +1111,14 @@ hostname move alone touches ~200 files) · R · deps: 0.1b · (can run in parall
 * For dev/prod EKS later: delegate `aws.archistrate.dev` (or `dev.`/`prod.`) to a Route 53 hosted zone with NS records, and
   have ExternalDNS manage that zone.
 
-**0.8 🔒 License review, then make the repos public** · S–M · R (license ADR), then E (human-led flip) · deps: 0.5
+**0.8 🔒 License review, portable quickstart, then make the repos public.** Split into 0.8a / 0.8b / 0.8c (2026-12-19).
 * **Why:** D18 recommends public repos, but no step actually makes them public. Also, the current `LICENSE`
   (Apache-2.0) was inherited, never deliberately chosen. Code published under a license stays usable under that
-  license, so choose the license **before** the first public commit.
+  license, so choose the license **before** the first public commit. And a public portfolio repo should run for
+  anyone on their own kind cluster, not only on the owner's (`archistrate.dev` DNS, Cloudflare token, RustFS backups,
+  private GHCR images).
+
+**0.8a 🔒 License ADR and pre-public audits** · M · R · deps: 0.5
 * *Context pack:* this step, D18, §1.2, §5 item 11, Step 11.4, `LICENSE`, `SECURITY.md`, `infrastructure/registry.yaml`.
 * *Tasks:*
   * **License ADR** (`docs/adr/`). Compare Apache-2.0 (permissive, patent grant; matches kagent and most CNCF
@@ -1124,27 +1128,72 @@ hostname move alone touches ~200 files) · R · deps: 0.1b · (can run in parall
     * upstream contributions (Step 11.3)
     * keeping the product options of 11.4 open (Apache-2.0 core vs. open-core, SaaS)
   * Also decide:
-    * whether the workloads repo and `examples/` take the same license
+    * the workloads repo and `examples/` (owner decision 2026-12-19: the workloads license is decided when E.0 creates
+      the repo)
     * whether docs need their own (e.g. CC-BY-4.0)
     * DCO vs. CLA (a CLA matters only if dual-licensing is likely later)
+    * a trademark policy for the "Archistrate" name (a copyright license grants no trademark rights)
   * **Redistribution audit:** list the license of everything this repo *redistributes*: the vendored charts in
-    `infrastructure/charts/`, the chart patches, the vendored raw manifests in `infrastructure/products/`, and the
-    platform-built images. Check NOTICE obligations, and record AGPL components that are only deployed, not modified
-    or redistributed (e.g. Grafana).
+    `infrastructure/charts/`, the chart patches, the vendored raw manifests in `infrastructure/products/`, the
+    platform-built images, and the GHCR mirror images (public in 0.8c). Check NOTICE obligations, and record AGPL
+    components that are only deployed, not modified (e.g. Grafana).
   * **Pre-public audit:**
     * a full-history secret scan of all refs (gitleaks or trufflehog)
     * no real secrets, only kind's `change-me-*` placeholders
     * review personal or LAN details in scripts and docs (e.g. the Mac mini's LAN IP, user names)
     * GitHub-hosted runners only
-  * Turn on secret scanning with push protection, Dependabot alerts and private vulnerability reporting.
-  * **Apply:** update `LICENSE` (plus `NOTICE` if needed) and the README license section, then make
-    `archistrate-platform` public. Make the workloads repo public too if it exists (E.0 creates it private).
-    Check that the README renders and that the heat map shows the history (§1.2).
+  * **Apply:** update `LICENSE` (plus `NOTICE` if needed) and the README license section.
+* *Done when:* the license ADR is approved, `LICENSE`/`NOTICE` are updated, the history scan is clean (or its
+  findings are remediated), and the personal-details findings are fixed or accepted.
+
+**0.8b Portable kind quickstart (stranger defaults, owner opt-ins)** · L · R · deps: 0.8a
+* *Context pack:* this step, the 0.8a handoff, `kind/`, `scripts/bootstrap/`, `infrastructure/environments/kind/bootstrap/values.yaml`,
+  [AUTH.md §6](../../infrastructure/AUTH.md#6-kind-vs-devprod), the 0.6b and 0.7 handoffs.
+* *Design (owner-approved 2026-12-19):*
+  * **Same hostnames for everyone; public DNS unchanged.** `*.kind.archistrate.dev` stays → the Mac mini's LAN IP, so
+    the owner's devices (including the iPhone, which has no hosts file) keep working. `quickstart.sh` writes a marked
+    `# BEGIN archistrate` … `# END archistrate` block to the stranger's `/etc/hosts` (every gateway hostname →
+    `127.0.0.1`, generated from the HTTPRoutes; one `sudo` together with `trust-ca`), checks that each name resolves
+    to `127.0.0.1` before printing URLs, and teardown removes the block. In-cluster names keep using the CoreDNS
+    rewrite. (Owner decision 2026-12-19; the `127.0.0.1` public record was rejected because it breaks the iPhone.)
+  * **Git holds stranger-safe defaults; owner extras are opt-in.** Without `CLOUDFLARE_API_TOKEN` the bootstrap
+    uses the per-machine local CA instead of failing. Every OIDC client CA bundle carries the public roots **plus**
+    the local CA (name-constrained, so always safe to trust). Without backups, databases start fresh (no RustFS
+    restore). Images whose GHCR mirror stays private (today `kagent/claude-harness`, ADR 0007) are pulled from their
+    upstream registry in the stranger defaults. Tokens are optional: repo (`ARGOCD_REPO_PUBLIC=1`), GHCR (public images), OpenAI (model tiers stay
+    unavailable until seeded).
+  * **Bootstrap chart layering:** `values.yaml` = stranger defaults (no `kind-integrations`; consider a lite
+    include list); `values-owner.yaml` layered with `-f` adds the owner's tiers and settings. The base domain is
+    **not** made configurable (kind only; `dev`/`prod` own real DNS; revisit in 1.0 / Phase S).
+  * **Owner profile** lives tracked in `senglehardt/devenv` (non-secret settings only: remote IP, include list,
+    feature flags). It sources tokens from an untracked file or a secret manager; no secret is committed to either
+    repo.
+* *Tasks:*
+  * `kind/scripts/quickstart.sh`: prerequisite and resource check → create kind → bootstrap with stranger defaults →
+    `trust-ca` → print URLs and the seeded login. `QUICKSTART.md` (linked from the README) with hardware needs,
+    troubleshooting and teardown.
+  * Rename `distributed-cluster` → `archistrate` (kind cluster, contexts, node names pinned by local PVs) and
+    `distributed-gateway` / `distributed-tls` → `archistrate-gateway` / `archistrate-tls`, in one rebuild.
+  * Owner profile in devenv (moves the `192.168.1.47` defaults out of the platform scripts).
 * *Done when:*
-  * the license ADR is approved
-  * the repos are public
-  * the history scan is clean
-  * the security features are on
+  * a clean machine (or a fresh Docker context) with no owner tokens deploys the platform with `quickstart.sh`,
+    and every web UI logs in through Keycloak
+  * the owner's Mac rebuild (Let's Encrypt, RustFS restore, integrations) still reaches all apps Synced/Healthy
+
+**0.8c Make the repos public** · S · E (human-led flip) · deps: 0.8a, 0.8b
+* *Gates (from the 0.8a audit):*
+  * Restrict the Cloudflare Tunnel to the webhook path. Today it targets the shared gateway, so hostname-less routes
+    are internet-reachable, and the mock-OAuth signing key becomes public with the repo. Nothing trusts mock-OAuth
+    tokens today; keep it that way, or rotate the key out of Git first.
+  * Keep the `kagent/claude-harness` mirror private (it bundles the proprietary Claude Code CLI; ADR 0007).
+  * When secret scanning flags the dead OpenAI key in `docs/kagent.md` history (2026-03-14, #4), close the alert as
+    revoked (OpenAI already rejects it). History is not rewritten (0.8a handoff).
+* *Optional, not a gate:* file a USPTO intent-to-use application for "Archistrate" before the flip for the earliest
+  priority date (™ use needs no registration).
+* *Tasks:* make the GHCR packages public (except the private ones above), then `archistrate-platform` (and the workloads repo if E.0 created it).
+  Turn on secret scanning with push protection, Dependabot alerts and private vulnerability reporting. Check that the
+  README renders, the quickstart works from the public repo without tokens, and the heat map shows the history (§1.2).
+* *Done when:* the repos are public and the security features are on.
 
 ### Phase E: Examples. Scripted, Argo CD–integrated agents you can deploy and tear down (starts right after 0.2)
 **Goal:** experiment with real agents, MCP servers, policies and identity integrations **now**, before tenancy, the
@@ -1204,7 +1253,7 @@ Step E.9 removes this compromise.
   * destinations: `ex-*`
   * `clusterResourceWhitelist: []`
   * an explicit `namespaceResourceWhitelist` of the kinds examples use
-* Create the workloads repo **private**. It goes public only in Step 0.8, after the license review. Until then, add Argo CD
+* Create the workloads repo **private**. It goes public only in Step 0.8c, after the license review. Until then, add Argo CD
   repo credentials for it (D18).
 * *Spike (record the findings for 1.4b):*
   * Can kagent run Agents in a namespace other than `kagent` (Harness/WorkerPool scope, atespace creation)?
@@ -1873,7 +1922,7 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | D15 | First notification channels | ntfy + email ★, Matrix in Phase 8 | ★ |
 | D16 | Event schema registry | JSON Schema in Git + CI ★ / Apicurio | ★ now, Apicurio later |
 | D17 | GitHub event ingress to kind | Cloudflare Tunnel ★ / polling / smee | ★ (comes with the domain, Step 0.7); polling as fallback |
-| D18 | Repo visibility | platform + workloads (incl. `examples/`) **public** ★ / private | ★ (portfolio); GitHub-hosted runners only. Made public in Step 0.8, after the license review |
+| D18 | Repo visibility | platform + workloads (incl. `examples/`) **public** ★ / private | ★ (portfolio); GitHub-hosted runners only. Made public in Step 0.8c, after the license review (0.8a) and the portable quickstart (0.8b) |
 | D19 | Reference app domain | financial-services ledger ★ / other | ★ (your FS background) |
 | D21 | Logging pipeline | Fluent Bit → OpenSearch ★ / Loki | ★ (reuses OpenSearch; recovery agents need logs) |
 | D22 | CNPG generation strategy | decided by the 1.5 spike | — |
@@ -1928,7 +1977,9 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.6a | done (2026-12-13) | merged as #133 (branch `se3/0.6-arm64-readiness`). 0.6 split (hostname move → 0.6b). arm64 audit: 63/63 upstream sources, 67/67 GHCR mirrors and 77/77 node images are arm64; gVisor actors run on arm64. `mirror-images.sh` now rejects single-arch sources and copies with `skopeo --all`; `build-images.sh` defaults to multi-arch. Docker Desktop kept ([ADR 0006](../adr/0006-mac-container-vm.md)); kind scripts are macOS-safe. Mac clone `origin` verified (0.4 carry-over). See [handoffs/0.6a.md](handoffs/0.6a.md). |
 | 0.6b | done (2026-12-18) | merged as #134 (branch `se3/0.6b-kind-hostnames`). `*.local` → `*.kind.archistrate.dev`; a per-machine local CA (name-constrained) signs the gateway cert, trusted via `use-cluster.sh trust-ca`. Mac rebuilt from the branch at 40 GiB: 140/140 Synced/Healthy, zero `exec format error`/`ImagePullBackOff`, all 6 DBs restored from RustFS, and a full Keycloak login works on all 10 web UIs. Fixed on the way: CNPG generations lost on the revision switch (new `cnpg-backups.sh reapply`), Substrate and RustFS trust seeding (broken since 0.3a), `ARGOCD_TARGET_REVISION` branch pinning, realm sync of `argocd` client URLs after a DB restore, and an early check for placeholder tokens. See [handoffs/0.6b.md](handoffs/0.6b.md). |
 | 0.7 | done (2026-12-18) | #136 and #138 (#138 also carried the docs of the closed #137). `*.kind.archistrate.dev` A → Mac LAN IP (DNS only); Let's Encrypt wildcard on the gateway via Cloudflare DNS-01, issued by the bootstrap (new `deploy-cert-manager.sh` seeder; the token is checked before the cluster is deleted) and restored from a saved copy on rebuilds. All 8 kind OIDC clients now verify TLS (no skip-verify). Cloudflare Tunnel serves `github-webhooks.archistrate.dev`; token rotated. GitHub org domain verified. Open: point the tunnel route at the webhook receiver once it exists. See [handoffs/0.7.md](handoffs/0.7.md). |
-| 0.8 | not started | 0.8 (license review → public) added 2026-12-13 |
+| 0.8a | in progress (2026-12-19) | branch `se3/0.8a-license`, uncommitted. 0.8 split into 0.8a/b/c (quickstart before the public flip). [ADR 0007](../adr/0007-licensing.md) (Apache-2.0) accepted; NOTICE, THIRD_PARTY_NOTICES, TRADEMARKS, CONTRIBUTING (DCO). History scan: 0 verified secrets (one dead OpenAI key in #4, not rewritten). 0.8c gates added. See [handoffs/0.8a.md](handoffs/0.8a.md). |
+| 0.8b | not started | portable kind quickstart + `distributed` → `archistrate` rename |
+| 0.8c | not started | public flip + security features |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |

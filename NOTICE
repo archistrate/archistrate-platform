@@ -1,0 +1,12 @@
+Archistrate Platform
+Copyright 2024-2026 Steven Englehardt
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository also redistributes third-party software (vendored Helm charts,
+vendored Kubernetes manifests and references to mirrored container images),
+each under its own license. Vendored chart directories keep their upstream
+LICENSE and NOTICE files. Local modifications to vendored charts are recorded
+as patches in infrastructure/chart-patches/. See THIRD_PARTY_NOTICES.md.
+
+"Archistrate" is a trademark of Steven Englehardt. See TRADEMARKS.md.
