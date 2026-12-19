@@ -51,7 +51,8 @@ TLS_SAN="${TLS_SAN%,}"
 # .dev is HSTS-preloaded, so browsers refuse to click through an untrusted cert.
 # A local CA, kept across rebuilds, signs the gateway cert; trust ca.crt once per
 # machine (kind/scripts/use-cluster.sh trust-ca). The name constraint limits the
-# CA to *.kind.archistrate.dev. Step 0.7's Let's Encrypt certs replace it.
+# CA to *.kind.archistrate.dev. Step 0.7 replaces this fallback with a
+# cert-manager Let's Encrypt wildcard certificate.
 if [[ ! -f "$CA_KEY" || ! -f "$CA_CERT" ]]; then
     echo "Creating the local kind CA (3650 days, constrained to .$KIND_DOMAIN)..."
     rm -f "$TLS_KEY" "$TLS_CERT"
@@ -162,13 +163,21 @@ helm upgrade --install kgateway \
 echo "Creating GatewayClass..."
 kubectl apply --server-side --force-conflicts -f "$SCRIPT_DIR/gatewayclass-kgateway.yaml"
 
-# --- Create TLS secret ---
-echo "Creating TLS secret in $KGATEWAY_NAMESPACE..."
-kubectl create secret tls distributed-tls \
-    --cert="$TLS_CERT" \
-    --key="$TLS_KEY" \
-    --namespace "$KGATEWAY_NAMESPACE" \
-    --dry-run=client -o yaml | kubectl apply -f -
+# --- Create or preserve the TLS secret ---
+# Once Step 0.7 issues the public wildcard certificate, cert-manager owns
+# distributed-tls. Preserve that Secret on later bootstrap runs instead of
+# replacing it with the local fallback CA.
+if [[ "$(kubectl get secret distributed-tls -n "$KGATEWAY_NAMESPACE" \
+    -o jsonpath='{.metadata.annotations.cert-manager\.io/certificate-name}' 2>/dev/null)" == "distributed-tls" ]]; then
+    echo "Preserving cert-manager TLS secret in $KGATEWAY_NAMESPACE..."
+else
+    echo "Creating local-fallback TLS secret in $KGATEWAY_NAMESPACE..."
+    kubectl create secret tls distributed-tls \
+        --cert="$TLS_CERT" \
+        --key="$TLS_KEY" \
+        --namespace "$KGATEWAY_NAMESPACE" \
+        --dry-run=client -o yaml | kubectl apply -f -
+fi
 
 # --- Create Gateway ---
 echo "Creating Gateway distributed-gateway..."

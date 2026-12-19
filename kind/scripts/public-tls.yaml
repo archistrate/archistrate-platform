@@ -1,0 +1,44 @@
+# Public TLS for the shared kind gateway (Step 0.7). Applied by
+# deploy-cloudflare-dns-tls.sh, NOT by Argo CD: the issuer needs the out-of-band
+# Secret cert-manager/cloudflare-dns-api-token, and a Certificate stuck pending
+# would otherwise hold the cert-manager tier (and the whole bootstrap) Progressing.
+#
+# cert-manager overwrites Secret kgateway-system/distributed-tls (first written by
+# deploy-kgateway.sh from the local kind CA) once the order succeeds. The cert-manager
+# controller checks DNS-01 propagation through public resolvers
+# (environments/kind/cert-manager/cert-manager-values.yaml): kind's upstream resolver
+# answers SOA queries under kind.archistrate.dev wrongly.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-dns01-cloudflare
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-dns01-cloudflare-account
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-dns-api-token
+              key: api-token
+        selector:
+          dnsZones:
+            - kind.archistrate.dev
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: distributed-tls
+  namespace: kgateway-system
+spec:
+  secretName: distributed-tls
+  # A DNS wildcard covers one label, so the Argo hosts need their own.
+  dnsNames:
+    - "*.kind.archistrate.dev"
+    - "*.argo.kind.archistrate.dev"
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-dns01-cloudflare

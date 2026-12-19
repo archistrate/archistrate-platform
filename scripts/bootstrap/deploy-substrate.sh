@@ -11,7 +11,8 @@
 #     substrate-db login passwords (snapshot-store keys: deploy-rustfs.sh),
 #     generated ONCE and kept on re-run;
 #   * ConfigMap substrate-oidc-ca (ate-system) — the per-machine local kind CA
-#     that signs the kgateway cert (ca.crt in deploy-kgateway.sh's TLS_DIR), so
+#     that signs the fallback kgateway cert (ca.crt in deploy-kgateway.sh's
+#     TLS_DIR) plus the Let's Encrypt roots (Step 0.7's public gateway cert), so
 #     ate-api-server can verify Keycloak's https://iam.kind.archistrate.dev issuer.
 # dev/prod: no-op (AWS Secrets Manager entry archistrate-<env>/substrate; CA-signed
 # Keycloak issuer).
@@ -26,6 +27,7 @@ NAMESPACE="ate-system"
 VAULT="substrate-local-vault"
 TLS_DIR="${TLS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls}"
 GATEWAY_CA="${GATEWAY_CA:-$TLS_DIR/ca.crt}"
+PUBLIC_ROOTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/kind/certs/letsencrypt-roots.pem"
 
 if [[ "$ENVIRONMENT" != "kind" ]]; then
   echo "==> substrate: nothing to seed for '$ENVIRONMENT' (secrets come from AWS Secrets Manager archistrate-$ENVIRONMENT/substrate)."
@@ -64,12 +66,14 @@ echo "==> Ensuring substrate DB login passwords (generated once)..."
 seed_if_absent substrate-db-owner-password "$(openssl rand -hex 32)"
 seed_if_absent substrate-db-readwrite-password "$(openssl rand -hex 32)"
 
+TRUST="$(grep -v '^#' "$PUBLIC_ROOTS")"
 if [[ -s "$GATEWAY_CA" ]]; then
-  echo "==> Publishing the local kind CA as ConfigMap substrate-oidc-ca (Keycloak issuer trust)..."
-  kubectl -n "$NAMESPACE" create configmap substrate-oidc-ca --from-file=ca.crt="$GATEWAY_CA" \
-    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  TRUST="$(cat "$GATEWAY_CA")"$'\n'"$TRUST"
 else
-  echo "==> $GATEWAY_CA not found (run kind/scripts/deploy-kgateway.sh); ate-api-server will not trust https://iam.kind.archistrate.dev until it is seeded."
+  echo "==> $GATEWAY_CA not found (run kind/scripts/deploy-kgateway.sh): only the public gateway cert will be trusted."
 fi
+echo "==> Publishing ConfigMap substrate-oidc-ca (local kind CA + Let's Encrypt roots; Keycloak issuer trust)..."
+kubectl -n "$NAMESPACE" create configmap substrate-oidc-ca --from-literal=ca.crt="$TRUST" \
+  --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
 echo "Done. Re-sync kind-substrate-bootstrap after a certificate change so ate-api-server picks it up."

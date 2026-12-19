@@ -17,8 +17,9 @@
 #   rustfs-iam-<user>-local-vault  secret-key of each least-privilege IAM user
 #                                  in manifests/iam.yaml grants.txt (one Secret
 #                                  per user so consumers get only their own)
-# plus Secret rustfs-oidc-ca, RustFS's outbound trust: the local kind CA that
-# signs the kgateway cert (ca.crt, https://iam.kind.archistrate.dev) + this cluster's CA (the Kubernetes
+# plus Secret rustfs-oidc-ca, RustFS's outbound trust for https://iam.kind.archistrate.dev:
+# the local kind CA that signs the fallback kgateway cert (ca.crt) + the Let's Encrypt
+# roots (Step 0.7's public gateway cert) + this cluster's CA (the Kubernetes
 # API server = the ServiceAccount issuer for workload STS). Re-run after a
 # recreate: the cluster CA is new each time.
 #
@@ -54,6 +55,7 @@ command -v openssl >/dev/null 2>&1 || { echo "Error: openssl is required."; exit
 # Written by kind/scripts/deploy-kgateway.sh (same TLS_DIR default).
 TLS_DIR="${TLS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls}"
 GATEWAY_CA="${GATEWAY_CA:-$TLS_DIR/ca.crt}"
+PUBLIC_ROOTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/kind/certs/letsencrypt-roots.pem"
 
 if [[ -z "${KUBECONFIG:-}" ]]; then
   PREFERRED_KUBECONFIG="$HOME/.kube/config_kind"
@@ -102,8 +104,8 @@ for user in "${IAM_USERS[@]}"; do
   seed_if_absent "rustfs-iam-${user}-local-vault" secret-key "$(secret_key)"
 done
 
-echo "==> Publishing RustFS outbound trust (Secret rustfs-oidc-ca: local kind CA + cluster CA)..."
-TRUST="$(kubectl -n "$NAMESPACE" get configmap kube-root-ca.crt -o jsonpath='{.data.ca\.crt}')"
+echo "==> Publishing RustFS outbound trust (Secret rustfs-oidc-ca: local kind CA + Let's Encrypt roots + cluster CA)..."
+TRUST="$(grep -v '^#' "$PUBLIC_ROOTS")"$'\n'"$(kubectl -n "$NAMESPACE" get configmap kube-root-ca.crt -o jsonpath='{.data.ca\.crt}')"
 if [[ -s "$GATEWAY_CA" ]]; then
   TRUST="$(cat "$GATEWAY_CA")"$'\n'"$TRUST"
 else

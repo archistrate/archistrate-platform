@@ -19,6 +19,13 @@ global:
     namespace: cert-manager
 
 replicaCount: 1
+# ACME DNS-01 (kind/scripts/public-tls.yaml): kind's upstream resolver (Docker
+# Desktop) answers SOA queries under kind.archistrate.dev with NXDOMAIN or times
+# out, so cert-manager cannot find the zone. Check propagation through public
+# resolvers instead.
+extraArgs:
+  - --dns01-recursive-nameservers=1.1.1.1:53,8.8.8.8:53
+  - --dns01-recursive-nameservers-only
 image:
   repository: "ghcr.io/archistrate/images/cert-manager-controller"
   tag: "v1.21.3"
