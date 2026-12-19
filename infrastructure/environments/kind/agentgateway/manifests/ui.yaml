@@ -136,9 +136,6 @@ spec:
               value: "true"
             - name: OAUTH2_PROXY_SILENCE_PING_LOGGING
               value: "true"
-            # KIND ONLY: iam.kind.archistrate.dev uses the self-signed kgateway dev cert.
-            - name: OAUTH2_PROXY_SSL_INSECURE_SKIP_VERIFY
-              value: "true"
             - name: OAUTH2_PROXY_CLIENT_ID
               valueFrom:
                 secretKeyRef:

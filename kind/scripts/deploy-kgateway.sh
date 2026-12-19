@@ -49,10 +49,10 @@ TLS_SAN="$(printf 'DNS:%s,' "${TLS_DNS_NAMES[@]}")"
 TLS_SAN="${TLS_SAN%,}"
 
 # .dev is HSTS-preloaded, so browsers refuse to click through an untrusted cert.
-# A local CA, kept across rebuilds, signs the gateway cert; trust ca.crt once per
+# A local CA, kept across rebuilds, signs the fallback gateway cert; trust ca.crt once per
 # machine (kind/scripts/use-cluster.sh trust-ca). The name constraint limits the
-# CA to *.kind.archistrate.dev. Step 0.7 replaces this fallback with a
-# cert-manager Let's Encrypt wildcard certificate.
+# CA to *.kind.archistrate.dev. The bootstrap replaces it with the Let's Encrypt
+# certificate (scripts/bootstrap/deploy-cert-manager.sh), or restores a saved one below.
 if [[ ! -f "$CA_KEY" || ! -f "$CA_CERT" ]]; then
     echo "Creating the local kind CA (3650 days, constrained to .$KIND_DOMAIN)..."
     rm -f "$TLS_KEY" "$TLS_CERT"
@@ -163,20 +163,32 @@ helm upgrade --install kgateway \
 echo "Creating GatewayClass..."
 kubectl apply --server-side --force-conflicts -f "$SCRIPT_DIR/gatewayclass-kgateway.yaml"
 
-# --- Create or preserve the TLS secret ---
-# Once Step 0.7 issues the public wildcard certificate, cert-manager owns
-# distributed-tls. Preserve that Secret on later bootstrap runs instead of
-# replacing it with the local fallback CA.
+# --- Create, restore or preserve the TLS secret ---
+# cert-manager owns distributed-tls once the public certificate is issued
+# (scripts/bootstrap/deploy-cert-manager.sh): keep it. On a rebuild, restore the
+# copy deploy-cloudflare-dns-tls.sh saved, so SSO verifies from the start and
+# cert-manager adopts it instead of ordering a new one. The local-CA cert is the
+# last resort until the public one is issued.
+PUBLIC_SNAPSHOT="$TLS_DIR/public-tls-secret.json"
+public_snapshot_is_current() {
+    [[ -s "$PUBLIC_SNAPSHOT" ]] || return 1
+    jq -r '.data["tls.crt"]' "$PUBLIC_SNAPSHOT" | base64 -d 2>/dev/null \
+        | openssl x509 -noout -checkend $((7 * 86400)) >/dev/null 2>&1
+}
 if [[ "$(kubectl get secret distributed-tls -n "$KGATEWAY_NAMESPACE" \
     -o jsonpath='{.metadata.annotations.cert-manager\.io/certificate-name}' 2>/dev/null)" == "distributed-tls" ]]; then
     echo "Preserving cert-manager TLS secret in $KGATEWAY_NAMESPACE..."
+elif command -v jq >/dev/null 2>&1 && public_snapshot_is_current; then
+    echo "Restoring the saved Let's Encrypt certificate ($PUBLIC_SNAPSHOT)..."
+    jq '.metadata.namespace = "'"$KGATEWAY_NAMESPACE"'"' "$PUBLIC_SNAPSHOT" \
+        | kubectl apply --server-side --force-conflicts -f -
 else
-    echo "Creating local-fallback TLS secret in $KGATEWAY_NAMESPACE..."
+    echo "Creating local-fallback TLS secret in $KGATEWAY_NAMESPACE (the public cert replaces it)..."
     kubectl create secret tls distributed-tls \
         --cert="$TLS_CERT" \
         --key="$TLS_KEY" \
         --namespace "$KGATEWAY_NAMESPACE" \
-        --dry-run=client -o yaml | kubectl apply -f -
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
 fi
 
 # --- Create Gateway ---

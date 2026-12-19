@@ -25,6 +25,8 @@
 # Env (optional, for local secret seeding):
 #   OPENAI_API_KEY   inherited by the kagent seeder (scripts/bootstrap/deploy-kagent.sh)
 #                    to seed kagent-local-vault when the kagent ApplicationSet is active.
+#   CLOUDFLARE_API_TOKEN  inherited by the cert-manager seeder (kind): public gateway
+#                    certificate (scripts/bootstrap/deploy-cert-manager.sh).
 #   SEED_ONLY=1      skip applying the ApplicationSets (only seed local secrets).
 #   CNPG_ONLY=1      kind: run ONLY the CNPG generation/restore step, then exit.
 #                    scripts/bootstrap/deploy-argo-cd.sh starts this in the
@@ -179,7 +181,7 @@ fi
 # A seeder failure warns but never aborts the handover — re-run that product's
 # seeder once its namespace exists.
 SEED_PRODUCTS=()
-for product in rustfs substrate kagent kafka opensearch polaris spark monitoring jaeger agentregistry; do
+for product in cert-manager rustfs substrate kagent kafka opensearch polaris spark monitoring jaeger agentregistry; do
   asfile="${ENVIRONMENT}-${product}.yaml"
   if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile" && [[ -f "$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh" ]]; then
     SEED_PRODUCTS+=("$product")

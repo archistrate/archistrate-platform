@@ -267,14 +267,12 @@ cluster:
           secretKeyRef:
             name: opensearch-dashboards-oidc
             key: COOKIE_PASSWORD
-      # KIND ONLY: iam.kind.archistrate.dev is fronted by kgateway's self-signed dev cert, so
-      # the server-side OIDC discovery/token calls cannot chain-verify it (same
-      # trade-off as Argo CD's oidc.tls.insecure.skip.verify and kagent's
-      # ssl-insecure-skip-verify). This only changes Node's DEFAULT; the
-      # Dashboards -> OpenSearch client sets verification explicitly (full,
-      # platform CA below). Remove in dev/prod.
+      # Server-side OIDC discovery/token calls to iam.kind.archistrate.dev verify its
+      # Let's Encrypt certificate against Node's bundled roots (Node's default, made
+      # explicit). The Dashboards -> OpenSearch client sets verification separately
+      # (full, platform CA below).
       - name: NODE_TLS_REJECT_UNAUTHORIZED
-        value: "0"
+        value: "1"
     # Platform CA bundle (trust-manager -> ConfigMap platform-ca-bundle).
     additionalVolumes:
       - name: platform-ca

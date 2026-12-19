@@ -26,8 +26,8 @@ In scope:
 Out of scope:
 * Vulnerabilities in upstream products (Argo CD, Keycloak, kagent, …). Report those upstream. If our *configuration*
   makes an upstream issue exploitable, that is in scope.
-* The **kind** environment's deliberately weak local settings: self-signed certificates,
-  `oidc.tls.insecure.skip.verify`, seeded test users and local dev secrets. They are documented, kind-only, and never
+* The **kind** environment's deliberately weak local settings: the per-machine local CA fallback for the
+  gateway certificate, seeded test users and local dev secrets. They are documented, kind-only, and never
   used in `dev` or `prod` (see [AUTH.md §6](infrastructure/AUTH.md#6-kind-vs-devprod) and §8). A path by which one of
   them could reach `dev`/`prod` **is** in scope.
 * Known gaps already listed in [AUTH.md §7](infrastructure/AUTH.md#7-known-gaps--hardening-backlog).

@@ -25,7 +25,7 @@ your own user, M2M clients, agents), see [IDENTITIES.md](IDENTITIES.md).
 | **Direct grant** (`DIRECT_GRANT`) | Username/password → token. Only enabled on M2M test clients for CLI token tests. |
 | **JWKS validation** | A resource server verifies a JWT's signature locally with Keycloak's public keys (`/protocol/openid-connect/certs`) and checks `iss` — no call to Keycloak per request. |
 | **`groups` claim** | Two sources: Argo CD's client has a **group-membership mapper** (group names). Product clients can't declare mappers, so they request the built-in **`microprofile-jwt`** scope, whose `groups` claim carries **realm roles** (made visible via `scopeMappings`). |
-| **Split-horizon `iam.kind.archistrate.dev`** | Tokens carry `iss = https://iam.kind.archistrate.dev/realms/platform` (Keycloak's public URL). On the host `/etc/hosts` → kgateway; in-cluster a CoreDNS rewrite → kgateway Service ([kind/scripts/deploy-kgateway.sh](../kind/scripts/deploy-kgateway.sh)). JWKS fetches use the in-cluster `keycloak-service:8080` directly. |
+| **Split-horizon `iam.kind.archistrate.dev`** | Tokens carry `iss = https://iam.kind.archistrate.dev/realms/platform` (Keycloak's public URL). On the LAN, public DNS (`*.kind.archistrate.dev`, DNS only) or `/etc/hosts` → kgateway; in-cluster a CoreDNS rewrite → kgateway Service ([kind/scripts/deploy-kgateway.sh](../kind/scripts/deploy-kgateway.sh)). JWKS fetches use the in-cluster `keycloak-service:8080` directly. |
 | **Static key** | A long-lived access key + secret key (an IAM user's credentials). It must be stored and distributed (vault → ESO → Secret) and works for whoever holds it until someone rotates it. See §4.12. |
 | **Web identity** (IRSA / Pod Identity) | No stored secret: the pod presents its short-lived, kubelet-rotated Kubernetes ServiceAccount token to STS (`AssumeRoleWithWebIdentity`) and gets **1h temporary** credentials scoped to that ServiceAccount. EKS Pod Identity in dev/prod; RustFS STS + an admission policy on kind. See §4.12. |
 
@@ -1117,15 +1117,15 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
 | Concern | kind | dev / prod |
 | --- | --- | --- |
 | Issuer | `https://iam.kind.archistrate.dev/realms/platform` | `https://iam.dev.example.com/...` / `https://iam.example.com/...` |
-| Edge TLS | signed by a per-machine local CA (`deploy-kgateway.sh`; browsers trust it via `use-cluster.sh trust-ca`), apps set `insecure/skip-verify` for the issuer | CA-signed; no skip-verify |
+| Edge TLS | Let's Encrypt wildcard via DNS-01 ([deploy-cloudflare-dns-tls.sh](../kind/scripts/deploy-cloudflare-dns-tls.sh)); issued by the bootstrap (`scripts/bootstrap/deploy-cert-manager.sh`) and restored from a saved copy on rebuilds; a per-machine local CA (`deploy-kgateway.sh`, `use-cluster.sh trust-ca`) serves only until it's issued. OIDC clients verify the issuer (no skip-verify) | CA-signed; no skip-verify |
 | In-cluster issuer resolution | CoreDNS rewrite `iam.kind.archistrate.dev` → kgateway | real DNS |
 | Client / proxy secrets | inline `change-me-*` or ESO over `*-local-vault` | ESO from AWS Secrets Manager `archistrate-<env>/<product>` |
 | Users | seeded `platform-admin` (admin group of every product), `limited-user` (agentgateway UI only); personal users from an untracked script ([IDENTITIES.md](IDENTITIES.md)) | none seeded — federate a corporate IdP into groups |
 | JWKS fetch | in-cluster `keycloak-service:8080` (HTTP) | same (public JWKS optional once CA trusted) |
 | Cloud identity | n/a | EKS Pod Identity |
 | OpenSearch SA-JWT issuer | `https://kubernetes.default.svc.cluster.local`, JWKS via API server + issuer-discovery binding | EKS public OIDC issuer (no binding) |
-| OpenSearch Dashboards OIDC TLS | `NODE_TLS_REJECT_UNAUTHORIZED=0` (self-signed `iam.kind.archistrate.dev`; Dashboards→OpenSearch still verified) | removed |
-| Grafana OIDC TLS | `tls_skip_verify_insecure: true` (self-signed `iam.kind.archistrate.dev`) | `false` |
+| OpenSearch Dashboards OIDC TLS | verified (`NODE_TLS_REJECT_UNAUTHORIZED=1`, Node's bundled roots) | verified |
+| Grafana OIDC TLS | `tls_skip_verify_insecure: false` | `false` |
 | Alert delivery | Alertmanager default (null) receiver | in-cluster Alertmanager → SNS via Pod Identity (AMP/AMG off) |
 | Internal TLS | cert-manager `platform-internal-ca` | same (prod: consider an external KMS/Private CA issuer) |
 | NetworkPolicy enforcement | kindnet | VPC CNI with `enableNetworkPolicy` |

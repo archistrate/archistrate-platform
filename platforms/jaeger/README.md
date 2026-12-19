@@ -330,7 +330,7 @@ the fallback if Prometheus is ever removed.
 | Sampling at roots | 100% | 10% | 10% |
 | Retention / shards | 3d / 1+1 | 7d / 1+1 | 14d / 3+1 |
 | Hostname | `jaeger.kind.archistrate.dev` (`/etc/hosts`, gateway cert SAN) | `jaeger.dev.example.com` | `jaeger.example.com` |
-| Keycloak TLS | oauth2-proxy `ssl-insecure-skip-verify` (self-signed `iam.kind.archistrate.dev`) | verified | verified |
+| Keycloak TLS | verified (Let's Encrypt gateway cert) | verified | verified |
 | Secrets | `jaeger-local-vault` (seeded by `scripts/bootstrap/deploy-jaeger.sh`) | AWS SM `archistrate-dev/jaeger` | AWS SM `archistrate-prod/jaeger` |
 | Terraform | — | ECR repo `jaeger` only (no IAM: storage is in-cluster) | same |
 

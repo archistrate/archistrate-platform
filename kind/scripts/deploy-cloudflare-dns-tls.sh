@@ -7,9 +7,12 @@
 #   2. Stores the token as Secret cert-manager/cloudflare-dns-api-token.
 #   3. Applies public-tls.yaml (ClusterIssuer letsencrypt-dns01-cloudflare + the
 #      gateway Certificate) and waits for the certificate.
+#   4. Saves the issued Secret to $TLS_DIR/public-tls-secret.json, so the next
+#      rebuild's deploy-kgateway.sh starts on it (no new order: Let's Encrypt
+#      allows 5 identical certificates per week).
 #
-# Run after the cert-manager tier is Healthy, and again after a kind rebuild
-# (deploy-kgateway.sh starts the gateway on the local-CA fallback cert).
+# The kind bootstrap runs this through scripts/bootstrap/deploy-cert-manager.sh
+# once cert-manager is up. OIDC clients verify the gateway cert, so SSO needs it.
 #
 # Cloudflare API token (My Profile > API Tokens > Create Custom Token):
 #   Permissions:    Zone / DNS / Edit  and  Zone / Zone / Read
@@ -17,7 +20,10 @@
 #
 # Usage:
 #   CLOUDFLARE_API_TOKEN=... kind/scripts/deploy-cloudflare-dns-tls.sh
-#   KIND_REMOTE_IP  LAN IP the wildcard points at [192.168.1.47]
+#   CLOUDFLARE_API_TOKEN=... kind/scripts/deploy-cloudflare-dns-tls.sh --check   # token only, no cluster
+#   KIND_REMOTE_IP         LAN IP the wildcard points at [192.168.1.47]
+#   TLS_DIR                where the Secret snapshot is saved [~/.local/state/archistrate/tls]
+#   CERT_MANAGER_TIMEOUT   seconds to wait for cert-manager's webhook [900]
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -26,16 +32,18 @@ LAN_IP="${KIND_REMOTE_IP:-192.168.1.47}"
 ZONE_NAME="archistrate.dev"
 DNS_NAME="*.kind.${ZONE_NAME}"
 CF_API="https://api.cloudflare.com/client/v4"
+TLS_DIR="${TLS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls}"
+SNAPSHOT="$TLS_DIR/public-tls-secret.json"
+CHECK_ONLY=""
+[[ "${1:-}" == "--check" ]] && CHECK_ONLY=1
 
 if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
-    echo "Error: CLOUDFLARE_API_TOKEN is not set (see the header for the token's permissions)." >&2
+    echo "Error: CLOUDFLARE_API_TOKEN is not set (see kind/scripts/deploy-cloudflare-dns-tls.sh for its permissions)." >&2
     exit 1
 fi
-for cmd in curl jq kubectl; do
+for cmd in curl jq; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "Error: $cmd is required." >&2; exit 1; }
 done
-kubectl get crd clusterissuers.cert-manager.io >/dev/null 2>&1 \
-    || { echo "Error: cert-manager is not installed yet (wait for the kind-cert-manager tier)." >&2; exit 1; }
 
 cf() {  # <method> <path> [json-body]; the token never reaches argv or the output
     local args=(--silent --show-error -X "$1" -H @- -H "Content-Type: application/json")
@@ -44,8 +52,8 @@ cf() {  # <method> <path> [json-body]; the token never reaches argv or the outpu
 }
 
 check() {  # <json> <what>
-    if [[ "$(jq -r '.success' <<<"$1")" != "true" ]]; then
-        echo "Error: Cloudflare $2 failed: $(jq -c '.errors' <<<"$1")" >&2
+    if [[ "$(jq -r '.success' <<<"$1" 2>/dev/null)" != "true" ]]; then
+        echo "Error: Cloudflare $2 failed: $(jq -c '.errors' <<<"$1" 2>/dev/null || echo "$1")" >&2
         exit 1
     fi
 }
@@ -56,8 +64,26 @@ zone_id="$(jq -r '.result[0].id // empty' <<<"$resp")"
 [[ -n "$zone_id" ]] || { echo "Error: the token cannot see zone ${ZONE_NAME}." >&2; exit 1; }
 
 resp="$(cf GET "/zones/${zone_id}/dns_records?type=A&name=${DNS_NAME}")"
-check "$resp" "DNS record lookup"
+check "$resp" "DNS record lookup (needs Zone / DNS / Edit)"
 record_id="$(jq -r '.result[0].id // empty' <<<"$resp")"
+
+if [[ -n "$CHECK_ONLY" ]]; then
+    echo "Cloudflare token OK (zone ${ZONE_NAME} visible, DNS records readable)."
+    exit 0
+fi
+
+command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required." >&2; exit 1; }
+echo "Waiting for cert-manager (CRDs + webhook, up to ${CERT_MANAGER_TIMEOUT:-900}s)..."
+deadline=$((SECONDS + ${CERT_MANAGER_TIMEOUT:-900}))
+until kubectl get crd clusterissuers.cert-manager.io >/dev/null 2>&1 \
+    && kubectl -n cert-manager wait deployment/cert-manager-webhook --for=condition=Available --timeout=5s >/dev/null 2>&1; do
+    if (( SECONDS >= deadline )); then
+        echo "Error: cert-manager is not ready (is the kind-cert-manager tier synced?)." >&2
+        exit 1
+    fi
+    sleep 10
+done
+
 payload="$(jq -cn --arg name "$DNS_NAME" --arg ip "$LAN_IP" \
     '{type: "A", name: $name, content: $ip, ttl: 1, proxied: false, comment: "kind gateway (LAN only)"}')"
 if [[ -n "$record_id" ]]; then
@@ -73,13 +99,23 @@ printf '%s' "$CLOUDFLARE_API_TOKEN" | kubectl create secret generic cloudflare-d
     --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >/dev/null
 echo "Stored Secret cert-manager/cloudflare-dns-api-token"
 
-kubectl apply -f "$SCRIPT_DIR/public-tls.yaml"
-echo "Waiting for Certificate kgateway-system/distributed-tls (DNS-01 takes 1-3 minutes)..."
-if ! kubectl wait certificate/distributed-tls -n kgateway-system --for=condition=Ready --timeout=300s; then
+# The webhook can report Available a few seconds before it serves admission calls.
+for attempt in 1 2 3 4 5 6; do
+    kubectl apply -f "$SCRIPT_DIR/public-tls.yaml" && break
+    [[ $attempt == 6 ]] && exit 1
+    sleep 10
+done
+echo "Waiting for Certificate kgateway-system/distributed-tls (a new order takes 1-3 minutes)..."
+if ! kubectl wait certificate/distributed-tls -n kgateway-system --for=condition=Ready --timeout=600s; then
     kubectl get challenges -n kgateway-system -o wide >&2 || true
     exit 1
 fi
 kubectl get secret distributed-tls -n kgateway-system -o jsonpath='{.data.tls\.crt}' | base64 -d \
     | openssl x509 -noout -issuer -enddate
-echo "Done. Re-run scripts/bootstrap/deploy-substrate.sh and deploy-rustfs.sh once so their"
-echo "OIDC trust bundles include the Let's Encrypt roots (kind/certs/letsencrypt-roots.pem)."
+
+mkdir -p "$TLS_DIR" && chmod 700 "$TLS_DIR"
+(umask 077 && kubectl get secret distributed-tls -n kgateway-system -o json | jq '
+    del(.metadata.uid, .metadata.resourceVersion, .metadata.creationTimestamp, .metadata.managedFields,
+        .metadata.ownerReferences, .metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"])' \
+    > "$SNAPSHOT")
+echo "Saved $SNAPSHOT (deploy-kgateway.sh restores it on the next rebuild)."

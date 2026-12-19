@@ -250,7 +250,7 @@ The actor route needs a running substrate; check it with the sample Agent
 | Secrets | `agentregistry-local-vault` seeded by `scripts/bootstrap/deploy-agentregistry.sh` | AWS SM `archistrate-<env>/agentregistry` (`oidc-client-secret`, `cookie-secret`) |
 | Database | 1 instance, local PV `/opt/agentregistry-db-data/instance-1` (worker 1), Barman → RustFS | 2 (dev) / 3 (prod) instances on gp3, PDB, no backups yet (like every dev/prod CNPG DB) |
 | Server / proxy | 1 / 1 replica | 2 / 2 replicas, zone spread, proxy PDB |
-| oauth2-proxy TLS to Keycloak | `ssl-insecure-skip-verify` (self-signed edge) | verified |
+| oauth2-proxy TLS to Keycloak | verified (Let's Encrypt edge) | verified |
 | IAM | — | none (no AWS API calls) |
 
 ## 11. Operations

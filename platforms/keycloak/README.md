@@ -273,10 +273,10 @@ on the host, so in-cluster resolution is provided by a **CoreDNS `rewrite`**
 (`distributed-gateway.kgateway-system.svc.cluster.local`). Two related kind-only
 settings complete the loop:
 
-- **TLS trust:** the gateway serves a dev cert signed by a per-machine local CA
-  (`deploy-kgateway.sh`, not in git) that pods do not trust, so `oidc.tls.insecure.skip.verify: "true"` is set in
-  [bootstrap/values.yaml](../../infrastructure/environments/kind/bootstrap/values.yaml)
-  (use a CA-signed cert / `oidc.config` `rootCA` in dev/prod).
+- **TLS trust:** the gateway serves a Let's Encrypt certificate
+  ([deploy-cert-manager.sh](../../scripts/bootstrap/deploy-cert-manager.sh)), so Argo CD verifies the
+  issuer with its system roots (`oidc.tls.insecure.skip.verify: "false"` in
+  [bootstrap/values.yaml](../../infrastructure/environments/kind/bootstrap/values.yaml)).
 - **Scopes:** Argo CD requests `openid profile email`; the `groups` claim is
   emitted by the `argocd` client's dedicated group mapper. The realm import must
   **not** override the realm's built-in default client scopes (doing so drops

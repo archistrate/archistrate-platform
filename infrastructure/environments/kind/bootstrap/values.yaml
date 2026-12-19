@@ -164,12 +164,10 @@ argo-cd:
       # break glass: keep the local `admin` account enabled for emergency access
       admin.enabled: true
       url: "https://cd.argo.kind.archistrate.dev"
-      # KIND ONLY: the OIDC issuer (iam.kind.archistrate.dev) is fronted by kgateway with a
-      # dev cert from a per-machine local CA (deploy-kgateway.sh, not in git) that
-      # pods do not trust, so argocd-server cannot chain-verify it. Skip OIDC provider cert
-      # verification for local dev. In dev/prod use a real CA-signed cert (or
-      # pin it via oidc.config `rootCA`) and remove this.
-      oidc.tls.insecure.skip.verify: "true"
+      # The OIDC issuer (iam.kind.archistrate.dev) is served by kgateway with a Let's Encrypt
+      # certificate (scripts/bootstrap/deploy-cert-manager.sh), so argocd-server verifies it
+      # against its system CA bundle.
+      oidc.tls.insecure.skip.verify: "false"
       oidc.config: |
         name: Keycloak
         issuer: https://iam.kind.archistrate.dev/realms/platform

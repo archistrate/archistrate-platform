@@ -108,9 +108,6 @@ spec:
               value: "true"
             - name: OAUTH2_PROXY_UPSTREAM_TIMEOUT
               value: 60s
-            # KIND ONLY: iam.kind.archistrate.dev uses the self-signed kgateway dev cert.
-            - name: OAUTH2_PROXY_SSL_INSECURE_SKIP_VERIFY
-              value: "true"
             - name: OAUTH2_PROXY_CLIENT_ID
               valueFrom: { secretKeyRef: { name: agentregistry-oauth2-proxy, key: client-id } }
             - name: OAUTH2_PROXY_CLIENT_SECRET

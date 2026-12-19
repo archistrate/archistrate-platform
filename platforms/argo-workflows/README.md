@@ -337,7 +337,7 @@ user gets **no access**, the same model as Argo CD (`argocd-admins` /
 | --- | --- | --- |
 | Issuer | `https://iam.kind.archistrate.dev/realms/platform` (CoreDNS rewrite in-cluster) | `https://iam.dev.example.com/realms/platform` / `https://iam.example.com/realms/platform` |
 | UI | `https://workflows.argo.kind.archistrate.dev/argo-workflows` | `https://workflows.dev.example.com/argo-workflows` / `https://workflows.example.com/argo-workflows` |
-| TLS | `insecureSkipVerify: true` (self-signed kgateway cert) | CA-signed, `insecureSkipVerify: false` |
+| TLS | Let's Encrypt gateway cert, `insecureSkipVerify: false` | CA-signed, `insecureSkipVerify: false` |
 | Client secret | local dev `Secret`s (`change-me-argo-workflows-oidc-client-secret`) in both namespaces — must match | ESO from AWS Secrets Manager `archistrate-<env>/argo-workflows` key `oidc-client-secret` into **both** `argo-workflows-oidc-client` (keycloak) and `argo-server-sso` |
 | Test user | `platform-admin` / `change-me-platform-admin` (member of `argo-workflows-admins`) | federate/assign real users to `argo-workflows-admins` |
 

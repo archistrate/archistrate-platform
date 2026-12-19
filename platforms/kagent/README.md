@@ -201,8 +201,8 @@ issuer Argo CD uses), using the chart's bundled **oauth2-proxy** subchart.
   secrets always match. Swap the SecretStore to a real vault in dev/prod.
 - **Issuer / DNS** — `https://iam.kind.archistrate.dev/realms/platform`, resolved in-cluster by
   the CoreDNS `iam.kind.archistrate.dev` rewrite (wired by
-  [deploy-kgateway.sh](../../kind/scripts/deploy-kgateway.sh)); `ssl-insecure-skip-verify`
-  is set for the kind self-signed dev cert (same as Argo CD SSO).
+  [deploy-kgateway.sh](../../kind/scripts/deploy-kgateway.sh)); oauth2-proxy verifies the gateway's
+  Let's Encrypt certificate (no `ssl-insecure-skip-verify`).
 - **Exposure** — [networking.yaml](../../infrastructure/environments/kind/kagent/manifests/networking.yaml)
   publishes `https://kagent.kind.archistrate.dev` at the shared kgateway and 301-redirects HTTP
   to HTTPS; the route lives in `kagent-system` (same namespace as the oauth2-proxy

@@ -11,6 +11,13 @@ if [[ -z "${ARGOCD_REPO_TOKEN:-}" && "${ARGOCD_REPO_PUBLIC:-0}" != "1" ]]; then
     exit 1
 fi
 
+# SSO verifies the gateway's public certificate, which the cert-manager seeder
+# issues with this token. Check it against Cloudflare before deleting anything.
+"$SCRIPT_DIR/deploy-cloudflare-dns-tls.sh" --check || {
+    echo "Error: export a working CLOUDFLARE_API_TOKEN (see kind/scripts/deploy-cloudflare-dns-tls.sh)." >&2
+    exit 1
+}
+
 # Catch placeholders (e.g. a pasted `…`) before the old cluster is deleted: a bad
 # token otherwise only surfaces ~20 min later as a GHCR 403 / ImagePullBackOff.
 check_token() {

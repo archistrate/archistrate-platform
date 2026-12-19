@@ -37,9 +37,9 @@ environments/dev/
 | Storage | static local-path PVs pinned to workers | **gp3** EBS, dynamically provisioned (Retain for roots of trust) |
 | Image registry | GHCR mirror (`ghcr.io/archistrate/images/...`) | **ECR** (`<account>.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/...`) |
 | Image pull auth | kubelet `config.json` | node IAM role (`AmazonEC2ContainerRegistryReadOnly`) |
-| Hostnames | `*.kind.archistrate.dev` + `/etc/hosts` | `*.dev.example.com` (Route53 + ACM/CA-signed TLS) |
-| Argo CD OIDC | self-signed dev cert (`insecure.skip.verify`) | CA-signed cert, no skip-verify |
-| Argo Workflows SSO | local dev client secret, `insecureSkipVerify: true` | client secret from AWS SM via ESO, CA-signed cert |
+| Hostnames | `*.kind.archistrate.dev` (Cloudflare DNS only → LAN IP, or `/etc/hosts`) | `*.dev.example.com` (Route53 + ACM/CA-signed TLS) |
+| Argo CD OIDC | Let's Encrypt cert, verified | CA-signed cert, no skip-verify |
+| Argo Workflows SSO | local dev client secret, Let's Encrypt cert verified | client secret from AWS SM via ESO, CA-signed cert |
 | Argo Workflows artifacts | none | **S3** (`archistrate-dev-argo-workflows-artifacts`) via EKS Pod Identity |
 | OpenSearch placement | one node per kind worker | dedicated tainted node group `opensearch` (Terraform), 3 dedicated cluster managers + 3 data nodes across 3 AZs, zone awareness |
 | OpenSearch snapshots | none | **S3** (`archistrate-dev-opensearch-snapshots`) via EKS Pod Identity + SM policy (daily, 14d) |

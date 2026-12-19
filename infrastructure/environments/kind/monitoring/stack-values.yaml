@@ -222,8 +222,8 @@ grafana:
       auto_login: true
       use_pkce: true
       use_refresh_token: true
-      # KIND ONLY: iam.kind.archistrate.dev is served with kgateway's self-signed dev cert.
-      tls_skip_verify_insecure: true
+      # iam.kind.archistrate.dev serves a Let's Encrypt certificate; verified against system roots.
+      tls_skip_verify_insecure: false
     unified_alerting:
       enabled: true
       ha_peers: kube-prometheus-stack-grafana-headless.monitoring.svc.cluster.local:9094

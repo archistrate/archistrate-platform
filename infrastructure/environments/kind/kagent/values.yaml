@@ -214,8 +214,6 @@ oauth2-proxy:
     skip-auth-route: "^/(health|login)$"
     skip-auth-regex: "^/(login|assets/|env-config\\.js|logo-.*\\.png|favicon\\.ico).*$"
     custom-templates-dir: "/templates"
-    # KIND ONLY: iam.kind.archistrate.dev is fronted by a self-signed dev cert. Remove in dev/prod.
-    ssl-insecure-skip-verify: true
     # microprofile-jwt carries realm roles in `groups`; only kagent-user may sign in.
     scope: "openid profile email microprofile-jwt"
     oidc-groups-claim: groups

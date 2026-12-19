@@ -197,8 +197,8 @@ server:
     issuerAlias: ""
     customGroupClaimName: groups
     userInfoPath: ""
-    # KIND ONLY: iam.kind.archistrate.dev is served with kgateway's self-signed dev cert.
-    insecureSkipVerify: true
+    # iam.kind.archistrate.dev serves a Let's Encrypt certificate; verified against system roots.
+    insecureSkipVerify: false
     filterGroupsRegex: []
   httproute:
     # -- HTTPRoute for the Argo Workflows server (Gateway API).

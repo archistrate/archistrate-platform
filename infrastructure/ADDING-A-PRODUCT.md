@@ -875,8 +875,8 @@ JWT (mode `Strict`). Two split-horizon-aware settings matter:
 - **jwks.remote.url** is where the gateway *fetches* keys — point it at the
   **in-cluster** Keycloak Service over plain HTTP
   (`http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs`)
-  to avoid both the self-signed kgateway dev cert and the split-horizon DNS
-  rewrite. In dev/prod use the real CA-signed public JWKS URL.
+  so key fetches don't depend on the gateway certificate (local-CA fallback on
+  a fresh kind rebuild) or the split-horizon DNS rewrite. In dev/prod use the real CA-signed public JWKS URL.
 
 `jwtAuthentication` **removes the validated token** before forwarding. If the
 backend needs it too (e.g. kagent's controller in `trusted-proxy` mode, an MCP
@@ -1419,7 +1419,7 @@ product — e.g. [`environments/dev/keycloak`](environments/dev/keycloak) — an
 | **Image pull auth** | node kubelet `config.json` (GHCR) | **node IAM role** `AmazonEC2ContainerRegistryReadOnly` — so **drop `imagePullSecrets`** entirely |
 | **Storage** | static local PVs + `no-provisioner` StorageClass pinned to kind workers | **dynamic gp3** via the AWS EBS CSI addon — a dedicated `<product>-gp3-retain` StorageClass (`provisioner: ebs.csi.aws.com`, `reclaimPolicy: Retain`, `encrypted: "true"`), **no static PVs** |
 | **Secrets (ESO)** | per-namespace `kubernetes`-provider `SecretStore` over an in-cluster mock vault, seeded by a `deploy-<product>.sh` script | the **shared `aws-secrets-manager` `ClusterSecretStore`** (AWS Secrets Manager via **EKS Pod Identity**). `ExternalSecret`s reference it **directly** — **no per-namespace `ServiceAccount` / reader `Role` / `SecretStore`**. Store one JSON secret `archistrate-dev/<product>` and address keys with `remoteRef.property` |
-| **Hostnames** | `*.kind.archistrate.dev` + `/etc/hosts` + self-signed kgateway cert | real `*.dev.example.com` (Route53) + CA-signed ACM/cert-manager TLS. Keep the **same kgateway** `HTTPRoute`/`TLSRoute` shape; only the `hostnames` change (drop `ssl-insecure-skip-verify`, OIDC `tls.insecure.skip.verify`) |
+| **Hostnames** | `*.kind.archistrate.dev` (Cloudflare DNS only → LAN IP, or `/etc/hosts`) + Let's Encrypt kgateway cert (local-CA fallback); OIDC clients verify it | real `*.dev.example.com` (Route53) + CA-signed ACM/cert-manager TLS. Keep the **same kgateway** `HTTPRoute`/`TLSRoute` shape; only the `hostnames` change |
 | **Replicas / resources** | single-node footprint | HA counts + real requests/limits (multi-node/multi-AZ anti-affinity) |
 | **AWS API access** | n/a | if the product's controller calls an AWS API (Secrets Manager, S3, Route53…), add a **Pod Identity role** for its ServiceAccount in Terraform — see below |
 | **Dedicated nodes** (optional) | kind workers | memory/IO-heavy stateful tiers get their own Terraform node group with `labels` + `taints` (`modules/eks` `node_groups`); the workload adds the matching `nodeSelector` + `tolerations` and a zone `topologySpreadConstraints` (e.g. OpenSearch: `workload=opensearch`, `dedicated=opensearch:NoSchedule`) |

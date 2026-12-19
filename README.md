@@ -86,20 +86,21 @@ Where it's going (an event backbone, governance and human-in-the-loop, an agenti
 
 | Environment | State |
 |---|---|
-| `kind` | Running: every tier Synced/Healthy on a 4-node arm64 cluster, with SSO, continuous database backups and a RAG agent |
+| `kind` | Running: every tier Synced/Healthy on a 4-node arm64 cluster, with SSO, continuous database backups and a RAG agent. `*.kind.archistrate.dev` resolves on the LAN and the gateway serves a publicly trusted Let's Encrypt certificate; a Cloudflare Tunnel publishes selected hostnames for inbound webhooks |
 | `dev` (EKS) | Manifests and Terraform written and validated in CI. First cloud bring-up is roadmap Phase D |
 | `prod` (EKS) | Placeholder, migrated to the `dev` shape when needed |
 
 ## Quick start (kind)
 
 Needs Docker with a generous VM (12+ CPUs, 40–48 GB RAM, 200+ GB disk for all tiers) and the CLIs from
-[scripts/prereqs/](scripts/prereqs/README.md) (`kind`, `kubectl`, `helm`, `yq`).
+[scripts/prereqs/](scripts/prereqs/README.md) (`kind`, `kubectl`, `helm`, `yq`), plus `jq` (built into macOS 15+).
 
 ```bash
 export GHCR_USER=<github-user>
 export GHCR_TOKEN=<PAT with read:packages>                 # node-level pull auth for the GHCR mirrors
 export ARGOCD_REPO_TOKEN=<fine-grained, Contents: read>    # Argo CD's credential for this repo
 export OPENAI_API_KEY=<key>                                # LLM egress for agents
+export CLOUDFLARE_API_TOKEN=<token>                        # public gateway cert (DNS-01); permissions in kind/scripts/deploy-cloudflare-dns-tls.sh
 
 kind/scripts/deploy-kind-argocd.sh     # create the cluster, install Argo CD, apply the ApplicationSets
 kubectl -n argocd get applications     # watch it converge (20–40 min)
@@ -107,6 +108,13 @@ kubectl -n argocd get applications     # watch it converge (20–40 min)
 cp scripts/local/identities.example.sh scripts/local/identities.sh   # then edit; gitignored
 scripts/local/identities.sh            # your users and clients in Keycloak; re-run after every rebuild
 ```
+
+The bootstrap checks the Cloudflare token before it deletes anything, then issues the gateway's Let's Encrypt
+certificate and publishes the `*.kind.archistrate.dev` DNS record once cert-manager is up. Every SSO client verifies
+that certificate. The issued certificate is saved under `~/.local/state/archistrate/tls/` and restored on the next
+rebuild, so rebuilds don't order a new one (Let's Encrypt allows 5 identical certificates a week). Until it's issued,
+the gateway serves a cert from a per-machine local CA (`kind/scripts/use-cluster.sh trust-ca`). For inbound
+webhooks, also run `CLOUDFLARE_TUNNEL_TOKEN=<token> kind/scripts/deploy-cloudflare-tunnel.sh`.
 
 To deploy a subset of products, set `applicationSets.include` in
 [environments/kind/bootstrap/values.yaml](infrastructure/environments/kind/bootstrap/values.yaml)

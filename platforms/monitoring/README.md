@@ -81,7 +81,7 @@ dashboard ConfigMaps are inert without Grafana. See §2 "Switching modes". The r
 | Prometheus | 1 replica, 7d, emptyDir | HA pair (2 replicas, hard anti-affinity), gp3 PVCs (dev 15d/50Gi, prod 30d/100Gi), `cluster` external label |
 | Alertmanager | 1 replica, default (null) receiver | 2 / 3 replicas, gp3, routes to the KMS-encrypted SNS topic `archistrate-<env>-alerts` (SigV4 via EKS Pod Identity role `archistrate-<env>-alertmanager`) |
 | Grafana DB | 1 instance, local PV on `distributed-cluster-worker` | 1 instance, gp3 (raise `instances` + `enablePDB` for HA) |
-| Keycloak TLS | `tls_skip_verify_insecure` (self-signed gateway cert) | verified (CA-signed) |
+| Keycloak TLS | verified (Let's Encrypt gateway cert) | verified (CA-signed) |
 | Secrets | `monitoring-local-vault` (seeded by `scripts/bootstrap/deploy-monitoring.sh`) | AWS SM `archistrate-<env>/monitoring` |
 | Not scraped | etcd, controller-manager, scheduler, kube-proxy (bound to 127.0.0.1 on kind; EKS control plane is managed) | same |
 

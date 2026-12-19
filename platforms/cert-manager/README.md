@@ -28,7 +28,7 @@ Legend: ✅ implemented · 🧪 verified on a throwaway kind cluster · 📦 del
 | Platform internal CA (`platform-internal-ca`, ECDSA P-256, 10y) | 🧪 | 📦 | 📦 | in-cluster self-signed root (internal trust domain) |
 | CA bundle distribution (`Bundle platform-ca-bundle`) | 🧪 | 📦 | 📦 | synced to labelled namespaces |
 | Argo CD health for `Bundle` (Lua) | ✅ | ✅ | ✅ | Certificates/Issuers use Argo CD built-ins |
-| **Deferred**: ACME (Let's Encrypt) / Route53 DNS-01 or ACM for public gateway certs | ⏸ | ⏸ | ⏸ | kgateway still uses the self-signed kind cert / ACM in dev/prod (terraform/TODO.md) |
+| ACME (Let's Encrypt) DNS-01 for the public gateway cert | ✅ | ⏸ | ⏸ | kind: Cloudflare DNS-01, script-applied ([public-tls.yaml](../../kind/scripts/public-tls.yaml)); dev/prod: ACM or Route53 DNS-01 (terraform/TODO.md) |
 | **Deferred**: CA private key in an external KMS/Vault issuer (e.g. AWS Private CA issuer) | ⏸ | ⏸ | ⏸ | prod hardening |
 | Metrics scraping | ✅ | 📦 | 📦 | the monitoring tier owns the `cert-manager` ServiceMonitor (`<env>/monitoring/manifests/servicemonitors.yaml`, HTTP :9402, no auth) — cert-manager syncs before the Prometheus Operator CRDs exist, so its chart ServiceMonitor stays off |
 

@@ -69,9 +69,9 @@ ingress:
 tls:
   enabled: true
   existingSecret: rustfs-tls
-  # Outbound trust: the kgateway dev cert (https://iam.kind.archistrate.dev, Keycloak) + the
-  # cluster CA (Kubernetes API server, workload STS). Secret rustfs-oidc-ca is
-  # seeded by scripts/bootstrap/deploy-rustfs.sh from both.
+  # Outbound trust: the gateway cert of https://iam.kind.archistrate.dev (Keycloak; Let's
+  # Encrypt roots + the local kind CA fallback) + the cluster CA (Kubernetes API server,
+  # workload STS). Secret rustfs-oidc-ca is seeded by scripts/bootstrap/deploy-rustfs.sh.
   trustSecret: rustfs-oidc-ca
 
 # Keycloak OIDC for the console. Discovery, JWKS and the token exchange go to
