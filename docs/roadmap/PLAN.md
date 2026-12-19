@@ -1180,7 +1180,9 @@ hostname move alone touches ~200 files) · R · deps: 0.1b · (can run in parall
     and every web UI logs in through Keycloak
   * the owner's Mac rebuild (Let's Encrypt, RustFS restore, integrations) still reaches all apps Synced/Healthy
 
-**0.8c Make the repos public** · S · E (human-led flip) · deps: 0.8a, 0.8b
+**0.8c Make the repos public** · S · E (human-led flip) · deps: 0.8a, 0.8b, the owner's trademark filing
+* *Owner gate (2026-12-19):* not before the USPTO intent-to-use application for "Archistrate" is filed (serial number
+  received). Until then the repos, GHCR packages and quickstart stay private; 0.8b and other private work continue.
 * *Gates (from the 0.8a audit):*
   * Restrict the Cloudflare Tunnel to the webhook path. Today it targets the shared gateway, so hostname-less routes
     are internet-reachable, and the mock-OAuth signing key becomes public with the repo. Nothing trusts mock-OAuth
@@ -1188,8 +1190,6 @@ hostname move alone touches ~200 files) · R · deps: 0.1b · (can run in parall
   * Keep the `kagent/claude-harness` mirror private (it bundles the proprietary Claude Code CLI; ADR 0007).
   * When secret scanning flags the dead OpenAI key in `docs/kagent.md` history (2026-03-14, #4), close the alert as
     revoked (OpenAI already rejects it). History is not rewritten (0.8a handoff).
-* *Optional, not a gate:* file a USPTO intent-to-use application for "Archistrate" before the flip for the earliest
-  priority date (™ use needs no registration).
 * *Tasks:* make the GHCR packages public (except the private ones above), then `archistrate-platform` (and the workloads repo if E.0 created it).
   Turn on secret scanning with push protection, Dependabot alerts and private vulnerability reporting. Check that the
   README renders, the quickstart works from the public repo without tokens, and the heat map shows the history (§1.2).
@@ -1977,9 +1977,9 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.6a | done (2026-12-13) | merged as #133 (branch `se3/0.6-arm64-readiness`). 0.6 split (hostname move → 0.6b). arm64 audit: 63/63 upstream sources, 67/67 GHCR mirrors and 77/77 node images are arm64; gVisor actors run on arm64. `mirror-images.sh` now rejects single-arch sources and copies with `skopeo --all`; `build-images.sh` defaults to multi-arch. Docker Desktop kept ([ADR 0006](../adr/0006-mac-container-vm.md)); kind scripts are macOS-safe. Mac clone `origin` verified (0.4 carry-over). See [handoffs/0.6a.md](handoffs/0.6a.md). |
 | 0.6b | done (2026-12-18) | merged as #134 (branch `se3/0.6b-kind-hostnames`). `*.local` → `*.kind.archistrate.dev`; a per-machine local CA (name-constrained) signs the gateway cert, trusted via `use-cluster.sh trust-ca`. Mac rebuilt from the branch at 40 GiB: 140/140 Synced/Healthy, zero `exec format error`/`ImagePullBackOff`, all 6 DBs restored from RustFS, and a full Keycloak login works on all 10 web UIs. Fixed on the way: CNPG generations lost on the revision switch (new `cnpg-backups.sh reapply`), Substrate and RustFS trust seeding (broken since 0.3a), `ARGOCD_TARGET_REVISION` branch pinning, realm sync of `argocd` client URLs after a DB restore, and an early check for placeholder tokens. See [handoffs/0.6b.md](handoffs/0.6b.md). |
 | 0.7 | done (2026-12-18) | #136 and #138 (#138 also carried the docs of the closed #137). `*.kind.archistrate.dev` A → Mac LAN IP (DNS only); Let's Encrypt wildcard on the gateway via Cloudflare DNS-01, issued by the bootstrap (new `deploy-cert-manager.sh` seeder; the token is checked before the cluster is deleted) and restored from a saved copy on rebuilds. All 8 kind OIDC clients now verify TLS (no skip-verify). Cloudflare Tunnel serves `github-webhooks.archistrate.dev`; token rotated. GitHub org domain verified. Open: point the tunnel route at the webhook receiver once it exists. See [handoffs/0.7.md](handoffs/0.7.md). |
-| 0.8a | in progress (2026-12-19) | branch `se3/0.8a-license`, uncommitted. 0.8 split into 0.8a/b/c (quickstart before the public flip). [ADR 0007](../adr/0007-licensing.md) (Apache-2.0) accepted; NOTICE, THIRD_PARTY_NOTICES, TRADEMARKS, CONTRIBUTING (DCO). History scan: 0 verified secrets (one dead OpenAI key in #4, not rewritten). 0.8c gates added. See [handoffs/0.8a.md](handoffs/0.8a.md). |
+| 0.8a | done (2026-12-19) | merged as #140 (branch `se3/0.8a-license`). 0.8 split into 0.8a/b/c (portable quickstart before the public flip). [ADR 0007](../adr/0007-licensing.md) accepted: Apache-2.0 (docs too), DCO, `TRADEMARKS.md`; workloads license decided at E.0. `NOTICE` + `THIRD_PARTY_NOTICES.md` (26 charts, 64 mirrored + 4 built images; Grafana AGPL unmodified; `claude-harness` mirror stays private). History scan of all refs: 0 verified secrets (one dead OpenAI key in #4, not rewritten). 0.8c gates added. See [handoffs/0.8a.md](handoffs/0.8a.md). |
 | 0.8b | not started | portable kind quickstart + `distributed` → `archistrate` rename |
-| 0.8c | not started | public flip + security features |
+| 0.8c | not started | public flip + security features. Postponed until the owner files the USPTO intent-to-use application (owner gate, 2026-12-19). |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
