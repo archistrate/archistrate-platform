@@ -269,16 +269,24 @@ cluster:
             key: COOKIE_PASSWORD
       # Server-side OIDC discovery/token calls to iam.kind.archistrate.dev verify its
       # Let's Encrypt certificate against Node's bundled roots (Node's default, made
-      # explicit). The Dashboards -> OpenSearch client sets verification separately
-      # (full, platform CA below).
+      # explicit), or its local-CA certificate against the local kind CA that
+      # NODE_EXTRA_CA_CERTS adds. The Dashboards -> OpenSearch client sets
+      # verification separately (full, platform CA below).
       - name: NODE_TLS_REJECT_UNAUTHORIZED
         value: "1"
-    # Platform CA bundle (trust-manager -> ConfigMap platform-ca-bundle).
+      - name: NODE_EXTRA_CA_CERTS
+        value: /usr/share/opensearch-dashboards/config/gateway-ca/ca.crt
+    # Platform CA bundle (trust-manager -> ConfigMap platform-ca-bundle) and the
+    # local kind CA (trust-manager -> ConfigMap kind-gateway-ca).
     additionalVolumes:
       - name: platform-ca
         path: /usr/share/opensearch-dashboards/config/platform-ca
         configMap:
           name: platform-ca-bundle
+      - name: gateway-ca
+        path: /usr/share/opensearch-dashboards/config/gateway-ca
+        configMap:
+          name: kind-gateway-ca
     additionalConfig:
       # Verify the OpenSearch node cert against the platform CA (operator
       # default is verificationMode: none).

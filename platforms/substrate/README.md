@@ -356,12 +356,13 @@ only through kubelet credential-provider exec plugins.
   the ECR mirror.
 - **kind:** nodes have no plugin, so actor images are pulled **anonymously**.
   kubelet's own GHCR auth (`/var/lib/kubelet/config.json`) does not apply to
-  atelet. The kind harness images are pinned by digest to the GHCR mirror, and
-  these three packages must be **public** (GitHub → package → Package settings
-  → Change visibility):
-  - `ghcr.io/archistrate/images/golang-adk`
-  - `ghcr.io/archistrate/images/kagent-claude-harness`
-  - `ghcr.io/archistrate/images/kagent-codex-harness`
+  atelet. The kind harness images are pinned by digest, and must be public
+  (GitHub → package → Package settings → Change visibility):
+  - `ghcr.io/archistrate/images/golang-adk` (GHCR mirror)
+  - `ghcr.io/archistrate/images/kagent-codex-harness` (GHCR mirror)
+  - `ghcr.io/kagent-dev/kagent/claude-harness` (upstream, same digest as the
+    mirror: it bundles the proprietary Claude Code CLI, so the
+    `kagent-claude-harness` mirror must not be public; ADR 0007)
 
   Every other mirrored image is pulled by the kubelet and stays private.
 

@@ -53,14 +53,6 @@ if [[ -z "${KUBECONFIG:-}" ]]; then
 fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
-# --- /etc/hosts: History Server + Spark Connect via the shared kgateway -------
-for HOST in spark.kind.archistrate.dev spark-connect.kind.archistrate.dev; do
-  if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
-    echo "Adding '127.0.0.1   ${HOST}' to /etc/hosts..."
-    echo "127.0.0.1   ${HOST}" | sudo tee -a /etc/hosts > /dev/null
-  fi
-done
-
 # Wait for the namespace, then restore its saved local vaults (seed-namespace.sh).
 # shellcheck source=scripts/bootstrap/seed-namespace.sh
 source "$(dirname "${BASH_SOURCE[0]}")/seed-namespace.sh"

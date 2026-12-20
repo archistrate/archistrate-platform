@@ -82,6 +82,10 @@ spec:
               valueFrom: { secretKeyRef: { name: jaeger-oauth2-proxy, key: client-secret } }
             - name: OAUTH2_PROXY_COOKIE_SECRET
               valueFrom: { secretKeyRef: { name: jaeger-oauth2-proxy, key: cookie-secret } }
+            # Also trust the per-machine local kind CA, which signs the gateway certificate
+            # when there is no Let's Encrypt one (trust-manager Bundle kind-gateway-ca).
+            - name: SSL_CERT_DIR
+              value: /etc/ssl/certs:/etc/archistrate/gateway-ca
           ports:
             - name: http
               containerPort: 4180
@@ -99,6 +103,14 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: gateway-ca
+              mountPath: /etc/archistrate/gateway-ca
+              readOnly: true
+      volumes:
+        - name: gateway-ca
+          configMap:
+            name: kind-gateway-ca
 ---
 apiVersion: v1
 kind: Service

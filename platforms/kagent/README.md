@@ -202,7 +202,8 @@ issuer Argo CD uses), using the chart's bundled **oauth2-proxy** subchart.
 - **Issuer / DNS** — `https://iam.kind.archistrate.dev/realms/platform`, resolved in-cluster by
   the CoreDNS `iam.kind.archistrate.dev` rewrite (wired by
   [deploy-kgateway.sh](../../kind/scripts/deploy-kgateway.sh)); oauth2-proxy verifies the gateway's
-  Let's Encrypt certificate (no `ssl-insecure-skip-verify`).
+  Let's Encrypt or local-CA certificate (no `ssl-insecure-skip-verify`; the local CA comes from the
+  trust-manager Bundle `kind-gateway-ca` via `SSL_CERT_DIR`).
 - **Exposure** — [networking.yaml](../../infrastructure/environments/kind/kagent/manifests/networking.yaml)
   publishes `https://kagent.kind.archistrate.dev` at the shared kgateway and 301-redirects HTTP
   to HTTPS; the route lives in `kagent-system` (same namespace as the oauth2-proxy

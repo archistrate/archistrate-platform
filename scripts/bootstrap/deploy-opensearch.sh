@@ -38,8 +38,7 @@ NAMESPACE="opensearch"
 VAULT="opensearch-local-vault"
 
 # dev/prod (EKS) read AWS Secrets Manager; deploy-applicationsets.sh calls every
-# active product's seeder, so this must be a no-op there (no mock vault, no
-# /etc/hosts entry on the operator's workstation).
+# active product's seeder, so this must be a no-op there (no mock vault).
 if [[ "$ENVIRONMENT" != "kind" ]]; then
   echo "==> opensearch [$ENVIRONMENT]: nothing to seed — secrets come from AWS Secrets Manager"
   echo "    entry archistrate-${ENVIRONMENT}/opensearch (keys: environments/${ENVIRONMENT}/opensearch/manifests/external-secrets.yaml)."
@@ -62,13 +61,6 @@ else
   echo "Error: no valid kubeconfig with a current context was found."; exit 1
 fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
-
-# --- /etc/hosts: Dashboards via the shared kgateway (127.0.0.1) -------------
-HOST="opensearch.kind.archistrate.dev"
-if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
-  echo "Adding '127.0.0.1   ${HOST}' to /etc/hosts..."
-  echo "127.0.0.1   ${HOST}" | sudo tee -a /etc/hosts > /dev/null
-fi
 
 # Wait for the namespace, then restore its saved local vaults (seed-namespace.sh).
 # shellcheck source=scripts/bootstrap/seed-namespace.sh

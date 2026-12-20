@@ -1168,17 +1168,42 @@ hostname move alone touches ~200 files) · R · deps: 0.1b · (can run in parall
   * **Owner profile** lives tracked in `senglehardt/devenv` (non-secret settings only: remote IP, include list,
     feature flags). It sources tokens from an untracked file or a secret manager; no secret is committed to either
     repo.
+* *Split (2026-12-19, owner):* 0.8b1 builds the stranger path and verifies it on the Mac; 0.8b2 renames and
+  rebuilds the owner's cluster. Owner decisions: the **full set** is the stranger default (about 21 GiB in use on
+  the Mac; Kafka and OpenSearch use about 4 GiB each), and opting out of tiers must be obvious. Until 0.8c, the
+  "no owner tokens" check may still use the access-only `ARGOCD_REPO_TOKEN` and a GHCR read token.
+* *Findings that changed the design:* `kind-integrations` is cross-tier wiring (the RustFS Keycloak client and the
+  LLM egress secrets), not owner-only, so the stranger include list keeps it. No owner-only tier exists, so
+  `values-owner.yaml` became a generic layering hook (`BOOTSTRAP_VALUES_EXTRA`) that also carries a stranger's
+  opt-outs. The `images/kagent-claude-harness` GHCR mirror is **public** today, although ADR 0007 requires it to
+  be private: kind's atelet pulls harness images anonymously. kind now pulls Claude from upstream (same digest).
+
+**0.8b1 Stranger defaults and `quickstart.sh`** · L · R · deps: 0.8a
 * *Tasks:*
-  * `kind/scripts/quickstart.sh`: prerequisite and resource check → create kind → bootstrap with stranger defaults →
-    `trust-ca` → print URLs and the seeded login. `QUICKSTART.md` (linked from the README) with hardware needs,
-    troubleshooting and teardown.
-  * Rename `distributed-cluster` → `archistrate` (kind cluster, contexts, node names pinned by local PVs) and
-    `distributed-gateway` / `distributed-tls` → `archistrate-gateway` / `archistrate-tls`, in one rebuild.
+  * Every in-cluster OIDC client trusts the per-machine local CA: `deploy-kgateway.sh` seeds Secret
+    `cert-manager/kind-gateway-ca`; a trust-manager Bundle copies it to every namespace (Argo CD's copy comes
+    from `deploy-argo-cd.sh`, because Argo CD starts first). Go clients add it with
+    `SSL_CERT_DIR=/etc/ssl/certs:/etc/archistrate/gateway-ca`, Dashboards with `NODE_EXTRA_CA_CERTS`.
+  * Owner tokens become optional: without `CLOUDFLARE_API_TOKEN` the gateway keeps the local-CA certificate (the
+    owner profile sets `KIND_PUBLIC_TLS=1` to require it); OpenAI stays optional; Claude comes from upstream.
+  * One managed `/etc/hosts` block (`kind/scripts/lib-hosts.sh`, shared with `use-cluster.sh`) replaces the
+    seeders' ad-hoc `sudo tee -a` lines.
+  * `kind/scripts/quickstart.sh`: prerequisite and resource check, `--without <tier>` (cascades to the tiers that
+    need it) → create kind → bootstrap with stranger defaults → hosts block + `trust-ca` → resolution check → print
+    URLs and the seeded login; `teardown`. `QUICKSTART.md` (linked from the README) with hardware needs, the
+    opt-out table, troubleshooting and teardown.
   * Owner profile in devenv (moves the `192.168.1.47` defaults out of the platform scripts).
-* *Done when:*
-  * a clean machine (or a fresh Docker context) with no owner tokens deploys the platform with `quickstart.sh`,
-    and every web UI logs in through Keycloak
-  * the owner's Mac rebuild (Let's Encrypt, RustFS restore, integrations) still reaches all apps Synced/Healthy
+* *Done when:* the Mac, rebuilt from the branch with a fresh clone and state directory and only the repo and GHCR
+  tokens, deploys the platform with `quickstart.sh`, and every web UI logs in through Keycloak using the local
+  CA. The Mac can't prompt for `sudo` here, so the hosts block and `trust-ca` are verified from the workstation.
+
+**0.8b2 `distributed` → `archistrate` rename and owner rebuild** · M · R · deps: 0.8b1
+* *Context pack:* this step, the 0.8b1 handoff, `kind/`, `scripts/bootstrap/`.
+* *Tasks:* rename `distributed-cluster` → `archistrate` (kind cluster, contexts, node names pinned by local PVs) and
+  `distributed-gateway` / `distributed-tls` → `archistrate-gateway` / `archistrate-tls`, then rebuild the Mac
+  once with the owner profile.
+* *Done when:* the owner's Mac rebuild (Let's Encrypt, RustFS restore, integrations) reaches all apps
+  Synced/Healthy, and SSO works on every web UI.
 
 **0.8c Make the repos public** · S · E (human-led flip) · deps: 0.8a, 0.8b, the owner's trademark filing
 * *Owner gate (2026-12-19):* not before the USPTO intent-to-use application for "Archistrate" is filed (serial number
@@ -1188,6 +1213,9 @@ hostname move alone touches ~200 files) · R · deps: 0.1b · (can run in parall
     are internet-reachable, and the mock-OAuth signing key becomes public with the repo. Nothing trusts mock-OAuth
     tokens today; keep it that way, or rotate the key out of Git first.
   * Keep the `kagent/claude-harness` mirror private (it bundles the proprietary Claude Code CLI; ADR 0007).
+    `images/kagent-claude-harness` was found **public** in 0.8b1 (kind's atelet needed anonymous pulls); kind now
+    pulls Claude from upstream. A public package can't be made private again, so delete it (owner, deferred
+    2026-12-19), and check that a re-mirrored copy comes back private.
   * When secret scanning flags the dead OpenAI key in `docs/kagent.md` history (2026-03-14, #4), close the alert as
     revoked (OpenAI already rejects it). History is not rewritten (0.8a handoff).
 * *Tasks:* make the GHCR packages public (except the private ones above), then `archistrate-platform` (and the workloads repo if E.0 created it).
@@ -1978,7 +2006,8 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.6b | done (2026-12-18) | merged as #134 (branch `se3/0.6b-kind-hostnames`). `*.local` → `*.kind.archistrate.dev`; a per-machine local CA (name-constrained) signs the gateway cert, trusted via `use-cluster.sh trust-ca`. Mac rebuilt from the branch at 40 GiB: 140/140 Synced/Healthy, zero `exec format error`/`ImagePullBackOff`, all 6 DBs restored from RustFS, and a full Keycloak login works on all 10 web UIs. Fixed on the way: CNPG generations lost on the revision switch (new `cnpg-backups.sh reapply`), Substrate and RustFS trust seeding (broken since 0.3a), `ARGOCD_TARGET_REVISION` branch pinning, realm sync of `argocd` client URLs after a DB restore, and an early check for placeholder tokens. See [handoffs/0.6b.md](handoffs/0.6b.md). |
 | 0.7 | done (2026-12-18) | #136 and #138 (#138 also carried the docs of the closed #137). `*.kind.archistrate.dev` A → Mac LAN IP (DNS only); Let's Encrypt wildcard on the gateway via Cloudflare DNS-01, issued by the bootstrap (new `deploy-cert-manager.sh` seeder; the token is checked before the cluster is deleted) and restored from a saved copy on rebuilds. All 8 kind OIDC clients now verify TLS (no skip-verify). Cloudflare Tunnel serves `github-webhooks.archistrate.dev`; token rotated. GitHub org domain verified. Open: point the tunnel route at the webhook receiver once it exists. See [handoffs/0.7.md](handoffs/0.7.md). |
 | 0.8a | done (2026-12-19) | merged as #140 (branch `se3/0.8a-license`). 0.8 split into 0.8a/b/c (portable quickstart before the public flip). [ADR 0007](../adr/0007-licensing.md) accepted: Apache-2.0 (docs too), DCO, `TRADEMARKS.md`; workloads license decided at E.0. `NOTICE` + `THIRD_PARTY_NOTICES.md` (26 charts, 64 mirrored + 4 built images; Grafana AGPL unmodified; `claude-harness` mirror stays private). History scan of all refs: 0 verified secrets (one dead OpenAI key in #4, not rewritten). 0.8c gates added. See [handoffs/0.8a.md](handoffs/0.8a.md). |
-| 0.8b | not started | portable kind quickstart + `distributed` → `archistrate` rename |
+| 0.8b1 | done (2026-12-19) | branch `se3/0.8b-quickstart` (not merged). 0.8b split into 0.8b1 / 0.8b2. [`quickstart.sh`](../../kind/scripts/quickstart.sh) + [QUICKSTART.md](../../QUICKSTART.md): full set by default, `--without` cascades. The local CA is trusted in-cluster (trust-manager Bundle `kind-gateway-ca`, 9 OIDC clients); owner tokens are optional; one managed `/etc/hosts` block; the owner profile moved to devenv. Mac, fresh clone with only repo/GHCR tokens: 140/140 Synced/Healthy, Keycloak login on all 10 UIs. The Mac now runs the stranger cluster. See [handoffs/0.8b1.md](handoffs/0.8b1.md). |
+| 0.8b2 | not started | `distributed` → `archistrate` rename + Mac owner rebuild |
 | 0.8c | not started | public flip + security features. Postponed until the owner files the USPTO intent-to-use application (owner gate, 2026-12-19). |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |

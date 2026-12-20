@@ -149,6 +149,19 @@ server:
   # SAs are bound per-namespace, so an all-namespaces list is "not allowed".
   extraArgs:
     - --namespaced
+  # Also trust the per-machine local kind CA, which signs the gateway certificate when
+  # there is no Let's Encrypt one (trust-manager Bundle kind-gateway-ca).
+  extraEnv:
+    - name: SSL_CERT_DIR
+      value: /etc/ssl/certs:/etc/archistrate/gateway-ca
+  volumes:
+    - name: gateway-ca
+      configMap:
+        name: kind-gateway-ca
+  volumeMounts:
+    - name: gateway-ca
+      mountPath: /etc/archistrate/gateway-ca
+      readOnly: true
   resources:
     requests:
       cpu: 100m
@@ -197,7 +210,8 @@ server:
     issuerAlias: ""
     customGroupClaimName: groups
     userInfoPath: ""
-    # iam.kind.archistrate.dev serves a Let's Encrypt certificate; verified against system roots.
+    # iam.kind.archistrate.dev serves a Let's Encrypt or local-CA certificate; verified against
+    # the system roots plus the local CA (SSL_CERT_DIR above).
     insecureSkipVerify: false
     filterGroupsRegex: []
   httproute:

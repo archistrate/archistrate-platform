@@ -7,7 +7,7 @@
 # kind-rustfs ApplicationSet. scripts/argocd/deploy-applicationsets.sh auto-runs
 # this seeder when kind-rustfs.yaml is active, so run it by hand only to (re)seed.
 #
-# It adds rustfs.kind.archistrate.dev to /etc/hosts, WAITS for the prereq wave to create the
+# It WAITS for the prereq wave to create the
 # `rustfs` namespace, then seeds the local mock vault Secrets the
 # ExternalSecrets read (manifests/external-secrets.yaml). Every value is
 # generated ONCE and kept on re-run:
@@ -70,13 +70,6 @@ if [[ -z "${KUBECONFIG:-}" ]]; then
 fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
-# --- /etc/hosts: RustFS console via the shared kgateway (127.0.0.1) ----------
-HOST="rustfs.kind.archistrate.dev"
-if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
-  echo "Adding '127.0.0.1   ${HOST}' to /etc/hosts..."
-  echo "127.0.0.1   ${HOST}" | sudo tee -a /etc/hosts > /dev/null
-fi
-
 # Wait for the namespace, then restore its saved local vaults (seed-namespace.sh).
 # shellcheck source=scripts/bootstrap/seed-namespace.sh
 source "$(dirname "${BASH_SOURCE[0]}")/seed-namespace.sh"
@@ -117,6 +110,32 @@ if [[ "$OLD_TRUST" != "$TRUST" ]]; then
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   # RustFS reads its trust bundle at startup (no-op before it is deployed).
   kubectl -n "$NAMESPACE" rollout restart deployment/rustfs >/dev/null 2>&1 || true
+fi
+
+# RustFS discovers its OIDC provider (the console's Keycloak SSO) only at startup,
+# and it starts in wave 0, before Keycloak's realm exists (discovery -> 404, never
+# retried). Wait for the realm, then restart RustFS once if its discovery failed.
+# Runs in the background during the bootstrap (deploy-applicationsets.sh).
+REALM_WAIT_TIMEOUT="${REALM_WAIT_TIMEOUT:-${NAMESPACE_WAIT_TIMEOUT:-180}}"
+realm_ready() {
+  [[ "$(kubectl -n keycloak get keycloakrealmimport platform-realm \
+      -o jsonpath='{.status.conditions[?(@.type=="Done")].status}' 2>/dev/null)" == True ]] \
+    && [[ "$(kubectl -n keycloak get keycloaks.k8s.keycloak.org keycloak \
+      -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" == True ]]
+}
+echo "==> Waiting for the Keycloak realm 'platform' (console SSO discovery; up to ${REALM_WAIT_TIMEOUT}s)..."
+deadline=$((SECONDS + REALM_WAIT_TIMEOUT))
+until realm_ready; do
+  if ((SECONDS >= deadline)); then
+    echo "    Realm not ready yet; if console SSO fails, re-run this script once Keycloak is up."
+    break
+  fi
+  sleep 15
+done
+if ((SECONDS < deadline)) && kubectl -n "$NAMESPACE" rollout status deployment/rustfs --timeout=600s >/dev/null 2>&1 \
+  && grep -q provider_discovery_failed <<<"$(kubectl -n "$NAMESPACE" logs deployment/rustfs 2>/dev/null)"; then
+  echo "    RustFS started before the realm existed; restarting it so console SSO is discovered."
+  kubectl -n "$NAMESPACE" rollout restart deployment/rustfs >/dev/null
 fi
 
 echo "Done. Argo CD manages rustfs; ExternalSecrets now materialise from the rustfs vault Secrets."

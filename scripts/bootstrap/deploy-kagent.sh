@@ -41,15 +41,6 @@ fi
 
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
 
-# --- /etc/hosts entries so the kgateway HTTPRoutes resolve locally -----------
-# kagent.kind.archistrate.dev served by the shared gateway on 127.0.0.1. Also iam.kind.archistrate.dev.
-HOST="kagent.kind.archistrate.dev"
-if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
-  HOST_ENTRY="127.0.0.1   ${HOST}"
-  echo "Adding '$HOST_ENTRY' to /etc/hosts..."
-  echo "$HOST_ENTRY" | sudo tee -a /etc/hosts > /dev/null
-fi
-
 # The namespace is a GitOps prereq (kagent ApplicationSet, sync-wave "-3"), NOT
 # created here. Wait for Argo CD to create it before seeding the vault Secret.
 # Wait for the namespace, then restore its saved local vaults (seed-namespace.sh).
@@ -66,7 +57,7 @@ kubectl -n "$NAMESPACE" get secret kagent-local-vault >/dev/null 2>&1 \
 # Generate the OIDC client/cookie secrets ONCE and keep them on re-run, so the
 # kagent KeycloakOIDCClient and oauth2-proxy always resolve to matching values.
 seed_if_absent() {
-  kubectl -n "$NAMESPACE" get secret kagent-local-vault -o "jsonpath={.data.$1}" 2>/dev/null | grep -q . \
+  grep -q . <<<"$(kubectl -n "$NAMESPACE" get secret kagent-local-vault -o "jsonpath={.data.$1}" 2>/dev/null)" \
     || kubectl -n "$NAMESPACE" patch secret kagent-local-vault --type merge -p "{\"stringData\":{\"$1\":\"$2\"}}" >/dev/null
 }
 
@@ -75,7 +66,13 @@ if [[ -n "${OPENAI_API_KEY:-}" ]]; then
   kubectl -n "$NAMESPACE" patch secret kagent-local-vault --type merge \
     -p "{\"stringData\":{\"OPENAI_API_KEY\":\"$OPENAI_API_KEY\"}}" >/dev/null
 else
-  echo "==> OPENAI_API_KEY is not set; kagent-openai will remain unavailable until kagent-local-vault is seeded."
+  # A placeholder keeps the OpenAI ExternalSecrets (kagent, agentgateway LLM
+  # egress) syncing, so the kagent tier still starts; OpenAI calls fail until a
+  # real key is seeded. seed_if_absent never replaces a key restored from a
+  # saved local vault.
+  echo "==> OPENAI_API_KEY is not set; seeding a placeholder (OpenAI models stay unavailable until you"
+  echo "    export OPENAI_API_KEY and re-run this script)."
+  seed_if_absent OPENAI_API_KEY "unset-export-OPENAI_API_KEY-and-rerun-deploy-kagent"
 fi
 
 echo "==> Ensuring kagent OIDC client/cookie secrets (generated once)..."
@@ -92,5 +89,5 @@ echo "==> Ensuring kagent database login passwords (generated once)..."
 seed_if_absent kagent-db-owner-password "$(openssl rand -hex 32)"
 seed_if_absent kagent-db-readwrite-password "$(openssl rand -hex 32)"
 
-echo "Done. OPENAI vault seeded; Argo CD manages kagent (namespace/RBAC are GitOps prereqs; image pull auth is node-level)."
+echo "Done. kagent-local-vault seeded; Argo CD manages kagent (namespace/RBAC are GitOps prereqs; image pull auth is node-level)."
 echo "Install/observe: scripts/bootstrap/deploy-argo-cd.sh $ENVIRONMENT"

@@ -1117,15 +1117,15 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
 | Concern | kind | dev / prod |
 | --- | --- | --- |
 | Issuer | `https://iam.kind.archistrate.dev/realms/platform` | `https://iam.dev.example.com/...` / `https://iam.example.com/...` |
-| Edge TLS | Let's Encrypt wildcard via DNS-01 ([deploy-cloudflare-dns-tls.sh](../kind/scripts/deploy-cloudflare-dns-tls.sh)); issued by the bootstrap (`scripts/bootstrap/deploy-cert-manager.sh`) and restored from a saved copy on rebuilds; a per-machine local CA (`deploy-kgateway.sh`, `use-cluster.sh trust-ca`) serves only until it's issued. OIDC clients verify the issuer (no skip-verify) | CA-signed; no skip-verify |
+| Edge TLS | Owner (`CLOUDFLARE_API_TOKEN`): Let's Encrypt wildcard via DNS-01 ([deploy-cloudflare-dns-tls.sh](../kind/scripts/deploy-cloudflare-dns-tls.sh)), issued by the bootstrap (`scripts/bootstrap/deploy-cert-manager.sh`) and restored from a saved copy on rebuilds. Everyone else ([QUICKSTART.md](../QUICKSTART.md)): a per-machine local CA, name-constrained to `kind.archistrate.dev` (`deploy-kgateway.sh`, `use-cluster.sh trust-ca`). OIDC clients verify the issuer (no skip-verify) against the system roots **plus** the local CA (trust-manager Bundle `kind-gateway-ca`) | CA-signed; no skip-verify |
 | In-cluster issuer resolution | CoreDNS rewrite `iam.kind.archistrate.dev` → kgateway | real DNS |
 | Client / proxy secrets | inline `change-me-*` or ESO over `*-local-vault` | ESO from AWS Secrets Manager `archistrate-<env>/<product>` |
 | Users | seeded `platform-admin` (admin group of every product), `limited-user` (agentgateway UI only); personal users from an untracked script ([IDENTITIES.md](IDENTITIES.md)) | none seeded — federate a corporate IdP into groups |
 | JWKS fetch | in-cluster `keycloak-service:8080` (HTTP) | same (public JWKS optional once CA trusted) |
 | Cloud identity | n/a | EKS Pod Identity |
 | OpenSearch SA-JWT issuer | `https://kubernetes.default.svc.cluster.local`, JWKS via API server + issuer-discovery binding | EKS public OIDC issuer (no binding) |
-| OpenSearch Dashboards OIDC TLS | verified (`NODE_TLS_REJECT_UNAUTHORIZED=1`, Node's bundled roots) | verified |
-| Grafana OIDC TLS | `tls_skip_verify_insecure: false` | `false` |
+| OpenSearch Dashboards OIDC TLS | verified (`NODE_TLS_REJECT_UNAUTHORIZED=1`, Node's bundled roots + the local CA via `NODE_EXTRA_CA_CERTS`) | verified |
+| Grafana OIDC TLS | `tls_skip_verify_insecure: false` (system roots + the local CA via `SSL_CERT_DIR`) | `false` |
 | Alert delivery | Alertmanager default (null) receiver | in-cluster Alertmanager → SNS via Pod Identity (AMP/AMG off) |
 | Internal TLS | cert-manager `platform-internal-ca` | same (prod: consider an external KMS/Private CA issuer) |
 | NetworkPolicy enforcement | kindnet | VPC CNI with `enableNetworkPolicy` |

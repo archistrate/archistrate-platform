@@ -7,7 +7,7 @@
 # ApplicationSet. scripts/argocd/deploy-applicationsets.sh auto-runs this seeder
 # when kind-jaeger.yaml is active, so run it by hand only to (re)seed.
 #
-# It adds jaeger.kind.archistrate.dev to /etc/hosts, WAITS for the prereq wave to create the
+# It WAITS for the prereq wave to create the
 # `jaeger` namespace, then seeds the local mock vault (Secret jaeger-local-vault)
 # that the kind ExternalSecrets read (manifests/external-secrets.yaml +
 # keycloak-client.yaml). Every value is generated ONCE and kept on re-run:
@@ -50,13 +50,6 @@ if [[ -z "${KUBECONFIG:-}" ]]; then
   fi
 fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
-
-# --- /etc/hosts: Jaeger UI via the shared kgateway (127.0.0.1) ----------------
-HOST="jaeger.kind.archistrate.dev"
-if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
-  echo "Adding '127.0.0.1   ${HOST}' to /etc/hosts..."
-  echo "127.0.0.1   ${HOST}" | sudo tee -a /etc/hosts > /dev/null
-fi
 
 # Wait for the namespace, then restore its saved local vaults (seed-namespace.sh).
 # shellcheck source=scripts/bootstrap/seed-namespace.sh

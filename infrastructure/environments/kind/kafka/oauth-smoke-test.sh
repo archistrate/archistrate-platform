@@ -10,7 +10,7 @@
 #
 # Requires: kubectl (kind context), docker, openssl. Run from the host.
 # Usage: ./oauth-smoke-test.sh
-#        GATEWAY_IP=192.168.1.47 ./oauth-smoke-test.sh   # kind running on another machine
+#        GATEWAY_IP=<kind host LAN IP> ./oauth-smoke-test.sh   # kind running on another machine
 # ---------------------------------------------------------------------------
 set -euo pipefail
 

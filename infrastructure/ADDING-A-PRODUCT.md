@@ -1389,11 +1389,12 @@ Script folders (by purpose):
 - **True secrets:** if the product needs vault keys / `/etc/hosts` (image pull
   auth is node-level, so NOT pull secrets), add/keep
   `scripts/bootstrap/deploy-<product>.sh` (secret-seeder, modeled on
-  `deploy-kagent.sh`) and run it once after the namespace exists. Do the
-  `/etc/hosts` step first, then wait with `wait_for_seed_namespace` from
-  `scripts/bootstrap/seed-namespace.sh` before writing the vault: the bootstrap
-  runs every seeder in parallel and the helper handles the long wave wait,
-  `SEED_HOSTS_ONLY`, and restoring the namespace's saved kind local vaults.
+  `deploy-kagent.sh`) and run it once after the namespace exists. Wait with
+  `wait_for_seed_namespace` from `scripts/bootstrap/seed-namespace.sh` before
+  writing the vault: the bootstrap runs every seeder in parallel and the helper
+  handles the long wave wait and restoring the namespace's saved kind local
+  vaults. Seeders never edit `/etc/hosts`: add a new gateway hostname to
+  `KIND_HOSTNAMES` in `kind/scripts/lib-hosts.sh` (the managed hosts block).
   Cluster-scoped kinds the product creates (e.g. PersistentVolumes) must be
   allowed in `bootstrap/templates/cluster-rbac.yaml`.
 - **Imperative (optional):** `scripts/manual/deploy-<product>.sh` for a non-GitOps

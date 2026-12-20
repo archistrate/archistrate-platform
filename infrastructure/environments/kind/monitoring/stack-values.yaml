@@ -167,6 +167,16 @@ grafana:
       items:
         - key: ca.crt
           path: ca.crt
+  # Also trust the per-machine local kind CA, which signs the gateway certificate when
+  # there is no Let's Encrypt one (trust-manager Bundle kind-gateway-ca). Not
+  # tls_client_ca: that replaces the system roots.
+  extraConfigmapMounts:
+    - name: gateway-ca
+      mountPath: /etc/archistrate/gateway-ca
+      configMap: kind-gateway-ca
+      readOnly: true
+  env:
+    SSL_CERT_DIR: /etc/ssl/certs:/etc/archistrate/gateway-ca
   resources:
     requests:
       cpu: 50m
@@ -222,7 +232,8 @@ grafana:
       auto_login: true
       use_pkce: true
       use_refresh_token: true
-      # iam.kind.archistrate.dev serves a Let's Encrypt certificate; verified against system roots.
+      # iam.kind.archistrate.dev serves a Let's Encrypt or local-CA certificate; verified against
+      # the system roots plus the local CA (SSL_CERT_DIR above).
       tls_skip_verify_insecure: false
     unified_alerting:
       enabled: true

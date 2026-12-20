@@ -21,14 +21,14 @@
 # Usage:
 #   CLOUDFLARE_API_TOKEN=... kind/scripts/deploy-cloudflare-dns-tls.sh
 #   CLOUDFLARE_API_TOKEN=... kind/scripts/deploy-cloudflare-dns-tls.sh --check   # token only, no cluster
-#   KIND_REMOTE_IP         LAN IP the wildcard points at [192.168.1.47]
+#   KIND_REMOTE_IP         LAN IP the wildcard points at (required; set by the owner profile)
 #   TLS_DIR                where the Secret snapshot is saved [~/.local/state/archistrate/tls]
 #   CERT_MANAGER_TIMEOUT   seconds to wait for cert-manager's webhook [900]
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-LAN_IP="${KIND_REMOTE_IP:-192.168.1.47}"
+LAN_IP="${KIND_REMOTE_IP:-}"
 ZONE_NAME="archistrate.dev"
 DNS_NAME="*.kind.${ZONE_NAME}"
 CF_API="https://api.cloudflare.com/client/v4"
@@ -71,6 +71,7 @@ if [[ -n "$CHECK_ONLY" ]]; then
     echo "Cloudflare token OK (zone ${ZONE_NAME} visible, DNS records readable)."
     exit 0
 fi
+[[ -n "$LAN_IP" ]] || { echo "Error: KIND_REMOTE_IP (the LAN IP ${DNS_NAME} points at) is not set." >&2; exit 1; }
 
 command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required." >&2; exit 1; }
 echo "Waiting for cert-manager (CRDs + webhook, up to ${CERT_MANAGER_TIMEOUT:-900}s)..."

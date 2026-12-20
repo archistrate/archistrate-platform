@@ -92,15 +92,27 @@ Where it's going (an event backbone, governance and human-in-the-loop, an agenti
 
 ## Quick start (kind)
 
-Needs Docker with a generous VM (12+ CPUs, 40–48 GB RAM, 200+ GB disk for all tiers) and the CLIs from
-[scripts/prereqs/](scripts/prereqs/README.md) (`kind`, `kubectl`, `helm`, `yq`), plus `jq` (built into macOS 15+).
+Run the whole platform on your own machine (Docker with 29–40 GiB for every tier, less with fewer):
 
 ```bash
-export GHCR_USER=<github-user>
-export GHCR_TOKEN=<PAT with read:packages>                 # node-level pull auth for the GHCR mirrors
-export ARGOCD_REPO_TOKEN=<fine-grained, Contents: read>    # Argo CD's credential for this repo
-export OPENAI_API_KEY=<key>                                # LLM egress for agents
-export CLOUDFLARE_API_TOKEN=<token>                        # public gateway cert (DNS-01); permissions in kind/scripts/deploy-cloudflare-dns-tls.sh
+kind/scripts/quickstart.sh tiers                 # what each tier costs and needs
+kind/scripts/quickstart.sh up [--without <tiers>]  # create kind, bootstrap Argo CD, trust the local CA, print URLs
+```
+
+No owner tokens are needed: the gateway uses a certificate from a CA generated on your machine, and databases start
+empty. See **[QUICKSTART.md](QUICKSTART.md)** for prerequisites, opting out of tiers, troubleshooting and teardown.
+
+### Owner setup (`archistrate.dev`)
+
+The project owner's rebuilds add a Let's Encrypt gateway certificate, the LAN DNS record and webhooks. The owner
+profile in `senglehardt/devenv` sets the non-secret settings (`KIND_PUBLIC_TLS=1`, `KIND_API_SANS`,
+`KIND_REMOTE_IP`) and loads the tokens from an untracked file:
+
+```bash
+export GHCR_USER=<github-user> GHCR_TOKEN=<PAT with read:packages>   # node-level pull auth for the GHCR mirrors
+export ARGOCD_REPO_TOKEN=<fine-grained, Contents: read>               # Argo CD's credential for this repo
+export OPENAI_API_KEY=<key>                                           # LLM egress for agents
+export CLOUDFLARE_API_TOKEN=<token>   # DNS-01; permissions in kind/scripts/deploy-cloudflare-dns-tls.sh
 
 kind/scripts/deploy-kind-argocd.sh     # create the cluster, install Argo CD, apply the ApplicationSets
 kubectl -n argocd get applications     # watch it converge (20–40 min)
@@ -109,16 +121,16 @@ cp scripts/local/identities.example.sh scripts/local/identities.sh   # then edit
 scripts/local/identities.sh            # your users and clients in Keycloak; re-run after every rebuild
 ```
 
-The bootstrap checks the Cloudflare token before it deletes anything, then issues the gateway's Let's Encrypt
-certificate and publishes the `*.kind.archistrate.dev` DNS record once cert-manager is up. Every SSO client verifies
-that certificate. The issued certificate is saved under `~/.local/state/archistrate/tls/` and restored on the next
-rebuild, so rebuilds don't order a new one (Let's Encrypt allows 5 identical certificates a week). Until it's issued,
-the gateway serves a cert from a per-machine local CA (`kind/scripts/use-cluster.sh trust-ca`). For inbound
-webhooks, also run `CLOUDFLARE_TUNNEL_TOKEN=<token> kind/scripts/deploy-cloudflare-tunnel.sh`.
+With `KIND_PUBLIC_TLS=1` the bootstrap checks the Cloudflare token before it deletes anything, then issues the
+gateway's Let's Encrypt certificate and publishes the `*.kind.archistrate.dev` DNS record once cert-manager is up.
+The issued certificate is saved under `~/.local/state/archistrate/tls/` and restored on the next rebuild, so
+rebuilds don't order a new one (Let's Encrypt allows 5 identical certificates a week). Until it's issued, the
+gateway serves the local-CA certificate, which every SSO client also trusts. For inbound webhooks, also run
+`CLOUDFLARE_TUNNEL_TOKEN=<token> kind/scripts/deploy-cloudflare-tunnel.sh`.
 
-To deploy a subset of products, set `applicationSets.include` in
-[environments/kind/bootstrap/values.yaml](infrastructure/environments/kind/bootstrap/values.yaml)
-(see [bootstrap/README.md](infrastructure/bootstrap/README.md)).
+To deploy a subset of products, use `quickstart.sh up --without`, or layer a values file with
+`applicationSets.include`/`exclude` through `BOOTSTRAP_VALUES_EXTRA` (see
+[bootstrap/README.md](infrastructure/bootstrap/README.md)).
 
 ## Repository layout
 

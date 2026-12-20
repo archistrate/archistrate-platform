@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# kind only: the per-machine local CA that signs the gateway certificate when
+# there is no Let's Encrypt one (no CLOUDFLARE_API_TOKEN, e.g. kind/scripts/
+# quickstart.sh), copied to every namespace as ConfigMap kind-gateway-ca.
+#
+# The CA is generated on each machine, so it can't live in Git:
+# kind/scripts/deploy-kgateway.sh seeds Secret cert-manager/kind-gateway-ca
+# (certificate only) before Argo CD starts. The CA is name-constrained to
+# kind.archistrate.dev, so trusting it in addition to the public roots is safe
+# even where Let's Encrypt serves the gateway.
+#
+# In-cluster OIDC clients of https://iam.kind.archistrate.dev mount the
+# ConfigMap: Go clients add it with SSL_CERT_DIR=/etc/ssl/certs:<mount>
+# (Argo Workflows, Grafana, kagent and the oauth2-proxies), OpenSearch
+# Dashboards with NODE_EXTRA_CA_CERTS. argocd is excluded: Argo CD starts
+# before trust-manager, so scripts/bootstrap/deploy-argo-cd.sh creates its copy.
+# ---------------------------------------------------------------------------
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: kind-gateway-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  sources:
+    - secret:
+        name: kind-gateway-ca
+        key: ca.crt
+  target:
+    configMap:
+      key: ca.crt
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["argocd"]

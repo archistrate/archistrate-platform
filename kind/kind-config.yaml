@@ -24,7 +24,9 @@ nodes:
     apiVersion: kubeadm.k8s.io/v1beta4
     apiServer:
       certSANs:
-        - "192.168.1.47" # Hostname for external access from another computer on same network (en1 IP)
+        # deploy-kind*.sh inserts KIND_API_SANS (e.g. the kind host's LAN IP, for
+        # kubectl from another machine) after this line and removes it afterwards.
+        - "localhost"
       # Advertise the ServiceAccount JWKS at a STABLE in-cluster URL (default:
       # the node IP). RustFS (kind S3 stand-in) trusts this issuer for STS
       # AssumeRoleWithWebIdentity — the kind analog of EKS IRSA — and must

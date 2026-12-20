@@ -183,13 +183,24 @@ elif command -v jq >/dev/null 2>&1 && public_snapshot_is_current; then
     jq '.metadata.namespace = "'"$KGATEWAY_NAMESPACE"'"' "$PUBLIC_SNAPSHOT" \
         | kubectl apply --server-side --force-conflicts -f -
 else
-    echo "Creating local-fallback TLS secret in $KGATEWAY_NAMESPACE (the public cert replaces it)..."
+    echo "Creating the local-CA TLS secret in $KGATEWAY_NAMESPACE (with CLOUDFLARE_API_TOKEN, Let's Encrypt replaces it)..."
     kubectl create secret tls distributed-tls \
         --cert="$TLS_CERT" \
         --key="$TLS_KEY" \
         --namespace "$KGATEWAY_NAMESPACE" \
         --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
 fi
+
+# --- Seed the local CA for in-cluster OIDC clients ---------------------------
+# Certificate only (never ca.key). The trust-manager Bundle kind-gateway-ca
+# (environments/kind/cert-manager/manifests/pki) copies it to every namespace, so
+# OIDC clients verify a local-CA gateway certificate too. The namespace is
+# created here, before the cert-manager tier, which adopts it.
+echo "Seeding the local kind CA certificate (Secret cert-manager/kind-gateway-ca)..."
+kubectl create namespace cert-manager --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl -n cert-manager create secret generic kind-gateway-ca \
+    --from-file=ca.crt="$CA_CERT" \
+    --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >/dev/null
 
 # --- Create Gateway ---
 echo "Creating Gateway distributed-gateway..."

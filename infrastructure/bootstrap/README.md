@@ -14,8 +14,9 @@ scripts/bootstrap/deploy-argo-cd.sh kind
 Argo CD itself is **not** managed by Argo CD: a merged change to `environments/<env>/bootstrap/values.yaml`
 (for example an `argocd-cm` setting) takes effect only when this chart is applied again. Re-run
 `deploy-argo-cd.sh`, or only its `helm upgrade --install argocd infrastructure/bootstrap -n argocd -f
-infrastructure/environments/<env>/bootstrap/values.yaml --wait` step (check the change first: diff
-`helm get manifest argocd -n argocd` against `helm template`).
+infrastructure/environments/<env>/bootstrap/values.yaml --wait` step, adding `-f` for each file in
+`BOOTSTRAP_VALUES_EXTRA` (check the change first: diff `helm get manifest argocd -n argocd` against
+`helm template`).
 
 ## What it renders
 
@@ -65,6 +66,13 @@ each Application's **sources** — `helm` (chart + `$values`) or `path`
 
   Empty/absent `include` = every file under `applicationsets/`. Use
   `applicationSets.exclude` for the inverse.
+- **Per-machine layering:** `BOOTSTRAP_VALUES_EXTRA` (colon-separated values
+  files, last wins) is layered on `values.yaml` by `deploy-argo-cd.sh` and
+  `deploy-applicationsets.sh` alike, so the seeders follow the same subset.
+  `kind/scripts/quickstart.sh up --without <tiers>` writes its opt-outs to
+  `~/.local/state/archistrate/quickstart-values.yaml` this way
+  ([QUICKSTART.md](../../QUICKSTART.md)). Re-run with the same variable: an
+  upgrade without it drops the overlay.
 - **Pick a branch:** each element's `targetRevision` (default `main`), or
   `ARGOCD_TARGET_REVISION=<branch> scripts/bootstrap/deploy-argo-cd.sh kind`
   rewrites them at apply time.

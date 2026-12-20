@@ -31,9 +31,9 @@ objectStore:
   pathStyle: true
 
 # kind nodes have no kubelet credential-provider plugin, so atelet pulls actor
-# images ANONYMOUSLY: the actor images it runs (kagent harness images, pinned
-# to the GHCR mirror in kagent values config.harnessImages) must be PUBLIC GHCR
-# packages — golang-adk, kagent-claude-harness, kagent-codex-harness.
+# images ANONYMOUSLY: the actor images it runs (kagent harness images in kagent
+# values config.harnessImages) must be public — the golang-adk and
+# kagent-codex-harness GHCR mirrors, and Claude's upstream image (ADR 0007).
 
 # OTLP TRACES -> the jaeger tier (jaeger-collector, gRPC). Set in BOTH
 # substrate and substrate-atelet values. The atenet router/egress (an

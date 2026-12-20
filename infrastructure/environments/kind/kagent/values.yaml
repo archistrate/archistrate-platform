@@ -19,9 +19,11 @@
 # The HARNESS RUNTIME (actor) images are pulled by substrate's atelet, NOT the
 # kubelet, and atelet authenticates only through a kubelet credential-provider
 # plugin — kind nodes have none (the kubelet's own /var/lib/kubelet/config.json
-# GHCR auth does not apply). So on kind these three mirror packages MUST be
-# PUBLIC on GHCR (golang-adk, kagent-claude-harness, kagent-codex-harness; see
-# platforms/substrate/README.md). dev/prod pin the same digests in ECR.
+# GHCR auth does not apply). So on kind the harness images MUST be public:
+# golang-adk and kagent-codex-harness from the public GHCR mirror, Claude from
+# its public upstream (it bundles the proprietary Claude Code CLI, so its
+# mirror must not be public; ADR 0007). See platforms/substrate/README.md.
+# dev/prod pin the same digests in ECR.
 # ---------------------------------------------------------------------------
 
 namespaceOverride: "kagent-system"
@@ -67,14 +69,14 @@ ui:
 # Application configuration (ControllerConfig schema, rendered to
 # /etc/kagent/controller.yaml).
 config:
-  # Release catalog pinned to the (PUBLIC) GHCR mirror. `crane copy` preserves
-  # digests, so these equal charts/kagent/files/builtin-harness-images.json
-  # (images/kagent/images.yaml records them) — update all three with every
-  # kagent upgrade.
+  # Release catalog pinned to the (PUBLIC) GHCR mirror, except Claude (upstream,
+  # see above). `crane copy` preserves digests, so these equal
+  # charts/kagent/files/builtin-harness-images.json (images/kagent/images.yaml
+  # records them) — update all three with every kagent upgrade.
   harnessImages:
     release: "1.0.0"
     kagent: "ghcr.io/archistrate/images/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf"
-    claude: "ghcr.io/archistrate/images/kagent-claude-harness@sha256:54629b4e47ad08ab931ae815492d2533f4a3dd6ce007eda06863675afb4f99d2"
+    claude: "ghcr.io/kagent-dev/kagent/claude-harness@sha256:54629b4e47ad08ab931ae815492d2533f4a3dd6ce007eda06863675afb4f99d2"
     codex: "ghcr.io/archistrate/images/kagent-codex-harness@sha256:7da600c1bc342b31bccb281dd9a48c6bdbf33d80a20f89e69128f052858fe9f3"
   server:
     auth:
@@ -199,6 +201,18 @@ oauth2-proxy:
     # everything else (UI, /a2a/, /mcp) goes to the UI nginx.
     - name: UPSTREAM_URL
       value: "http://kagent-ui:8080/,http://agentgateway.agentgateway.svc.cluster.local:8080/api/"
+    # Also trust the per-machine local kind CA, which signs the gateway certificate
+    # when there is no Let's Encrypt one (trust-manager Bundle kind-gateway-ca).
+    - name: SSL_CERT_DIR
+      value: /etc/ssl/certs:/etc/archistrate/gateway-ca
+  extraVolumes:
+    - name: gateway-ca
+      configMap:
+        name: kind-gateway-ca
+  extraVolumeMounts:
+    - name: gateway-ca
+      mountPath: /etc/archistrate/gateway-ca
+      readOnly: true
   extraArgs:
     provider: oidc
     oidc-issuer-url: "$(OIDC_ISSUER_URL)"

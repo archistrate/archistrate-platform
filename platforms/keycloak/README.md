@@ -274,8 +274,9 @@ on the host, so in-cluster resolution is provided by a **CoreDNS `rewrite`**
 settings complete the loop:
 
 - **TLS trust:** the gateway serves a Let's Encrypt certificate
-  ([deploy-cert-manager.sh](../../scripts/bootstrap/deploy-cert-manager.sh)), so Argo CD verifies the
-  issuer with its system roots (`oidc.tls.insecure.skip.verify: "false"` in
+  ([deploy-cert-manager.sh](../../scripts/bootstrap/deploy-cert-manager.sh)) or, without a Cloudflare
+  token, one from the per-machine local CA. Argo CD verifies the issuer with its system roots plus
+  that CA (ConfigMap `kind-gateway-ca`, `SSL_CERT_DIR`; `oidc.tls.insecure.skip.verify: "false"` in
   [bootstrap/values.yaml](../../infrastructure/environments/kind/bootstrap/values.yaml)).
 - **Scopes:** Argo CD requests `openid profile email`; the `groups` claim is
   emitted by the `argocd` client's dedicated group mapper. The realm import must

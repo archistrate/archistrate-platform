@@ -11,12 +11,19 @@ if [[ -z "${ARGOCD_REPO_TOKEN:-}" && "${ARGOCD_REPO_PUBLIC:-0}" != "1" ]]; then
     exit 1
 fi
 
-# SSO verifies the gateway's public certificate, which the cert-manager seeder
-# issues with this token. Check it against Cloudflare before deleting anything.
-"$SCRIPT_DIR/deploy-cloudflare-dns-tls.sh" --check || {
-    echo "Error: export a working CLOUDFLARE_API_TOKEN (see kind/scripts/deploy-cloudflare-dns-tls.sh)." >&2
-    exit 1
-}
+# Gateway TLS: with CLOUDFLARE_API_TOKEN the cert-manager seeder issues a Let's
+# Encrypt certificate (archistrate.dev owner only; KIND_PUBLIC_TLS=1 makes it
+# mandatory). Without it the per-machine local CA signs the gateway cert, and
+# every OIDC client trusts that CA too. Check a given token before deleting anything.
+if [[ -n "${CLOUDFLARE_API_TOKEN:-}" || "${KIND_PUBLIC_TLS:-0}" == "1" ]]; then
+    "$SCRIPT_DIR/deploy-cloudflare-dns-tls.sh" --check || {
+        echo "Error: export a working CLOUDFLARE_API_TOKEN (see kind/scripts/deploy-cloudflare-dns-tls.sh)," >&2
+        echo "       or unset it (and KIND_PUBLIC_TLS) to use the local CA." >&2
+        exit 1
+    }
+else
+    echo "No CLOUDFLARE_API_TOKEN: the gateway uses a certificate from this machine's local CA."
+fi
 
 # Catch placeholders (e.g. a pasted `…`) before the old cluster is deleted: a bad
 # token otherwise only surfaces ~20 min later as a GHCR 403 / ImagePullBackOff.
@@ -55,7 +62,18 @@ fill_mount() {
     sed "${SED_I_NOBAK[@]}" -E "\\|^[[:space:]]*- containerPath: ${cpath}[[:space:]]*\$|{n; s|^([[:space:]]*hostPath:).*|\\1 ${hpath}|;}" "$KINDCONFIG_PATH"
 }
 reset_mounts() {
-    sed "${SED_I_NOBAK[@]}" -E "s|^([[:space:]]*hostPath:).*|\\1|" "$KINDCONFIG_PATH"
+    sed "${SED_I_NOBAK[@]}" -E "s|^([[:space:]]*hostPath:).*|\\1|; /# kind-api-san\$/d" "$KINDCONFIG_PATH"
+}
+# Extra API server SANs from KIND_API_SANS (space-separated; the owner profile
+# sets the kind host's LAN IP), inserted after the committed "localhost" SAN.
+add_api_sans() {
+    local san
+    for san in ${KIND_API_SANS:-}; do
+        [[ "$san" =~ ^[A-Za-z0-9.:-]+$ ]] || { echo "Error: invalid KIND_API_SANS entry: $san" >&2; exit 1; }
+        sed "${SED_I_NOBAK[@]}" -E "/^[[:space:]]*- \"localhost\"\$/a\\
+        - \"$san\" # kind-api-san
+" "$KINDCONFIG_PATH"
+    done
 }
 
 #export KUBECONFIG=~/.kube/config_kind
@@ -63,8 +81,9 @@ export KUBECONFIG="$HOME/.kube/config_kind"
 
 # Persistent data lives inside the repo at archistrate-platform/local_mount (2 dirs up from
 # kind/scripts), bind-mounted into the worker node.
+# Created on first use (a fresh clone has no local_mount yet).
+mkdir -p "$SCRIPT_DIR/../../local_mount"
 LOCAL_MOUNT="$(cd "$SCRIPT_DIR/../../local_mount" && pwd)"
-mkdir -p "$LOCAL_MOUNT"
 # Persistent host dirs bind-mounted into the worker node (see kind-config.yaml
 # extraMounts). These survive `kind delete` + recreate, so Kafka/kagent/
 # JetStream data persist across local cluster restarts.
@@ -183,6 +202,7 @@ docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c "
 
 # Inject all mount hostPaths (keyed by containerPath) before creating the cluster.
 reset_mounts
+add_api_sans
 fill_mount /mnt/kubernetes_local_storage "$LOCAL_MOUNT"
 fill_mount /opt/strimzi-kafka-data/node-0 "$LOCAL_MOUNT/strimzi-kafka-data/node-0"
 fill_mount /opt/strimzi-kafka-data/node-1 "$LOCAL_MOUNT/strimzi-kafka-data/node-1"
@@ -222,8 +242,8 @@ if [[ -n "$GHCR_USER_VAL" && -n "$GHCR_TOKEN_VAL" ]]; then
     fill_mount /var/lib/kubelet/config.json "$GHCR_DOCKER_CONFIG"
     echo "Node registry auth configured for $REG_HOST (kubelet config.json)."
 else
-    echo "WARNING: GHCR_USER/GHCR_TOKEN not set — node registry auth NOT configured."
-    echo "         Private-mirror images will ImagePullBackOff. Export creds and re-run."
+    echo "GHCR_USER/GHCR_TOKEN not set: nodes pull GHCR images anonymously. That works only"
+    echo "  while the mirror packages are public; otherwise pods hit ImagePullBackOff."
 fi
 
 kind create cluster \
@@ -263,7 +283,8 @@ reset_mounts
 # auto-seeds them from your LOCAL env for whichever products have an
 # ApplicationSet in environments/kind/applicationsets/ (no manual step):
 #   * OPENAI_API_KEY vault (kagent)  -> from $OPENAI_API_KEY
-#   * /etc/hosts broker entries (kafka)
+# The gateway hostnames' /etc/hosts block is separate: kind/scripts/quickstart.sh
+# hosts (or use-cluster.sh local); the owner's LAN resolves them via public DNS.
 # Only the postgres vault secret must be filled by hand / a real vault.
 BOOTSTRAP_DIR="$SCRIPT_DIR/../../scripts/bootstrap"
 # Stand up Argo CD + the ApplicationSets (installs the bootstrap Helm chart,
@@ -273,9 +294,9 @@ BOOTSTRAP_DIR="$SCRIPT_DIR/../../scripts/bootstrap"
 echo ""
 echo "kind cluster + kgateway + Argo CD ready."
 echo "Watch:  KUBECONFIG=~/.kube/config_kind kubectl -n argocd get applicationsets,applications"
-echo "Make it the active cluster (kubectl + *.kind.archistrate.dev hosts): $SCRIPT_DIR/use-cluster.sh local"
+echo "Make it the active cluster (kubectl + the /etc/hosts block): $SCRIPT_DIR/use-cluster.sh local"
 
 echo "Configuring Docker container auto-restart policies..."
 CURRENT_CLUSTER=$(kind get clusters | head -n 1)
 docker update --restart unless-stopped $(docker ps -a -q --filter label=io.x-k8s.kind.cluster=${CURRENT_CLUSTER})
-echo "Done! Your cluster will now survive Mac Mini reboots."
+echo "Done! Your cluster will now survive Docker restarts and reboots."

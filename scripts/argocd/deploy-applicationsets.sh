@@ -23,6 +23,8 @@
 #       -> rewrite every element's targetRevision to a pushed branch at apply.
 #
 # Env (optional, for local secret seeding):
+#   BOOTSTRAP_VALUES_EXTRA  extra bootstrap values files (colon-separated) whose
+#                    applicationSets.include/exclude narrow the active tiers.
 #   OPENAI_API_KEY   inherited by the kagent seeder (scripts/bootstrap/deploy-kagent.sh)
 #                    to seed kagent-local-vault when the kagent ApplicationSet is active.
 #   CLOUDFLARE_API_TOKEN  inherited by the cert-manager seeder (kind): public gateway
@@ -79,9 +81,18 @@ echo "Environment : $ENVIRONMENT"
 # Mirror the app-of-applicationsets' directory.include/exclude here so imperative
 # apply AND local secret seeding act on the SAME set of products. Without this,
 # the seeders key off file presence and would seed products the subset excludes.
-BOOTSTRAP_VALUES="$REPO_ROOT/infrastructure/environments/$ENVIRONMENT/bootstrap/values.yaml"
-INCLUDE_GLOB="$(yq -r '.applicationSets.include // ""' "$BOOTSTRAP_VALUES" 2>/dev/null)"
-EXCLUDE_GLOB="$(yq -r '.applicationSets.exclude // ""' "$BOOTSTRAP_VALUES" 2>/dev/null)"
+# BOOTSTRAP_VALUES_EXTRA (colon-separated, last wins) is layered on values.yaml
+# exactly as scripts/bootstrap/deploy-argo-cd.sh layers it (e.g. quickstart opt-outs).
+BOOTSTRAP_VALUES=("$REPO_ROOT/infrastructure/environments/$ENVIRONMENT/bootstrap/values.yaml")
+IFS=: read -r -a _extra <<<"${BOOTSTRAP_VALUES_EXTRA:-}"
+for f in ${_extra[@]+"${_extra[@]}"}; do
+  [[ -z "$f" ]] && continue
+  [[ -f "$f" ]] || { echo "Error: BOOTSTRAP_VALUES_EXTRA file not found: $f"; exit 1; }
+  BOOTSTRAP_VALUES+=("$f")
+done
+merged_value() { yq ea -r ". as \$i ireduce ({}; . * \$i) | $1" "${BOOTSTRAP_VALUES[@]}"; }
+INCLUDE_GLOB="$(merged_value '.applicationSets.include // ""' 2>/dev/null)"
+EXCLUDE_GLOB="$(merged_value '.applicationSets.exclude // ""' 2>/dev/null)"
 [[ "$INCLUDE_GLOB" == "null" ]] && INCLUDE_GLOB=""
 [[ "$EXCLUDE_GLOB" == "null" ]] && EXCLUDE_GLOB=""
 
@@ -164,7 +175,7 @@ fi
 
 # --- Auto-seed per-product "true secrets" via each product's dedicated seeder -
 # Delegate to scripts/bootstrap/deploy-<product>.sh so the seeding logic (vault
-# keys, /etc/hosts, namespace-wait, kind local-vault restore) lives in ONE place
+# keys, namespace-wait, kind local-vault restore) lives in ONE place
 # and can't drift. Run only for products whose ApplicationSet is present AND in
 # the active subset (applicationSets.include/exclude): excluded products are
 # never seeded, and since their prereq namespace is never created, the seeders'
@@ -173,23 +184,17 @@ fi
 #
 # The ApplicationSet waves create each tier only after the earlier tiers are
 # Healthy, and a tier is only Healthy once its vault is seeded. So every seeder
-# must wait for its namespace for as long as the bootstrap takes, all at once:
-#   1. SEED_HOSTS_ONLY=1, one at a time: just the /etc/hosts edits, so sudo
-#      prompts are serial and up front.
-#   2. All seeders in parallel, each waiting up to SEED_NAMESPACE_TIMEOUT for its
-#      namespace, then restoring that namespace's saved vaults (kind) and seeding.
+# runs in parallel, each waiting up to SEED_NAMESPACE_TIMEOUT for its namespace,
+# then restoring that namespace's saved vaults (kind) and seeding. Seeders never
+# edit /etc/hosts (kind/scripts/lib-hosts.sh manages one block for all names).
 # A seeder failure warns but never aborts the handover — re-run that product's
 # seeder once its namespace exists.
 SEED_PRODUCTS=()
-for product in cert-manager rustfs substrate kagent kafka opensearch polaris spark monitoring jaeger agentregistry; do
+for product in cert-manager rustfs substrate kagent opensearch polaris spark monitoring jaeger agentregistry; do
   asfile="${ENVIRONMENT}-${product}.yaml"
   if [[ -f "$APPLICATIONSETS_DIR/$asfile" ]] && is_active "$asfile" && [[ -f "$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh" ]]; then
     SEED_PRODUCTS+=("$product")
   fi
-done
-for product in ${SEED_PRODUCTS[@]+"${SEED_PRODUCTS[@]}"}; do
-  SEED_HOSTS_ONLY=1 bash "$REPO_ROOT/scripts/bootstrap/deploy-${product}.sh" "$ENVIRONMENT" >/dev/null \
-    || echo "==> WARNING: /etc/hosts step of '$product' failed."
 done
 SEED_PIDS=()
 for product in ${SEED_PRODUCTS[@]+"${SEED_PRODUCTS[@]}"}; do

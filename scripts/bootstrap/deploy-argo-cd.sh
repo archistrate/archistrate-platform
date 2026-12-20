@@ -17,7 +17,11 @@
 # are now GitOps sync-wave "-2" prerequisites, NOT script steps).
 #
 #   chart  : infrastructure/bootstrap
-#   values : infrastructure/environments/<env>/bootstrap/values.yaml
+#   values : infrastructure/environments/<env>/bootstrap/values.yaml, then the
+#            files in BOOTSTRAP_VALUES_EXTRA (colon-separated, last wins), e.g.
+#            kind/scripts/quickstart.sh's tier opt-outs or an owner overlay.
+#            Re-run with the same BOOTSTRAP_VALUES_EXTRA: this is an imperative
+#            Helm release, so an upgrade without it drops the overlay.
 #
 # Usage:
 #   scripts/bootstrap/deploy-argo-cd.sh [environment]        # default: kind
@@ -34,9 +38,9 @@
 # Kubeconfig: an exported KUBECONFIG wins (e.g. ~/.kube/config-remote); else
 # ~/.kube/config_kind (kind) or ~/.kube/config.
 # Prereqs: a running cluster + helm/kubectl/yq. For private-mirror image pulls
-# export GHCR_USER + GHCR_TOKEN. The GitOps repo is private, so ARGOCD_REPO_TOKEN
-# (fine-grained, read-only; + optional ARGOCD_REPO_USER) is REQUIRED; the script
-# fails without it. Set ARGOCD_REPO_PUBLIC=1 only for a public repo.
+# export GHCR_USER + GHCR_TOKEN. A private GitOps repo needs ARGOCD_REPO_TOKEN
+# (fine-grained, read-only; + optional ARGOCD_REPO_USER); the script fails
+# without it unless ARGOCD_REPO_PUBLIC=1 (public repo, no credential).
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -54,6 +58,16 @@ done
 command -v helm >/dev/null 2>&1 || { echo "Error: helm is required."; exit 1; }
 command -v kubectl >/dev/null 2>&1 || { echo "Error: kubectl is required."; exit 1; }
 command -v yq >/dev/null 2>&1 || { echo "Error: yq is required."; exit 1; }
+
+VALUES_FILES=("$VALUES_FILE")
+IFS=: read -r -a _extra <<<"${BOOTSTRAP_VALUES_EXTRA:-}"
+for f in ${_extra[@]+"${_extra[@]}"}; do
+  [[ -z "$f" ]] && continue
+  [[ -f "$f" ]] || { echo "Error: BOOTSTRAP_VALUES_EXTRA file not found: $f"; exit 1; }
+  VALUES_FILES+=("$f")
+done
+# A key of the merged bootstrap values (values.yaml + BOOTSTRAP_VALUES_EXTRA).
+merged_value() { yq ea -r ". as \$i ireduce ({}; . * \$i) | $1" "${VALUES_FILES[@]}"; }
 
 # --- kubeconfig selection ---------------------------------------------------
 # An exported KUBECONFIG wins (e.g. ~/.kube/config-remote for a kind cluster on
@@ -78,7 +92,7 @@ kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBE
 TARGET_REVISION="${ARGOCD_TARGET_REVISION:-}"
 
 echo "Environment : $ENVIRONMENT"
-echo "Chart       : $CHART (-f $(basename "$VALUES_FILE"))"
+echo "Chart       : $CHART (-f ${VALUES_FILES[*]})"
 [[ -n "$TARGET_REVISION" ]] && echo "Branch      : $TARGET_REVISION (ARGOCD_TARGET_REVISION override)"
 
 # --- Namespace -------------------------------------------------------------
@@ -87,6 +101,18 @@ echo "Chart       : $CHART (-f $(basename "$VALUES_FILE"))"
 echo "==> Ensuring argocd namespace..."
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 
+# --- kind: local CA trust for argocd-server's OIDC client -------------------
+# argocd-server mounts ConfigMap kind-gateway-ca (bootstrap values) to verify a
+# gateway certificate signed by the local kind CA (no Let's Encrypt). Every
+# other namespace gets it from the trust-manager Bundle, which starts later.
+if [[ "$ENVIRONMENT" == "kind" ]]; then
+  TLS_DIR="${TLS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls}"
+  GATEWAY_CA="${GATEWAY_CA:-$TLS_DIR/ca.crt}"
+  [[ -s "$GATEWAY_CA" ]] || { echo "Error: $GATEWAY_CA not found; run kind/scripts/deploy-kgateway.sh first." >&2; exit 1; }
+  kubectl -n argocd create configmap kind-gateway-ca --from-file=ca.crt="$GATEWAY_CA" \
+    --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >/dev/null
+fi
+
 # --- Git repository credential (private GitOps repo) ------------------------
 # Argo CD must read the repo BEFORE it can sync anything. Bootstrap-tier secret,
 # created out-of-band here from an env var (same as the GHCR pull secret).
@@ -94,7 +120,7 @@ kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 # it syncs as soon as its controller is up. Created after `helm --wait` (which
 # waits for the serial redis-ha StatefulSet), every repo read failed for ~4 min
 # and the first sync waited for the next retry — ~6 min with nothing deploying.
-REPO_URL="${ARGOCD_REPO_URL:-$(yq -r '.global.repoURL // ""' "$VALUES_FILE" 2>/dev/null)}"
+REPO_URL="${ARGOCD_REPO_URL:-$(merged_value '.global.repoURL // ""' 2>/dev/null)}"
 [[ -z "$REPO_URL" || "$REPO_URL" == "null" ]] && REPO_URL="$(yq -r '.global.repoURL // ""' "$CHART/values.yaml" 2>/dev/null)"
 REPO_USER="${ARGOCD_REPO_USER:-git}"
 REPO_TOKEN="${ARGOCD_REPO_TOKEN:-}"
@@ -148,7 +174,8 @@ helm dependency build "$CHART" >/dev/null
 #     ApplicationSet custom resources in the same release. --------------------
 HELM_ARGS=(upgrade --install argocd "$CHART"
   --namespace argocd --create-namespace
-  -f "$VALUES_FILE" --wait --timeout 10m)
+  --wait --timeout 10m)
+for f in "${VALUES_FILES[@]}"; do HELM_ARGS+=(-f "$f"); done
 if [[ -n "$TARGET_REVISION" ]]; then
   HELM_ARGS+=(--set "global.targetRevision=$TARGET_REVISION" --set applicationSets.selfManaged=false)
 fi
@@ -158,32 +185,17 @@ helm "${HELM_ARGS[@]}"
 echo "==> Waiting for argocd-server..."
 kubectl -n argocd rollout status deploy/argocd-server --timeout=300s
 
-# --- /etc/hosts entries so the kgateway HTTPRoutes resolve locally -----------
-# Argo CD (cd.argo.kind.archistrate.dev) plus the Argo Workflows/Events subdomains, all served
-# by the shared gateway on 127.0.0.1. Also iam.kind.archistrate.dev, agentgateway.kind.archistrate.dev,
-# opensearch.kind.archistrate.dev, polaris.kind.archistrate.dev (Iceberg REST catalog), spark.kind.archistrate.dev (Spark
-# History Server), spark-connect.kind.archistrate.dev (Spark Connect gRPC), grafana.kind.archistrate.dev
-# (Grafana, monitoring tier), jaeger.kind.archistrate.dev (Jaeger UI, jaeger tier) and
-# agentregistry.kind.archistrate.dev (Agent Registry UI/API, agentregistry tier).
-for host in cd.argo.kind.archistrate.dev workflows.argo.kind.archistrate.dev events.argo.kind.archistrate.dev iam.kind.archistrate.dev agentgateway.kind.archistrate.dev opensearch.kind.archistrate.dev polaris.kind.archistrate.dev spark.kind.archistrate.dev spark-connect.kind.archistrate.dev grafana.kind.archistrate.dev jaeger.kind.archistrate.dev agentregistry.kind.archistrate.dev; do
-  if ! grep -qE "[[:space:]]${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
-    HOST_ENTRY="127.0.0.1   ${host}"
-    echo "Adding '$HOST_ENTRY' to /etc/hosts..."
-    echo "$HOST_ENTRY" | sudo tee -a /etc/hosts > /dev/null
-  fi
-done
-
 # --- Hand over to GitOps: ApplicationSets -----------------------------------
 # The ApplicationSet generators are either self-managed by an Argo CD
 # app-of-applicationsets (bootstrap values applicationSets.selfManaged=true, the
 # default — Argo reconciles them from git) or applied imperatively. Either way,
 # the dedicated script also seeds the per-product LOCAL secrets that Argo cannot
-# (kagent vault, kafka /etc/hosts). ARGOCD_TARGET_REVISION / OPENAI_API_KEY are
+# (e.g. the kagent vault). ARGOCD_TARGET_REVISION / OPENAI_API_KEY are
 # inherited via the env. When self-managed, run it seed-only so kubectl does not
 # fight Argo for ownership of the generator resources. The seeders run in
 # parallel, each waiting for its tier's namespace, so this step lasts until the
 # last ApplicationSet wave has started (~30 min on a fresh kind build).
-SELF_MANAGED="$(yq -r '.applicationSets.selfManaged // true' "$VALUES_FILE" 2>/dev/null)"
+SELF_MANAGED="$(merged_value '.applicationSets.selfManaged // true' 2>/dev/null)"
 [[ -n "$TARGET_REVISION" ]] && SELF_MANAGED=false
 SKIP_CNPG_STEP=""; [[ -n "$CNPG_PID" ]] && SKIP_CNPG_STEP=1
 if [[ "$SELF_MANAGED" == "true" ]]; then
@@ -208,5 +220,6 @@ else
 fi
 echo "Admin password:"
 echo "  kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo"
-echo "UI (after /etc/hosts + kgateway): https://cd.argo.kind.archistrate.dev"
+echo "UI: https://cd.argo.kind.archistrate.dev (resolves via public DNS to the owner's LAN; elsewhere"
+echo "    add the managed /etc/hosts block: kind/scripts/quickstart.sh hosts)"
 echo "CLI: argocd login --insecure --grpc-web cd.argo.kind.archistrate.dev --username admin"

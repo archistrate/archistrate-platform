@@ -9,7 +9,7 @@
 # auto-runs this seeder when kind-agentregistry.yaml is active, so run it by
 # hand only to (re)seed.
 #
-# It adds agentregistry.kind.archistrate.dev to /etc/hosts, WAITS for the prereq wave to create
+# It WAITS for the prereq wave to create
 # the `agentregistry` namespace, then seeds the local mock vault (Secret
 # agentregistry-local-vault) that the kind ExternalSecrets read
 # (manifests/external-secrets.yaml + keycloak-client.yaml). Every value is
@@ -54,13 +54,6 @@ if [[ -z "${KUBECONFIG:-}" ]]; then
   fi
 fi
 kubectl cluster-info >/dev/null 2>&1 || { echo "Error: cluster unreachable (KUBECONFIG=$KUBECONFIG)"; exit 1; }
-
-# --- /etc/hosts: Agent Registry UI via the shared kgateway (127.0.0.1) ----------------
-HOST="agentregistry.kind.archistrate.dev"
-if ! grep -qE "[[:space:]]${HOST}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
-  echo "Adding '127.0.0.1   ${HOST}' to /etc/hosts..."
-  echo "127.0.0.1   ${HOST}" | sudo tee -a /etc/hosts > /dev/null
-fi
 
 # Wait for the namespace, then restore its saved local vaults (seed-namespace.sh).
 # shellcheck source=scripts/bootstrap/seed-namespace.sh

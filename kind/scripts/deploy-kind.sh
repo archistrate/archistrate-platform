@@ -26,7 +26,18 @@ fill_mount() {
     sed "${SED_I_NOBAK[@]}" -E "\\|^[[:space:]]*- containerPath: ${cpath}[[:space:]]*\$|{n; s|^([[:space:]]*hostPath:).*|\\1 ${hpath}|;}" "$KINDCONFIG_PATH"
 }
 reset_mounts() {
-    sed "${SED_I_NOBAK[@]}" -E "s|^([[:space:]]*hostPath:).*|\\1|" "$KINDCONFIG_PATH"
+    sed "${SED_I_NOBAK[@]}" -E "s|^([[:space:]]*hostPath:).*|\\1|; /# kind-api-san\$/d" "$KINDCONFIG_PATH"
+}
+# Extra API server SANs from KIND_API_SANS (space-separated; the owner profile
+# sets the kind host's LAN IP), inserted after the committed "localhost" SAN.
+add_api_sans() {
+    local san
+    for san in ${KIND_API_SANS:-}; do
+        [[ "$san" =~ ^[A-Za-z0-9.:-]+$ ]] || { echo "Error: invalid KIND_API_SANS entry: $san" >&2; exit 1; }
+        sed "${SED_I_NOBAK[@]}" -E "/^[[:space:]]*- \"localhost\"\$/a\\
+        - \"$san\" # kind-api-san
+" "$KINDCONFIG_PATH"
+    done
 }
 
 #export KUBECONFIG=~/.kube/config_kind
@@ -34,8 +45,9 @@ export KUBECONFIG="$HOME/.kube/config_kind"
 
 # Persistent data lives inside the repo at archistrate-platform/local_mount (2 dirs up from
 # kind/scripts), bind-mounted into the worker node.
+# Created on first use (a fresh clone has no local_mount yet).
+mkdir -p "$SCRIPT_DIR/../../local_mount"
 LOCAL_MOUNT="$(cd "$SCRIPT_DIR/../../local_mount" && pwd)"
-mkdir -p "$LOCAL_MOUNT"
 # Persistent host dirs bind-mounted into the worker node (see kind-config.yaml
 # extraMounts). These survive `kind delete` + recreate, so Kafka/kagent/
 # JetStream data persist across local cluster restarts.
@@ -100,6 +112,7 @@ docker run --rm -v "$LOCAL_MOUNT:/data" busybox sh -c '
 
 # Inject all mount hostPaths (keyed by containerPath) before creating the cluster.
 reset_mounts
+add_api_sans
 fill_mount /mnt/kubernetes_local_storage "$LOCAL_MOUNT"
 fill_mount /opt/strimzi-kafka-data/node-0 "$LOCAL_MOUNT/strimzi-kafka-data/node-0"
 fill_mount /opt/strimzi-kafka-data/node-1 "$LOCAL_MOUNT/strimzi-kafka-data/node-1"
@@ -154,9 +167,9 @@ reset_mounts
 echo ""
 echo "kind cluster + kgateway ready."
 echo "Watch:  KUBECONFIG=~/.kube/config_kind kubectl -n argocd get applicationsets,applications"
-echo "Make it the active cluster (kubectl + *.kind.archistrate.dev hosts): $SCRIPT_DIR/use-cluster.sh local"
+echo "Make it the active cluster (kubectl + the /etc/hosts block): $SCRIPT_DIR/use-cluster.sh local"
 
 echo "Configuring Docker container auto-restart policies..."
 CURRENT_CLUSTER=$(kind get clusters | head -n 1)
 docker update --restart unless-stopped $(docker ps -a -q --filter label=io.x-k8s.kind.cluster=${CURRENT_CLUSTER})
-echo "Done! Your cluster will now survive Mac Mini reboots."
+echo "Done! Your cluster will now survive Docker restarts and reboots."

@@ -108,8 +108,9 @@ never go Ready).
 | OAuth bootstrap | `kafka-oauth.kind.archistrate.dev:9095` | `kafka-oauth-bootstrap` | `kafka-kafka-oauth-bootstrap:9095` |
 | OAuth broker 0/1/2 | `kafka-oauth-broker-{0,1,2}.kind.archistrate.dev:9095` | `kafka-oauth-broker-{0,1,2}` | `kafka-kafka-oauth-{0,1,2}:9095` |
 
-`scripts/bootstrap/deploy-kafka.sh` adds these hostnames to `/etc/hosts` (all
-resolve to `127.0.0.1`, where the kind worker publishes the gateway host ports).
+The managed `/etc/hosts` block (`kind/scripts/quickstart.sh hosts` or
+`kind/scripts/use-cluster.sh local`) maps these hostnames to `127.0.0.1`, where the
+kind control-plane node publishes the gateway host ports.
 The `kafka-scram` :9094 gateway listener remains defined but has no routes after
 the move to OAuth.
 

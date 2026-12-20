@@ -132,6 +132,21 @@ argo-cd:
     resources: {}
   server:
     replicas: 2
+    # Also trust the per-machine local kind CA, which signs the gateway certificate
+    # when there is no Let's Encrypt one (no CLOUDFLARE_API_TOKEN). ConfigMap
+    # kind-gateway-ca is created by scripts/bootstrap/deploy-argo-cd.sh before this
+    # chart, because Argo CD starts before trust-manager.
+    env:
+      - name: SSL_CERT_DIR
+        value: /etc/ssl/certs:/etc/archistrate/gateway-ca
+    volumes:
+      - name: gateway-ca
+        configMap:
+          name: kind-gateway-ca
+    volumeMounts:
+      - name: gateway-ca
+        mountPath: /etc/archistrate/gateway-ca
+        readOnly: true
   repoServer:
     replicas: 2
   applicationSet:
@@ -165,8 +180,8 @@ argo-cd:
       admin.enabled: true
       url: "https://cd.argo.kind.archistrate.dev"
       # The OIDC issuer (iam.kind.archistrate.dev) is served by kgateway with a Let's Encrypt
-      # certificate (scripts/bootstrap/deploy-cert-manager.sh), so argocd-server verifies it
-      # against its system CA bundle.
+      # certificate (scripts/bootstrap/deploy-cert-manager.sh) or the local kind CA's, so
+      # argocd-server verifies it against its system CA bundle plus the local CA (server.env).
       oidc.tls.insecure.skip.verify: "false"
       oidc.config: |
         name: Keycloak
