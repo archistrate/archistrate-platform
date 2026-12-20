@@ -51,7 +51,7 @@ spec:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - distributed-cluster-worker
+                - archistrate-worker
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -77,7 +77,7 @@ spec:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - distributed-cluster-worker2
+                - archistrate-worker2
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -103,4 +103,4 @@ spec:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - distributed-cluster-worker3
+                - archistrate-worker3

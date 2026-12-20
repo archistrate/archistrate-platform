@@ -4,7 +4,7 @@
 #
 # The tunnel is remotely managed: its public hostnames are "Published application"
 # routes on the tunnel's Routes tab in Cloudflare (e.g.
-# github-webhooks.archistrate.dev -> http://distributed-gateway.kgateway-system.svc.cluster.local:80).
+# github-webhooks.archistrate.dev -> http://archistrate-gateway.kgateway-system.svc.cluster.local:80).
 # Only hostnames routed there are public; *.kind.archistrate.dev stays LAN-only.
 #
 # The token is read from a mounted file (--token-file): passed as an environment

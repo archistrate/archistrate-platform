@@ -27,7 +27,7 @@ project owner. It runs on macOS (Docker Desktop) and Linux, on arm64 and amd64.
 git clone https://github.com/archistrate/archistrate-platform.git
 cd archistrate-platform
 export OPENAI_API_KEY=<key>      # optional: kagent's OpenAI models stay unavailable without it
-kind/scripts/quickstart.sh up    # 30–60 min; deletes an existing cluster named distributed-cluster (asks first)
+kind/scripts/quickstart.sh up    # 30–60 min; deletes an existing cluster named archistrate (asks first)
 ```
 
 At the end it prints the URLs. Sign in through Keycloak as **`platform-admin`** / **`change-me-platform-admin`**, a

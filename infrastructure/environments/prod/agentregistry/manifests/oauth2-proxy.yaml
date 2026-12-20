@@ -3,7 +3,7 @@
 # Registry UI and REST API (the OSS server has no authentication of its own).
 #
 # Request path (browser):
-#   browser -> kgateway `distributed-gateway` (TLS, https://agentregistry.example.com)
+#   browser -> kgateway `archistrate-gateway` (TLS, https://agentregistry.example.com)
 #     -> agentregistry-oauth2-proxy :4180 (Keycloak OIDC, client `agentregistry`;
 #        only realm role agentregistry-user may sign in)
 #     -> /v0/...  agentgateway East/West (Host agentregistry.example.com): Keycloak JWT

@@ -51,7 +51,7 @@ contains:
 - one `KafkaNodePool` (`replicas: 3`) with both **controller** and **broker**
   KRaft roles — 3 controllers give an odd, fault-tolerant quorum and 3 brokers;
 - three retained local PVs (`5Gi` each, `node-0/1/2`) pinned to
-  `distributed-cluster-worker`;
+  `archistrate-worker`;
 - one `Kafka` CR (internal plaintext + TLS listeners, external OAUTHBEARER
   listener). Strimzi 1.1.0 dropped the built-in `type: oauth`, so OAuth is
   configured as `type: custom` against Keycloak — see the **OAuth** section below;

@@ -3,7 +3,7 @@
 #
 # The in-cluster AI fabric entry point — the enforcement point that governs
 # East/West traffic between agents, MCP tool servers, and LLM upstreams. It is
-# DELIBERATELY separate from the North/South edge (kgateway's distributed-gateway
+# DELIBERATELY separate from the North/South edge (kgateway's archistrate-gateway
 # still owns ingress). Internal kagent workloads send agent/MCP/LLM calls here.
 #
 #   * gatewayClassName: agentgateway — reconciled by the agentgateway controller,

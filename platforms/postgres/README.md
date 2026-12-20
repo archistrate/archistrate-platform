@@ -182,7 +182,7 @@ and the kagent/substrate setup Jobs re-apply their role passwords.
 
 ```bash
 scripts/bootstrap/cnpg-backups.sh status                  # generation, mode, archiving, last backup
-scripts/bootstrap/cnpg-backups.sh backup all              # on-demand base backup
+scripts/bootstrap/cnpg-backups.sh backup all              # base backup; waits until its end WAL is archived
 scripts/bootstrap/cnpg-backups.sh restore polaris-db      # newest point of its own archive
 scripts/bootstrap/cnpg-backups.sh restore kagent-db --target-time 2026-11-28T21:00:00Z   # PITR
 scripts/bootstrap/cnpg-backups.sh restore keycloak-db --from keycloak-db-20261120T030000Z

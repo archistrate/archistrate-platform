@@ -106,16 +106,16 @@ for attempt in 1 2 3 4 5 6; do
     [[ $attempt == 6 ]] && exit 1
     sleep 10
 done
-echo "Waiting for Certificate kgateway-system/distributed-tls (a new order takes 1-3 minutes)..."
-if ! kubectl wait certificate/distributed-tls -n kgateway-system --for=condition=Ready --timeout=600s; then
+echo "Waiting for Certificate kgateway-system/archistrate-tls (a new order takes 1-3 minutes)..."
+if ! kubectl wait certificate/archistrate-tls -n kgateway-system --for=condition=Ready --timeout=600s; then
     kubectl get challenges -n kgateway-system -o wide >&2 || true
     exit 1
 fi
-kubectl get secret distributed-tls -n kgateway-system -o jsonpath='{.data.tls\.crt}' | base64 -d \
+kubectl get secret archistrate-tls -n kgateway-system -o jsonpath='{.data.tls\.crt}' | base64 -d \
     | openssl x509 -noout -issuer -enddate
 
 mkdir -p "$TLS_DIR" && chmod 700 "$TLS_DIR"
-(umask 077 && kubectl get secret distributed-tls -n kgateway-system -o json | jq '
+(umask 077 && kubectl get secret archistrate-tls -n kgateway-system -o json | jq '
     del(.metadata.uid, .metadata.resourceVersion, .metadata.creationTimestamp, .metadata.managedFields,
         .metadata.ownerReferences, .metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"])' \
     > "$SNAPSHOT")

@@ -3,7 +3,7 @@
 # Secret cert-manager/cloudflare-dns-api-token, and a Certificate stuck pending
 # would otherwise hold the cert-manager tier (and the whole bootstrap) Progressing.
 #
-# cert-manager overwrites Secret kgateway-system/distributed-tls (first written by
+# cert-manager overwrites Secret kgateway-system/archistrate-tls (first written by
 # deploy-kgateway.sh from the local kind CA) once the order succeeds. The cert-manager
 # controller checks DNS-01 propagation through public resolvers
 # (environments/kind/cert-manager/cert-manager-values.yaml): kind's upstream resolver
@@ -30,10 +30,10 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: distributed-tls
+  name: archistrate-tls
   namespace: kgateway-system
 spec:
-  secretName: distributed-tls
+  secretName: archistrate-tls
   # A DNS wildcard covers one label, so the Argo hosts need their own.
   dnsNames:
     - "*.kind.archistrate.dev"

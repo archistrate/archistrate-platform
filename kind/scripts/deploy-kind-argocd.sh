@@ -154,7 +154,7 @@ echo "$LOCAL_MOUNT"
 export LOCAL_MOUNT="$LOCAL_MOUNT"
 
 #export namespace=distributed
-export CLUSTER=distributed-cluster
+export CLUSTER=archistrate
 
 "$SCRIPT_DIR/shutdown-kind.sh" #cluster
 kind delete cluster --name "$CLUSTER"

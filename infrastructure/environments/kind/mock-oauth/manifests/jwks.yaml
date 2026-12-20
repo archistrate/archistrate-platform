@@ -15,7 +15,7 @@
 # exercise real signature/issuer/audience validation. See ../README.md.
 #
 # HOW consumers reach it (in-cluster):
-#   http://distributed-gateway.kgateway-system.svc.cluster.local/oauth/jwks
+#   http://archistrate-gateway.kgateway-system.svc.cluster.local/oauth/jwks
 # The HTTPRoute below has no hostname, so it matches on path for ANY Host header
 # — a broker fetching the ClusterIP Service URL above is matched by path alone.
 #
@@ -46,7 +46,7 @@ metadata:
   namespace: mock-oauth
 spec:
   parentRefs:
-    - name: distributed-gateway
+    - name: archistrate-gateway
       namespace: kgateway-system
       sectionName: http
   rules:

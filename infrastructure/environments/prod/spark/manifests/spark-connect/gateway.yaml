@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # Spark Connect edge (prod / EKS): gRPC route + Keycloak JWT authn/authz at kgateway.
 #
-#   HTTPRoute spark-connect   https://spark-connect.example.com (distributed-gateway
+#   HTTPRoute spark-connect   https://spark-connect.example.com (archistrate-gateway
 #                             `https` listener, TLS terminated at the gateway;
 #                             hostname on the CA-signed cert + Route53) -> :15002 over
 #                             HTTP/2 cleartext (Service appProtocol
@@ -35,7 +35,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: https
   hostnames:

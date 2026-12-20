@@ -55,7 +55,7 @@ clusterRbac:
 httproute:
   enabled: true
   gateway:
-    name: distributed-gateway
+    name: archistrate-gateway
     namespace: kgateway-system
     sectionName: https
 

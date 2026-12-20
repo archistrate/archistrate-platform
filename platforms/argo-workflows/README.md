@@ -210,7 +210,7 @@ cloud SSD class (dynamic provisioning).
 
 ## Networking & exposure (kgateway)
 
-All routes attach to the shared `distributed-gateway` (kgateway-system) on
+All routes attach to the shared `archistrate-gateway` (kgateway-system) on
 `*.argo.kind.archistrate.dev` subdomains (added to the gateway cert SANs in
 [`deploy-kgateway.sh`](../../kind/scripts/deploy-kgateway.sh); `/etc/hosts`
 entries seeded by `deploy-argo-cd.sh`). See

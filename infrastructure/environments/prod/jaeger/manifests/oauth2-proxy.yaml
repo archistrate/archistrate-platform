@@ -2,7 +2,7 @@
 # jaeger-oauth2-proxy (prod) — Keycloak sign-in in front of the Jaeger UI.
 #
 # Request path:
-#   browser -> kgateway `distributed-gateway` (TLS, https://jaeger.example.com)
+#   browser -> kgateway `archistrate-gateway` (TLS, https://jaeger.example.com)
 #     -> jaeger-oauth2-proxy :4180 (Keycloak OIDC, client `jaeger`)
 #     -> jaeger-query :16686
 # Only users with realm role `jaeger-viewer` (group jaeger-users) may sign in.

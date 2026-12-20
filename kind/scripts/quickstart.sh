@@ -31,7 +31,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # shellcheck source=SCRIPTDIR/lib-hosts.sh
 source "$SCRIPT_DIR/lib-hosts.sh"
 
-CLUSTER_NAME="distributed-cluster"
+CLUSTER_NAME="archistrate"
 KIND_KUBECONFIG="$HOME/.kube/config_kind"
 # `hosts` follows an exported KUBECONFIG (e.g. a remote kind cluster); `up` always uses kind's.
 export KUBECONFIG="${KUBECONFIG:-$KIND_KUBECONFIG}"

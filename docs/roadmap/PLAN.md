@@ -1204,6 +1204,9 @@ hostname move alone touches ~200 files) · R · deps: 0.1b · (can run in parall
   once with the owner profile.
 * *Done when:* the owner's Mac rebuild (Let's Encrypt, RustFS restore, integrations) reaches all apps
   Synced/Healthy, and SSO works on every web UI.
+* *Findings (2026-12-20):* a base backup is restorable only once its end WAL is archived; deleting the cluster right
+  after `cnpg-backups.sh backup` lost the newest backups of 3 DBs (now `backup` waits). The Cloudflare tunnel route
+  is dashboard-managed and must be re-pointed to `archistrate-gateway` by the owner.
 
 **0.8c Make the repos public** · S · E (human-led flip) · deps: 0.8a, 0.8b, the owner's trademark filing
 * *Owner gate (2026-12-19):* not before the USPTO intent-to-use application for "Archistrate" is filed (serial number
@@ -2007,7 +2010,7 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.7 | done (2026-12-18) | #136 and #138 (#138 also carried the docs of the closed #137). `*.kind.archistrate.dev` A → Mac LAN IP (DNS only); Let's Encrypt wildcard on the gateway via Cloudflare DNS-01, issued by the bootstrap (new `deploy-cert-manager.sh` seeder; the token is checked before the cluster is deleted) and restored from a saved copy on rebuilds. All 8 kind OIDC clients now verify TLS (no skip-verify). Cloudflare Tunnel serves `github-webhooks.archistrate.dev`; token rotated. GitHub org domain verified. Open: point the tunnel route at the webhook receiver once it exists. See [handoffs/0.7.md](handoffs/0.7.md). |
 | 0.8a | done (2026-12-19) | merged as #140 (branch `se3/0.8a-license`). 0.8 split into 0.8a/b/c (portable quickstart before the public flip). [ADR 0007](../adr/0007-licensing.md) accepted: Apache-2.0 (docs too), DCO, `TRADEMARKS.md`; workloads license decided at E.0. `NOTICE` + `THIRD_PARTY_NOTICES.md` (26 charts, 64 mirrored + 4 built images; Grafana AGPL unmodified; `claude-harness` mirror stays private). History scan of all refs: 0 verified secrets (one dead OpenAI key in #4, not rewritten). 0.8c gates added. See [handoffs/0.8a.md](handoffs/0.8a.md). |
 | 0.8b1 | done (2026-12-19) | branch `se3/0.8b-quickstart` (not merged). 0.8b split into 0.8b1 / 0.8b2. [`quickstart.sh`](../../kind/scripts/quickstart.sh) + [QUICKSTART.md](../../QUICKSTART.md): full set by default, `--without` cascades. The local CA is trusted in-cluster (trust-manager Bundle `kind-gateway-ca`, 9 OIDC clients); owner tokens are optional; one managed `/etc/hosts` block; the owner profile moved to devenv. Mac, fresh clone with only repo/GHCR tokens: 140/140 Synced/Healthy, Keycloak login on all 10 UIs. The Mac now runs the stranger cluster. See [handoffs/0.8b1.md](handoffs/0.8b1.md). |
-| 0.8b2 | not started | `distributed` → `archistrate` rename + Mac owner rebuild |
+| 0.8b2 | done (2026-12-20) | branch `se3/0.8b2-archistrate-rename` (not merged). Cluster `archistrate`, `archistrate-gateway`, `archistrate-tls` (90 files). Mac owner rebuild: Let's Encrypt, 140/140 Synced/Healthy, 6 DBs restored and archiving, Keycloak login on all 10 UIs. The 0.8b1 pre-delete backups of 3 DBs lacked their end WAL: restored by PITR (kagent to 2026-12-18 22:35Z). `cnpg-backups.sh backup` now waits for the end WAL. Owner: re-point the tunnel route to `archistrate-gateway`. See [handoffs/0.8b2.md](handoffs/0.8b2.md). |
 | 0.8c | not started | public flip + security features. Postponed until the owner files the USPTO intent-to-use application (owner gate, 2026-12-19). |
 | E.0 – E.9 | not started | E.0 can start as soon as the org exists (0.2) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |

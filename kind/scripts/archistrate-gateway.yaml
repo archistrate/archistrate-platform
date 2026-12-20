@@ -1,10 +1,10 @@
 # Shared kgateway Gateway for the kind cluster. Applied by deploy-kgateway.sh.
 # The namespace is hardcoded to kgateway-system (the script's fixed
-# KGATEWAY_NAMESPACE); the `distributed-tls` secret is created by the script.
+# KGATEWAY_NAMESPACE); the `archistrate-tls` secret is created by the script.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
-  name: distributed-gateway
+  name: archistrate-gateway
   namespace: kgateway-system
 spec:
   gatewayClassName: kgateway
@@ -24,7 +24,7 @@ spec:
     tls:
       mode: Terminate
       certificateRefs:
-      - name: distributed-tls
+      - name: archistrate-tls
         namespace: kgateway-system
   - name: postgres
     protocol: TCP

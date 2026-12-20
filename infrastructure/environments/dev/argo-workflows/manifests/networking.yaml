@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # Argo Workflows + Argo Events — kgateway exposure (raw manifests, dev / EKS).
 #
-# All routes attach to the shared gateway (distributed-gateway in kgateway-
+# All routes attach to the shared gateway (archistrate-gateway in kgateway-
 # system). Backends are same-namespace (argo-workflows-system). Hostnames
 # workflows.dev.example.com / events.dev.example.com are real DNS records
 # (Route53) pointing at the gateway load balancer; TLS terminates at the gateway
@@ -19,7 +19,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: https
   hostnames:
@@ -47,7 +47,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: https
   hostnames:
@@ -83,7 +83,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: https
   hostnames:
@@ -112,7 +112,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: http
   hostnames:

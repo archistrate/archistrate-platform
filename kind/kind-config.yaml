@@ -76,7 +76,7 @@ nodes:
     hostPath:
     readOnly: true
 # ===========================================================================
-# THREE worker nodes (distributed-cluster-worker, -worker2, -worker3).
+# THREE worker nodes (archistrate-worker, -worker2, -worker3).
 #
 # Stateful workloads are spread ONE PER NODE via their local PersistentVolume's
 # `kubernetes.io/hostname` nodeAffinity (WaitForFirstConsumer pins the pod to the

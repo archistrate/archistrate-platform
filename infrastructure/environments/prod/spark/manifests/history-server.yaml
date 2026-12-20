@@ -10,7 +10,7 @@
 # Server, or `kubectl -n spark port-forward <driver-pod> 4040` for live debug.
 #
 # Request path:
-#   browser -> kgateway `distributed-gateway` (TLS) -> oauth2-proxy (Keycloak
+#   browser -> kgateway `archistrate-gateway` (TLS) -> oauth2-proxy (Keycloak
 #   OIDC, `spark-history` client) -> spark-history-server :18080
 # Only users with realm role `spark-history-viewer` (group spark-users,
 # realm-import.yaml) may sign in. NetworkPolicy (networking.yaml) admits

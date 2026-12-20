@@ -8,7 +8,7 @@
 # binds the admin server on the pod IP (ADMIN_ADDR) via AgentgatewayParameters.
 #
 # Request path:
-#   browser -> kgateway `distributed-gateway` (TLS) -> oauth2-proxy (Keycloak
+#   browser -> kgateway `archistrate-gateway` (TLS) -> oauth2-proxy (Keycloak
 #   OIDC, `agentgateway-ui` client) -> agentgateway-ui Service :15000.
 # NOT through the East/West agentgateway listener, which requires a Keycloak JWT
 # on every request. The admin server also hosts /quitquitquit, /logging, /memory
@@ -216,7 +216,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: https
   hostnames:
@@ -275,7 +275,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: http
   hostnames:

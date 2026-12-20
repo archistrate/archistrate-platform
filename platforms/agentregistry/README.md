@@ -148,7 +148,7 @@ Tokens live 5 minutes. oauth2-proxy accepts them because
 | keycloak | realm `platform`, roles/groups above, `microprofile-jwt` `groups` claim | owns clients `agentregistry` (STANDARD) and `agentregistry-cli` (DEVICE); `sync-keycloak-realm.sh` enables the device grant |
 | argo cd | AppProject destination `agentregistry`; namespaced controller Role (prereq) | static ApplicationSet; no new cluster kinds, no health checks |
 | agentgateway | Gateway `agentgateway/agentgateway` (`http`, `from: All`), Gateway-wide `keycloak-jwt` | routes `agentregistry-api` (Host `agentregistry.<host>`, `/v0`), `agentregistry-api-internal` (`/agentregistry/v0`), `agentregistry-mcp`, `agentregistry-mcp-actors`; policies in `agentregistry` |
-| kgateway (out-of-band) | edge Gateway `distributed-gateway`, cert SAN `agentregistry.kind.archistrate.dev` (`deploy-kgateway.sh`) | HTTPRoutes `agentregistry`, `agentregistry-http-to-https` |
+| kgateway (out-of-band) | edge Gateway `archistrate-gateway`, cert SAN `agentregistry.kind.archistrate.dev` (`deploy-kgateway.sh`) | HTTPRoutes `agentregistry`, `agentregistry-http-to-https` |
 | kagent | `kagent` namespace, Harness `kagent`, `default-model-config`, `kagent-builtin-prompts` | `RemoteMCPServer agentregistry`, sample `Agent agentregistry-catalog-agent` |
 | substrate | actor JWT issuer `https://idp.ate-system.svc`, egress injection, `substrate-ca-bundle` (namespace label) | audience `agentregistry`; accepts atespace `kagent` |
 | postgres | CloudNativePG operator (+ Barman plugin on kind) | Cluster `agentregistry-db` |

@@ -270,7 +270,7 @@ token exchange — so `argocd-server` cannot substitute an internal
 on the host, so in-cluster resolution is provided by a **CoreDNS `rewrite`**
 (wired in [deploy-kgateway.sh](../../kind/scripts/deploy-kgateway.sh)) that points
 `iam.kind.archistrate.dev` at the kgateway Service
-(`distributed-gateway.kgateway-system.svc.cluster.local`). Two related kind-only
+(`archistrate-gateway.kgateway-system.svc.cluster.local`). Two related kind-only
 settings complete the loop:
 
 - **TLS trust:** the gateway serves a Let's Encrypt certificate

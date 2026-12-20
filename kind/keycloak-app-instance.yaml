@@ -81,7 +81,7 @@ metadata:
   namespace: keycloak 
 spec:
   parentRefs:
-  - name: distributed-gateway # MATCHES YOUR UPDATED GATEWAY NAME
+  - name: archistrate-gateway # MATCHES YOUR UPDATED GATEWAY NAME
     namespace: kgateway-system  # Use whatever your $KGATEWAY_NAMESPACE variable evaluates to
   hostnames:
   - "id.localhost"

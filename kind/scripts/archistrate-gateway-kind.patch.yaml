@@ -1,4 +1,4 @@
-# Strategic-merge patch for the kgateway-provisioned `distributed-gateway`
+# Strategic-merge patch for the kgateway-provisioned `archistrate-gateway`
 # Deployment (kind-only). Pins the proxy to the control-plane node that owns the
 # kind extraPortMappings, tolerates its taint, and binds the host ports so host
 # traffic reaches the proxy. Container ports here mirror the Gateway listeners

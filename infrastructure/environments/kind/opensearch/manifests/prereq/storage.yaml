@@ -54,7 +54,7 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: [distributed-cluster-worker]
+              values: [archistrate-worker]
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -83,7 +83,7 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: [distributed-cluster-worker2]
+              values: [archistrate-worker2]
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -112,7 +112,7 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: [distributed-cluster-worker3]
+              values: [archistrate-worker3]
 ---
 # Stateful data tier: scheduled ahead of (and never evicted for) best-effort
 # workloads; does not preempt running pods itself.

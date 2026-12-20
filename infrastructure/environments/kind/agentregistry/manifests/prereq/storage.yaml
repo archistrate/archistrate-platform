@@ -44,4 +44,4 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: [distributed-cluster-worker]
+              values: [archistrate-worker]

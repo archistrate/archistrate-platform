@@ -859,7 +859,7 @@ When adding a Gateway-API product that layers on an already-installed gateway:
   `agentgateway`), so it is **not** a GitOps-managed manifest. Do not template a
   GatewayClass into the chart or manifests.
 - Keep the two data planes on **separate Gateways**: kgateway's edge Gateway
-  (`distributed-gateway`, hostPort/TLS) stays North/South; the agentgateway
+  (`archistrate-gateway`, hostPort/TLS) stays North/South; the agentgateway
   `Gateway` is a ClusterIP East/West entrypoint. Egress to external LLMs/MCPs is
   an `AgentgatewayBackend`, not a new listener on the edge gateway.
 

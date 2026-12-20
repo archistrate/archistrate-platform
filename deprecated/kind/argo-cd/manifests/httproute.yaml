@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # Argo CD UI exposure via kgateway (raw manifest).
 #
-# Attaches an HTTPRoute to the shared kgateway Gateway (distributed-gateway in
+# Attaches an HTTPRoute to the shared kgateway Gateway (archistrate-gateway in
 # kgateway-system, created by kind/scripts/deploy-kgateway.sh) on its `https`
 # listener, routing host `cd.argo.local` to the argocd-server Service.
 #
@@ -24,7 +24,7 @@ metadata:
   namespace: argocd
 spec:
   parentRefs:
-    - name: distributed-gateway
+    - name: archistrate-gateway
       namespace: kgateway-system
       sectionName: https
   hostnames:

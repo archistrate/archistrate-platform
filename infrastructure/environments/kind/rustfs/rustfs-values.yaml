@@ -138,7 +138,7 @@ affinity:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - distributed-cluster-worker3
+                - archistrate-worker3
 
 resources:
   requests:

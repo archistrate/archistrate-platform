@@ -22,7 +22,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: kafka-oauth-bootstrap
   hostnames:
@@ -45,7 +45,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: kafka-oauth-broker-0
   hostnames:
@@ -68,7 +68,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: kafka-oauth-broker-1
   hostnames:
@@ -91,7 +91,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: distributed-gateway
+      name: archistrate-gateway
       namespace: kgateway-system
       sectionName: kafka-oauth-broker-2
   hostnames:

@@ -204,7 +204,7 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Polaris** → Postgres | server + bootstrap Job → CNPG `polaris-db` | SCRAM-SHA-256 | CNPG-generated `polaris-db-app` | DB owner `polaris`; **NetworkPolicy** `polaris-db` | — |
 | **cert-manager** (platform PKI) | Products → `ClusterIssuer platform-internal-ca`; clients trust via `platform-ca-bundle` | X.509 issuance (root CA in `cert-manager`), trust-manager CA distribution | Secret `platform-internal-ca` (root key, never leaves `cert-manager`) | Namespace label `platform.archistrate.dev/trust-bundle: "true"` selects bundle targets | — |
 | **External Secrets** | ESO → secret backend | kind: K8s ServiceAccount token (`kubernetes` provider). dev/prod: **EKS Pod Identity** | — | kind: `Role` granting `get` on the `*-local-vault` Secret only. dev/prod: IAM on `archistrate-<env>/*` | — |
-| **kgateway** (edge) | Browser/CLI → `*.kind.archistrate.dev` / `*.<env>.example.com` | TLS server auth only (local dev CA on kind; CA-signed in dev/prod); TLS **passthrough** for Kafka | `distributed-tls` Secret (kind) | None at the edge — auth is per app behind it | — |
+| **kgateway** (edge) | Browser/CLI → `*.kind.archistrate.dev` / `*.<env>.example.com` | TLS server auth only (local dev CA on kind; CA-signed in dev/prod); TLS **passthrough** for Kafka | `archistrate-tls` Secret (kind) | None at the edge — auth is per app behind it | — |
 | **Image pulls** | kubelet → GHCR / ECR | Node-level registry auth | kind: kubelet `config.json`; EKS: node IAM role (ECR read-only) | Registry permissions | — |
 | **CI** | GitHub Actions → AWS / GHCR | **GitHub OIDC** → `AWS_TERRAFORM_ROLE_ARN`; `GITHUB_TOKEN` → GHCR | GitHub | IAM role trust policy; `packages: write` | — |
 | **AWS controllers** (dev/prod) | ESO, EBS CSI, LB controller, cluster-autoscaler, external-dns, Argo Workflows | EKS Pod Identity | Terraform `modules/platform/main.tf` | Least-privilege IAM per ServiceAccount | — |
@@ -225,7 +225,7 @@ flowchart LR
     EXT[Webhook caller]
   end
 
-  B -- TLS --> GW[kgateway<br/>distributed-gateway]
+  B -- TLS --> GW[kgateway<br/>archistrate-gateway]
   APP -- TLS passthrough SNI --> GW
   EXT -- TLS + bearer --> GW
 

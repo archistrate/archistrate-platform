@@ -35,7 +35,8 @@
 #                         the whole sources list, ignoreApplicationDifferences
 #                         cannot keep a field inside it, and the cluster would
 #                         fall back to archiving under the default serverName.
-#   backup <cluster|all>  Take an on-demand base backup now.
+#   backup <cluster|all>  Take an on-demand base backup now and wait until it
+#                         and its end WAL are archived (safe to delete after).
 #   status                Generation, mode, archiving and last backup per cluster.
 #   latest <cluster>      Print the newest generation with a completed backup
 #                         (from host storage), or nothing.
@@ -225,44 +226,83 @@ cmd_restore() {
       [[ "$answer" == "$cluster" ]] || { echo "  aborted"; continue; }
     fi
     set_values "$app" "$gen" "$src" "$when"
-    local pvs
+    local pvs existed=""
+    kubectl -n "$ns" get cluster "$cluster" >/dev/null 2>&1 && existed=1
     pvs="$(kubectl -n "$ns" get pvc -l "cnpg.io/cluster=$cluster" -o jsonpath='{range .items[*]}{.spec.volumeName}{"\n"}{end}' 2>/dev/null || true)"
     # Foreground cascade: the Cluster is gone only after its pods and PVCs
     # (owned by it) are, so Argo CD's re-created cluster never meets them. Its
     # new PVCs stay Pending until the wiped PVs below are released.
-    log "deleting Cluster $ns/$cluster (pods + PVCs first)"
-    kubectl -n "$ns" delete cluster "$cluster" --cascade=foreground --wait=true --timeout=300s >/dev/null 2>&1 \
-      || echo "    WARN: Cluster deletion did not finish in 300s; continuing"
+    if [[ -n "$existed" ]]; then
+      log "deleting Cluster $ns/$cluster (pods + PVCs first)"
+      kubectl -n "$ns" delete cluster "$cluster" --cascade=foreground --wait=true --timeout=300s >/dev/null 2>&1 \
+        || echo "    WARN: Cluster deletion did not finish in 300s; continuing"
+    fi
     for pv in $pvs; do
       [[ -n "$pv" ]] || continue
       log "resetting PV $pv"
       wipe_pv "$pv"
     done
     kubectl -n argocd annotate application "$app" argocd.argoproj.io/refresh=hard --overwrite >/dev/null
+    # A cluster that existed was synced by its RollingSync step already, which
+    # never re-syncs it; one not yet created is left to its step.
+    [[ -n "$existed" ]] && sync_app "$app"
     log "$app: Argo CD re-creates $cluster in recovery mode; watch: kubectl -n $ns get cluster $cluster -w"
   done
 }
 
 cmd_backup() {
-  local target="${1:-}" clusters=() cluster ns
+  local target="${1:-}" clusters=() cluster ns name failed=0
   [[ -n "$target" ]] || die "usage: $0 backup <cluster|all>"
   if [[ "$target" == all ]]; then while read -r c; do clusters+=("$c"); done < <(all_clusters)
   else clusters=("$target"); fi
+  local names=()
   for cluster in "${clusters[@]}"; do
     ns="$(db_field cluster "$cluster" 2)"; [[ -n "$ns" ]] || die "unknown cluster '$cluster'"
     kubectl -n "$ns" get cluster "$cluster" >/dev/null 2>&1 || { echo "    $cluster not running — skipped"; continue; }
+    name="$cluster-manual-$(date -u +%Y%m%d%H%M%S)"
     kubectl -n "$ns" create -f - <<EOF
 apiVersion: postgresql.cnpg.io/v1
 kind: Backup
 metadata:
-  name: $cluster-manual-$(date -u +%Y%m%d%H%M%S)
+  name: $name
   namespace: $ns
 spec:
   cluster: { name: $cluster }
   method: plugin
   pluginConfiguration: { name: $PLUGIN }
 EOF
+    names+=("$cluster|$ns|$name")
   done
+  # A base backup is restorable only once its end WAL is archived too. Deleting
+  # the cluster before that (0.8b2: keycloak-db, kagent-db, substrate-db) leaves
+  # a backup that cannot be restored, so wait for both.
+  local entry phase end_wal primary archived _
+  for entry in ${names[@]+"${names[@]}"}; do
+    IFS='|' read -r cluster ns name <<<"$entry"
+    for _ in $(seq 1 120); do
+      phase="$(kubectl -n "$ns" get backup "$name" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+      [[ "$phase" == completed || "$phase" == failed ]] && break
+      sleep 5
+    done
+    if [[ "$phase" != completed ]]; then
+      echo "    WARNING: $name: phase '${phase:-none}' — not a usable backup"; failed=1; continue
+    fi
+    end_wal="$(kubectl -n "$ns" get backup "$name" -o jsonpath='{.status.endWal}')"
+    primary="$(kubectl -n "$ns" get cluster "$cluster" -o jsonpath='{.status.currentPrimary}')"
+    for _ in $(seq 1 60); do
+      archived="$(kubectl -n "$ns" exec "$primary" -c postgres -- \
+        psql -Atc 'select last_archived_wal from pg_stat_archiver' 2>/dev/null | cut -c1-24 || true)"
+      [[ -n "$archived" && ! "$archived" < "$end_wal" ]] && break
+      sleep 5
+    done
+    if [[ -n "$archived" && ! "$archived" < "$end_wal" ]]; then
+      echo "    $cluster: backup $name completed, end WAL $end_wal archived"
+    else
+      echo "    WARNING: $cluster: end WAL $end_wal not archived yet (last: ${archived:-?}); do not delete the cluster"
+      failed=1
+    fi
+  done
+  return "$failed"
 }
 
 cmd_reapply() {

@@ -66,7 +66,7 @@ Because ESO uses one **ClusterSecretStore**, dev drops all the per-namespace
    substrate tier syncs (atelet has no internet fallback for `s3://` assets).
 3. **Install kgateway + the Kubernetes Gateway API CRDs** out-of-band (the dev
    analog of `kind/scripts/deploy-kgateway.sh`), plus the AWS Load Balancer
-   Controller / ExternalDNS so the `distributed-gateway` gets a real LB + DNS.
+   Controller / ExternalDNS so the `archistrate-gateway` gets a real LB + DNS.
 4. **Create the AWS Secrets Manager secrets** ESO reads (JSON documents). These
    are the dev replacement for kind's mock vault — **never commit their values**:
 
