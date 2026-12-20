@@ -903,6 +903,9 @@ Realistic estimate: **5–7 weeks** of focused sessions (Phase E adds about a we
 Pushback on scope: the Copilot harness (3.3–3.4), Matrix (Phase 8) and the recovery-aware SRE agents (Phase 9) will
 likely land in **month 2**. The plan is ordered so each phase ships something demoable.
 
+**Detour (added 2026-12-20): Phase K (Kafka streaming lab) and Phase C (ClickHouse product)** run next, after E.1b and
+before E.2. They're off the critical path and add **~2–3 weeks**. See "Detour" after Phase E.
+
 **Why examples come before the SDLC scaffolding (your question).** I considered moving the SDLC scaffolding
 (golden-path charts 1.6, scaffolder 2.5) earlier and recommend **against** it. A scaffolder freezes patterns into
 templates, and the patterns aren't proven yet. The canonical approach is to *pave the cowpath*:
@@ -930,6 +933,10 @@ flowchart LR
   PD --> PS[S SaaS customer tenancy]
   P11 --> PS
   P1 -. workload tenants reused .-> PS
+  PE -. detour .-> PK[K Kafka streaming lab]
+  PE -. detour .-> PC[C ClickHouse product]
+  PC -. Kafka to ClickHouse .-> PK
+  PK -. console and generator harvested .-> P4
 ```
 
 ### Phase 0: Repository restructuring
@@ -1330,6 +1337,8 @@ the E.0 fallback (Agents in `kagent` with an `ex-` prefix). That pulls the kagen
 * Proves: Agent → Substrate actor lifecycle, Argo CD ownership, and clean teardown. The actors, actor templates and
   tags (snapshots) are gone from the atespace, and the worker pod is gone.
 
+> ▶ **Detour (2026-12-20):** Phases **K** and **C** (after Phase E, below) run next. E.2 resumes after them.
+
 **E.2 `02-mcp-actor-jwt`: your first Rust MCP server behind agentgateway** · L · R · deps: E.1b
 * A tiny `rmcp` server with one *read* tool and one *write* tool.
 * `RemoteMCPServer` with `actorJwt`; an `HTTPRoute` plus `AgentgatewayPolicy` (issuer and atespace CEL); backend
@@ -1385,6 +1394,339 @@ kubectl, argocd, helm, yq, crane), so the repo builds on any machine or in Codes
 
 Examples E.1–E.4 are the **minimum** before Phase 1. The rest can interleave with Phases 1–4, whenever you want to
 explore something.
+
+### Detour (added 2026-12-20): Kafka streaming lab (Phase K) and ClickHouse (Phase C)
+**Why here.** The owner asked for these on 2026-12-20, after E.1b. Neither phase needs agents, tenancy or E.2–E.9,
+and neither blocks them. So they run **now**, in either order, and **you can run them independently**:
+* K.0–K.6 need only tiers that already exist: Kafka, Spark, Polaris, RustFS and Keycloak.
+* Phase C needs only Phase 0.
+* The one join point is **K.7** (Kafka → ClickHouse), which needs K.1 and C.3.
+
+Phase E resumes at E.2 afterwards. The detour costs about **2–3 weeks** of sessions; the MVP estimate in §4 moves by
+the same amount.
+
+Two things move earlier because of it:
+* **The first workloads image build** (multi-arch → GHCR, digest-pinned) moves from E.2 to K.1. Whichever step runs
+  first builds the pipeline.
+* **Phase 4's event-contract ADR (4.1) gets a rehearsal.** K.0 picks topic naming, keys, schemas and a DLQ for one
+  domain; 4.1 can adopt or reject those choices.
+
+### Phase K: Kafka streaming lab, `examples/11-kafka-markets` (detour)
+**Goal:** one self-contained example, `archistrate-workloads/examples/11-kafka-markets/` (namespace
+`ex-11-kafka-markets`), that follows the Phase E contract: `deploy.sh`/`verify.sh`/`teardown.sh`/README, labels,
+guard and leftover check. It doubles as a **lab** for learning Kafka end to end:
+* a realistic market-data **generator** writes to Kafka, keyed by security;
+* a **Kafka console** (React + Rust BFF, Keycloak SSO for Kafka admins) observes and manages the cluster, brokers,
+  topics, partitions and consumer groups, and turns the lab's producers and consumers on and off;
+* **consumers** (a Rust lake sink and Spark Structured Streaming) land the data in S3 (RustFS on kind) and Iceberg,
+  and later in ClickHouse (K.7);
+* **experiments** (`LAB.md`) build the evidence you'd otherwise get at work for *"batch and stream processing at
+  scale: state management, replay, backpressure and delivery guarantees"*. Each one maps to a chapter of
+  *Kafka: The Definitive Guide* (2nd ed.).
+
+It isn't agentic yet. Later, the console and generator are harvested into building blocks (`apps/kafka-console`,
+`services/market-sim`, §3.2). There they watch the agent event backbone (Phase 4) and feed Phase 10 dashboards.
+
+```mermaid
+flowchart LR
+  subgraph EX[ex-11-kafka-markets]
+    GEN[market-sim<br/>Rust generator]
+    CON[kafka-console<br/>React SPA + Rust BFF]
+    SINK[lake-sink<br/>Rust consumer]
+    SPK[Spark Structured Streaming<br/>bars, joins]
+    AUD[auditor<br/>Rust: gaps, dups, latency]
+  end
+  KC[(Kafka in ns kafka<br/>3 brokers, KRaft, OAuth)]
+  S3[(RustFS / S3<br/>raw Parquet, checkpoints)]
+  ICE[(Iceberg via Polaris)]
+  CH[(ClickHouse, K.7)]
+  KCL[Keycloak<br/>kafka-admins, kafka-viewers]
+  GEN -- trades, quotes --> KC
+  KC --> SINK --> S3
+  KC --> SPK --> ICE
+  SPK -- 1m bars --> KC
+  KC --> AUD
+  KC -.-> CH
+  CON -- Admin API, tail, control topic --> KC
+  CON -- browse --> S3
+  KCL -- OIDC via oauth2-proxy --> CON
+```
+
+**Design anchors (★ defaults; K.0 confirms or changes them):**
+
+| Area | ★ Default | Why |
+|---|---|---|
+| Price model | Geometric Brownian motion, so prices are lognormal: `S(t+Δ) = S(t)·exp((μ − σ²/2)Δ + σ√Δ·Z)`. Sector-correlated shocks (Cholesky), Merton jumps, U-shaped intraday volatility, Poisson trade arrivals scaled by liquidity, bid/ask quotes with spreads, a session calendar (open and close bursts) | realistic enough to make keys hot, rates bursty and aggregates meaningful. A **seed makes runs deterministic**, so replays can be checked exactly |
+| Instruments | ~500 synthetic securities: stable `security_id` (FIGI-like), ticker, sector, liquidity tier. Published to a **compacted** reference topic | teaches compaction; gives consumers a table to join |
+| Topics | `ex11.markets.trades.v1`, `ex11.markets.quotes.v1`, `ex11.markets.instruments.v1` (compacted), `ex11.markets.bars.1m.v1` (Spark output), `ex11.markets.trades.dlq.v1`, `ex11.lab.control` (compacted desired state), `ex11.lab.audit` | one prefix gives one prefixed ACL and a clean teardown |
+| Keys, partitioning | key = `security_id`, default murmur2 partitioner. Switchable to a sector partitioner and a **hot-key skew** mode | per-security ordering; skew and repartitioning become experiments |
+| Payload | JSON validated by JSON Schema in the example's `schemas/` (D16). Every event carries `producer_id`, a per-key `seq`, `event_time` and `ingest_time` | `seq` lets the auditor prove loss or duplication; event time vs ingest time drives the watermark experiments |
+| Languages | **Rust** for the generator, BFF, lake sink and auditor (`rdkafka` on librdkafka: OAUTHBEARER/OIDC, idempotence, transactions). **PySpark** for Spark. **React + TypeScript (Vite)** for the UI | your preference (D12). librdkafka is the reference non-JVM client. Spark has no Rust API |
+| On/off control (D55) | The console writes desired state (`running`, `rate`, `acks`, `skew`, late-event %…) to the compacted `ex11.lab.control` topic. The generator and Rust consumers apply it live; consumers use `pause()`/`resume()`. Spark jobs start and stop as `SparkApplication`s that the BFF creates and deletes | survives pod restarts; avoids fighting Argo CD `selfHeal` over `replicas`; teaches compaction as state |
+| UI auth (D54) | oauth2-proxy (platform precedent) in front of the SPA and BFF on `kafka-lab.kind.archistrate.dev`. The BFF re-validates the JWT. Realm roles `kafka-viewers` (read) and `kafka-admins` (mutate) | backend-for-frontend pattern: no tokens in the browser. The roles are product-wide (`<product>-admins/-viewers` convention), not per example |
+| Kafka identities | The BFF, generator, sink, Spark job and auditor each get a Keycloak M2M client and a `KafkaUser` with least-privilege prefixed ACLs on `ex11.`. Only the BFF may create, delete or alter `ex11.*` topics and groups | the broker principal is the token's `azp` (client id); see `kafka-cluster.yaml` |
+
+**Console scope (K.2 observes, K.3 manages):**
+* **Observe:**
+  * cluster: KRaft quorum, controller, brokers, versions, configs;
+  * topics: partitions, replication factor, ISR, size, retention, cleanup policy, and **whether GitOps manages it**;
+  * partition drill-down: leader, replicas, ISR, log start/end offsets, size, records/s, under-replicated flags;
+  * **message browser:** by partition and offset, by timestamp (`offsetsForTimes`), by key; decoded JSON;
+  * **live tail:** SSE; uses `assign` without a group, so it never moves anyone's offsets; a bounded buffer drops
+    and counts when the browser falls behind;
+  * consumer groups: members, assignment, lag per partition and over time;
+  * lab components (rates, state), the S3 lake (objects, Parquet preview) and Iceberg snapshots.
+* **Manage** (`kafka-admins` only; typed confirmation; every action written to `ex11.lab.audit`):
+  * create and delete topics;
+  * alter configs (retention, `min.insync.replicas`, cleanup policy);
+  * add partitions, with a warning that the key → partition mapping changes;
+  * **delete records before an offset** (`DeleteRecords`, the Kafka form of "truncate");
+  * reset group offsets (earliest, latest, timestamp, offset), only for an empty group;
+  * start, stop and tune generators and consumers.
+* **GitOps-managed topics are structurally read-only.** The Strimzi Topic Operator would revert changes made
+  outside a `KafkaTopic` CR, so for those topics the UI shows the owning CR instead. Data operations (delete
+  records, offset resets) work on every `ex11.*` topic. Structural changes work only on topics without a CR, such as
+  `ex11.scratch.*`.
+* Kafbat UI, AKHQ and Redpanda Console are a feature checklist for K.0, not something to deploy.
+
+**Processing:**
+* **`lake-sink` (Rust, K.4):**
+  * writes trades as Parquet to `s3://ex-11-kafka-markets/raw/<topic>/date=/hour=/`, one object per
+    `<partition>-<firstOffset>-<lastOffset>`;
+  * commits offsets **only after** the upload succeeds. That's at-least-once delivery; because a replay overwrites
+    the same objects, the result is effectively exactly-once;
+  * uses cooperative-sticky assignment, commit-on-revoke and static membership, and pauses partitions while the
+    upload queue is full (backpressure).
+* **Spark Structured Streaming (PySpark on the platform Spark image, K.5):**
+  * computes 1-minute OHLCV + VWAP bars with event-time watermarks and the RocksDB state store, plus a trades ⋈
+    quotes stream-stream join (effective spread);
+  * writes Iceberg tables through Polaris (exactly-once by batch id) and publishes bars back to Kafka
+    (at-least-once), with checkpoints on S3;
+  * builds on the platform's `kafka_to_lakehouse.py`.
+* **Batch (K.5):** a Spark batch job recomputes a day of bars from the raw Parquet and **reconciles** them with the
+  streaming output (counts, OHLC equality). This is the batch half of "batch and stream", and the replay proof.
+* **`auditor` (Rust, K.4):** a `read_committed` consumer that checks per-key `seq` for gaps and duplicates and
+  measures end-to-end latency. It exports both as Prometheus metrics.
+
+**Experiments** (K.6, `LAB.md`). Each one is a script with a hypothesis, the knob it turns, the metric it observes
+and the book chapter it covers. Chapter numbers are for the 2nd edition; K.0 checks them against your copy.
+
+| Theme | Experiments | Ch. |
+|---|---|---|
+| Delivery guarantees | `acks=0/1/all` × idempotence on/off while a broker pod is deleted, with the auditor counting loss and duplicates; transactions + `read_committed` consume-transform-produce; `min.insync.replicas=2` with one, then two brokers down (`NotEnoughReplicas`) | 3, 7, 8 |
+| Replay | reset a group to a timestamp and rebuild into a new Iceberg table; restart Spark with and without its checkpoint; re-run a seed and get the same day; retention and `DeleteRecords` as the replay horizon | 4, 6, 8 |
+| Backpressure | 10× burst; client quotas throttle the producer; `maxOffsetsPerTrigger`; consumer `pause()`; producer `buffer.memory`/`max.block.ms`; lag grows, then drains | 3, 4, 14 |
+| State | watermarks vs injected late and out-of-order events; state-store size and TTL; kill the driver and recover from the checkpoint; compacted topics as state | 6, 14 |
+| Partitions and groups | hot-key skew; adding partitions mid-stream (per-key ordering breaks); eager vs cooperative rebalances; more consumers than partitions; static membership | 4, 6 |
+| Pipelines, admin, security | the S3 sink and the ClickHouse sinks (K.7); AdminClient behind the console; OAuth and prefixed ACLs (negative checks) | 5, 9, 11 |
+| Operations | ISR shrink and expand, leader election, preferred-leader rebalancing; retention vs compaction; lag monitoring | 6, 12, 13 |
+
+**Kind budget and platform prerequisites (K.0 settles each one; small platform PRs or deploy-time prereqs):**
+* **Kafka brokers have 1 Gi volumes** (`kafka-node-pool.yaml`). Lab topics set `retention.bytes` per partition and
+  zstd compression, the generator defaults to about 200 events/s, and the console shows disk headroom. If the
+  experiments need more, growing the pre-provisioned local PVs is a separate platform PR (it means recreating them).
+* **Kafka metrics:** the cluster has no `metricsConfig`, Kafka Exporter or Cruise Control today. A platform PR adds
+  JMX metrics, Kafka Exporter (lag) and PodMonitors, rendered only when the monitoring CRDs exist. Cruise Control
+  (`KafkaRebalance`) is optional, for the operations experiments. The console reads history from Prometheus and live
+  state from the Admin API.
+* Realm roles `kafka-admins` and `kafka-viewers` in the realm import (platform).
+* `kafka-lab.kind.archistrate.dev` in `KIND_HOSTNAMES` (`kind/scripts/lib-hosts.sh`).
+* **Spark:** add `ex-11-kafka-markets` to the Spark operator's watched namespaces
+  (`workloadResources.namespaces.data`), as ADR 0008 did for kagent, or submit through the platform `spark`
+  namespace. K.0 picks one.
+* The `examples` AppProject whitelist gains whatever kinds the example syncs, then `helm upgrade argocd` (the
+  bootstrap is imperative). The `SparkApplication`s the BFF creates at runtime carry the example label, so
+  `leftovers.sh` sees them.
+* **Pre-tenancy compromise, as in Phase E:** `deploy.sh` applies the `KafkaTopic`s and `KafkaUser`s (in `kafka`),
+  the `KeycloakOIDCClient`s (in `keycloak`) and the RustFS bucket and user; `teardown.sh` deletes them.
+* Kind OIDC clients (oauth2-proxy and the Rust services) trust the local CA through the `kind-gateway-ca` ConfigMap
+  (`SSL_CERT_DIR`).
+* **New images:** generator, BFF + UI, sink and auditor are built by workloads CI (multi-arch, GHCR, digest-pinned).
+
+**K.0 🔒 Design: event model, topology, identities, console scope** · M · R · deps: E.0
+* *Context pack:* this phase; Phase E rules; `environments/kind/kafka/manifests/cluster/*`;
+  `platforms/spark/README.md` (Streaming); `platforms/rustfs/README.md`; `infrastructure/AUTH.md` (Kafka OAuth,
+  oauth2-proxy); workloads `examples/_lib/`.
+* Output: `examples/11-kafka-markets/DESIGN.md` that confirms or changes the anchors above, plus the platform PR list,
+  the kind budget, D54/D55 and the experiment list mapped to the book. Add a workloads ADR for any choice that
+  outlives the example.
+* *Done when:* you approve the design.
+
+**K.1 Generator, topics and the example harness** · M · R · deps: K.0
+* `generator/`, the Rust crate `market-sim`, implements the model above:
+  * a CLI with `--sink stdout|kafka`; it runs in the cluster or on the workstation, through kgateway with OAuth
+    client credentials;
+  * statistical tests: log-returns ≈ N((μ − σ²/2)Δ, σ²Δ), the correlation matrix is recovered, and a seed is
+    deterministic.
+* deploy/verify/teardown skeleton; the prereqs and platform PRs from K.0; the first workloads image pipeline.
+* *Done when:* `verify.sh` shows that:
+  * offsets advance on every partition;
+  * each `security_id` always lands on the same partition;
+  * a write to a forbidden topic is refused (an ACL negative check).
+
+  Teardown leaves zero leftovers, topics included.
+
+**K.2 Kafka console: observe (SSO, read-only)** · L · R · deps: K.1 · split into a (BFF + cluster, topics,
+partitions) and b (browser, live tail, groups, lag) if it grows
+* *Done when:*
+  * a `kafka-viewers` user goes from brokers → topic → partition → messages, and watches the live tail;
+  * a user without the role gets 403 (negative check);
+  * a running group's lag shows per partition.
+
+**K.3 Kafka console: manage + lab controls** · L · R · deps: K.2
+* *Done when:*
+  * as `kafka-admins` you create, alter and delete a scratch topic;
+  * you delete records before an offset and see the log start offset move;
+  * you reset an empty group's offsets;
+  * you start, stop and re-rate the generator from the UI, and the setting survives a pod restart;
+  * a `kafka-viewers` user's mutation is refused by the BFF;
+  * every admin action appears in `ex11.lab.audit`.
+
+**K.4 Rust lake sink, auditor and lake browser** · M · R · deps: K.1 (K.3 for the UI controls)
+* *Done when:*
+  * Parquet lands in RustFS and shows in the RustFS console and the lab console;
+  * killing the sink mid-batch and restarting it leaves no gaps and no duplicate objects (the auditor is clean);
+  * pausing the sink grows lag; resuming drains it.
+
+**K.5 Spark streaming + batch reconciliation** · L · R · deps: K.1 (K.3 for the UI controls)
+* *Done when:*
+  * bars appear in Iceberg (Polaris) and on `ex11.markets.bars.1m.v1`;
+  * after a driver kill, the job recovers from its S3 checkpoint with no duplicate Iceberg rows;
+  * for a replayed window, the batch job's bars equal the streaming bars.
+
+**K.6 Experiments and write-up** · L · R · deps: K.3–K.5 · split per theme if it grows
+* Every `LAB.md` experiment is a script under `experiments/` with assertions; they become Phase 10 eval fixtures.
+* The results section records what you observed, the numbers, and what you'd do in production. This is the
+  portfolio piece.
+* *Done when:* every experiment runs from a clean deploy and asserts its expected outcome.
+
+**K.7 Kafka → ClickHouse (the join with Phase C)** · M · R · deps: K.1, C.3
+* A Kafka engine table + materialized view feeds `ReplicatedMergeTree` trades and an `AggregatingMergeTree` of bars.
+  They live in the example's database on the shared cluster, through a grant to the clickhouse tier (D51).
+* A delivery-guarantee experiment compares this path with Strimzi `KafkaConnect` + the ClickHouse sink connector.
+* The console gains a live ClickHouse tab. The example still deploys and tears down without the ClickHouse tier.
+* *Done when:*
+  * rows reach both replicas within seconds of being produced;
+  * counts reconcile with the auditor;
+  * teardown drops the database, the user and the consumer group.
+
+### Phase C: ClickHouse product (detour)
+**Goal:** add open-source ClickHouse as a platform product by following `infrastructure/ADDING-A-PRODUCT.md`,
+as close to a production deployment as kind allows:
+* the **ClickHouse Operator** (ClickHouse Inc., Apache-2.0; the owner's choice; D52);
+* a **2-replica, 1-shard** cluster with a 3-node **ClickHouse Keeper** ensemble;
+* `Replicated` databases with `ReplicatedMergeTree` tables;
+* TLS from cert-manager, SQL access control as code, and Keycloak SSO for people;
+* backups to S3 (RustFS on kind), metrics and dashboards;
+* a native Kafka ingestion path (C.3).
+
+Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md with whatever the onboarding teaches.
+
+**Data-plane model (D51, decided in C.0):**
+
+| Option | Shape | Fit |
+|---|---|---|
+| Central (Kafka model) | one platform cluster in `clickhouse`; databases, users and grants by PR to the tier | cheap on kind, but one blast radius and one sizing for every consumer |
+| App-owned (Postgres model) | operator only; each app ships its own `KeeperCluster` + `ClickHouseCluster` from a platform chart | isolation, but ≥ 5 pods per consumer (2 servers + 3 Keepers), and the operator pairs each cluster 1:1 with its Keeper |
+| ★ **Hybrid (OpenSearch model)** | a cluster-wide operator in `clickhouse-system`, and **one platform-shared cluster** in `clickhouse` (the 2-replica cluster). Its databases, users, roles and quotas are config-as-code in the tier; consumers PR a grant, like Kafka users and Polaris principals. Apps that need isolation own a cluster in their namespace from the **same** chart | ClickHouse is usually a shared analytics sink for many streams, and kind can't afford a Keeper ensemble per app. The isolation path stays open |
+
+**Production canon (C.0 checks each item against the operator docs):**
+* **Keeper:** 3 replicas (an odd quorum), separate from the servers, with anti-affinity across kind workers and PVCs.
+* **Servers:**
+  * `replicas: 2`, `shards: 1`, pod anti-affinity, a PDB, requests and limits;
+  * databases `ENGINE = Replicated`; tables `ReplicatedMergeTree` with `ORDER BY` chosen for the queries, `PARTITION BY`
+    day or month, and TTL;
+  * an `insert_quorum` / `async_insert` policy.
+* **TLS** on native (9440), HTTPS (8443) and interserver traffic, issued by `platform-internal-ca` (the operator's
+  TLS guide). Plaintext ports are off.
+* **Users and roles:**
+  * SQL-driven access control (replicated access storage), applied by an idempotent Sync-hook Job (the
+    OpenSearch/Polaris config-Job pattern);
+  * passwords come from ESO-generated Secrets;
+  * the `default` user is locked down.
+* **People:**
+  * C.0 verifies what open-source ClickHouse supports for Keycloak tokens today.
+  * ★ Queries and dashboards go through Grafana's ClickHouse data source; Grafana already has Keycloak SSO. Realm
+    roles: `clickhouse-admins`, `clickhouse-users`.
+  * The built-in web SQL UI is exposed only behind oauth2-proxy, and only if C.0 finds a safe user mapping.
+* **Backups:**
+  * scheduled native `BACKUP … TO S3`: RustFS on kind, S3 with Pod Identity on EKS;
+  * a **restore drill** in the acceptance checks (the same discipline as CNPG/barman).
+* **Observability:**
+  * the built-in Prometheus endpoint → a ServiceMonitor, rendered only if the CRD exists;
+  * Grafana dashboards and operator events;
+  * the README explains the key system tables: `system.replicas`, `system.replication_queue`,
+    `system.kafka_consumers`.
+* **NetworkPolicies:** default-deny in `clickhouse`; Keeper only from the servers; clients only from listed namespaces
+  and kgateway.
+* **dev/prod:** gp3 PVCs, zone spread, S3 through Pod Identity. CI renders both overlays (§1.18).
+
+**Kafka → ClickHouse (D53):**
+* ★ The ClickHouse **Kafka table engine + materialized view → `ReplicatedMergeTree`**. It's native (no extra product)
+  and at-least-once, uses one consumer group per table, and scales with `kafka_num_consumers`.
+* Alternatives, kept for the K.7 experiment:
+  * Strimzi `KafkaConnect` + the ClickHouse Kafka Connect sink (Apache-2.0; claims exactly-once);
+  * a custom Rust consumer.
+* ClickPipes is ClickHouse Cloud only, so it's excluded.
+* **Spike in C.3:** librdkafka's OAUTHBEARER OIDC (`sasl.oauthbearer.method=oidc`) through the kgateway TLS-passthrough
+  listener, set in ClickHouse's `<kafka>` config. If it fails, C.3 picks a fallback; loosening the Kafka listeners
+  isn't one.
+
+**C.0 🔒 ADR 0009: ClickHouse product design** · M · R · deps: 0.8b2
+* *Context pack:*
+  * `infrastructure/ADDING-A-PRODUCT.md`: operator decision, data-plane models, the OpenSearch and Polaris patterns,
+    final checklist;
+  * `infrastructure/AUTH.md`, `platforms/opensearch/README.md`,
+    `environments/kind/kafka/manifests/cluster/kafka-cluster.yaml`;
+  * the ClickHouse Operator docs: overview, configuration, TLS, scaling, monitoring, network policies.
+* Decide:
+  * **the operator (D52):** the ClickHouse Operator ★ or Altinity `clickhouse-operator`. The ClickHouse Operator is
+    pre-1.0 (`v0.0.9`, `v1alpha1`/`v1alpha2` APIs as of 2026-12); Altinity's is mature and also Apache-2.0. Record
+    the alpha risk, the CRD upgrade policy and the exit path;
+  * the server **LTS** version and image (arm64 check, 0.6a);
+  * D51 and D53;
+  * the kind storage class, the auth model and the backup tool;
+  * namespaces `clickhouse-system` + `clickhouse`, and the waves;
+  * what ADDING-A-PRODUCT.md gains.
+* *Done when:* ADR 0009 is accepted.
+
+**C.1 Operator tier** · M · E · deps: C.0
+* **Chart and images:**
+  * pin the chart in `registry.yaml`, vendor it, and follow the CRD lifecycle policy (step 2a);
+  * add `images/clickhouse/images.yaml` and mirror the images multi-arch.
+* **`environments/kind/clickhouse/`:**
+  * prereq: namespaces and `argocd-rbac.yaml`;
+  * operator values: cluster-wide watch, webhook TLS from cert-manager, metrics.
+* **Argo CD wiring:**
+  * `applicationsets/kind-clickhouse.yaml` (prereq → operator);
+  * AppProject destinations and Argo CD health checks for `ClickHouseCluster`/`KeeperCluster`;
+  * the bootstrap include list, then `helm upgrade argocd` (the bootstrap is imperative).
+* **Validation and notices:** the validation map; dev/prod overlays rendered in CI; `THIRD_PARTY_NOTICES.md` rows.
+* *Done when:* the operator is Synced/Healthy on the Mac and every other app is still Synced/Healthy.
+
+**C.2 Shared cluster, access, TLS, backups, observability** · L · R · deps: C.1 · split a/b if it grows
+* **In `clickhouse`:** KeeperCluster (3) + ClickHouseCluster (2 replicas × 1 shard), the access-control Job, the
+  backup schedule, the ServiceMonitor and dashboards, and the NetworkPolicies.
+* **Identity:** Keycloak realm roles and the Grafana data source.
+* **Docs:** `platforms/clickhouse/README.md`, an AUTH.md section, and "Patterns from the ClickHouse onboarding" in
+  ADDING-A-PRODUCT.md.
+* *Done when, on the Mac:*
+  * a row inserted on replica 0 reads back on replica 1;
+  * deleting a server pod doesn't stop inserts, and the replica catches up (`system.replicas`);
+  * deleting the Keeper leader keeps the quorum;
+  * a backup restores into a scratch database with equal counts;
+  * a `clickhouse-users` user queries through Grafana, and a user without the role can't;
+  * plaintext ports are refused;
+  * no app is non-Healthy.
+
+**C.3 Kafka integration (platform side)** · M · R · deps: C.2
+* A product-owned Keycloak client and a `KafkaUser` `clickhouse`, whose ACLs follow consumer grants.
+* The Strimzi cluster CA copied into `clickhouse`, as an optional last element with `optional: true` mounts.
+* A smoke topic → Kafka engine → MV → `ReplicatedMergeTree`.
+* Documentation of how a consumer requests a database plus a Kafka ingestion grant.
+* *Done when:*
+  * smoke events appear on both replicas;
+  * without the kafka tier, only this element is unhealthy.
 
 ### Phase 1: Platform multi-tenancy (the bridge)
 *"Tenant" in this phase means a **workload tenant** (a team or repo inside one installation, §1.5), not a SaaS customer
@@ -2013,6 +2355,11 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | D49 | dev EKS cost model | on-demand apply/destroy with AWS Budgets ★ / always-on | ★ until spend is measured in D.8 |
 | D50 | SaaS customer isolation | silo (installation per customer) / pool (workload tenants per customer) / virtual control planes / hybrid tiers | decided in S.1 |
 | D45 | Matrix homeserver | **tuwunel** (Rust, Apache-2.0) ★ / Synapse (Python, + MAS, AGPL) kept in the comparison | ★ tuwunel if it passes the 8.1 checks; Synapse remains a live option |
+| D51 | ClickHouse data-plane model | central (Kafka model) / app-owned (Postgres model) / hybrid (OpenSearch model) ★ | ★ one shared 2-replica cluster + app-owned clusters from the same chart; decided in C.0 |
+| D52 | ClickHouse operator | ClickHouse Operator (ClickHouse Inc.) ★ / Altinity `clickhouse-operator` | ★ (owner's choice) if C.0 accepts the pre-1.0 risk; Altinity is the exit path |
+| D53 | Kafka → ClickHouse ingestion | Kafka table engine + MV ★ / Strimzi KafkaConnect + ClickHouse sink / custom Rust consumer | ★ native; the others are compared in K.7 |
+| D54 | Kafka console auth | oauth2-proxy in front of SPA + BFF, roles re-checked in the BFF ★ / in-SPA PKCE | ★ platform precedent; no tokens in the browser |
+| D55 | Lab on/off mechanism | compacted control topic + `SparkApplication` create/delete ★ / scale Deployments with Argo CD `ignoreDifferences` | ★ survives restarts, no `selfHeal` fight, Kafka-native |
 
 ---
 
@@ -2031,6 +2378,9 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | Agent escapes guardrails via CI edits | App without `workflows` permission; CODEOWNERS; rulesets |
 | Identifier migration breaks live selectors | full kind rebuild in 0.3b; backups taken in 0.1 |
 | Cost runaway | agentgateway budgets per actor, plus a global ceiling and alerts |
+| The Phase K/C detour delays the MVP | both phases have done-when checks and are off the critical path; E.2 resumes after them; K.6 splits per theme if needed |
+| The ClickHouse Operator is pre-1.0 (alpha CRDs) | C.0 pins versions, sets a CRD upgrade policy and records the Altinity exit path; data lives on PVCs and in S3 backups |
+| kind can't run the Kafka lab, Spark and ClickHouse at once | low default rates, Spark and generators toggled from the console, a budget set in K.0/C.0; Kafka PVs are only 1 Gi (retention.bytes, or a PV PR) |
 
 ---
 
@@ -2054,7 +2404,9 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | E.0 | done (2026-12-19) | merged as #145 (branch `se3/E.0-workloads-examples`); workloads fixes in archistrate-workloads#1; round-trip re-run from workloads `main` `37a528b`. Private `archistrate/archistrate-workloads` (Apache-2.0 + DCO, its ADR 0001), §3.2 layout, CI `ci-ok` (shellcheck, yamllint, kind/dev/prod render + kubeconform, Rust when present), ruleset `main`. `examples/_lib` + `00-smoke`: deploy/verify (3 negative AppProject checks)/teardown round-trip with zero leftovers on the Mac. Kind-only `examples` AppProject live (Helm rev 3). Argo CD reads the workloads repo with the platform's fine-grained token (extended to the repo). Spike → 1.4b. See [handoffs/E.0.md](handoffs/E.0.md). |
 | E.1a | done (2026-12-19) | merged as #148 (branch `se3/E.1a-kagent-app-namespaces`); root re-enabled, 141/141 Synced/Healthy on `main`. [ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md) **Accepted**. Platform-owned agent namespace `ex-01-hello-agent` (kagent prereq + watch list), Substrate grant, `kagent/shared-openai`, Harness/WorkerPool in the `examples` whitelist and `ex-*` in the `kind` project (found in the build; Helm rev 5). Mac: a scratch Agent answered a `kagent-users`-only throwaway user through `invoke-agent-as.sh`; no extra NetworkPolicy. Teardown finding: sessions pin actor templates and tags (→ E.1b). See [handoffs/E.1a.md](handoffs/E.1a.md). |
 | E.1b | done (2026-12-20) | merged as #149 + archistrate/archistrate-workloads#2 (branches `se3/E.1b-hello-agent`). Workloads `examples/01-hello-agent`: Argo CD syncs SA + WorkerPool + Harness + Agent (`kagent/shared-openai`) into `ex-01-hello-agent`; throwaway user `ex-01-hello-agent` (`kagent-users`, password in a labelled Secret); new `_lib/substrate.sh`, `_lib/kagent.sh`. Platform: `scripts/kagent/sessions-as.sh` (list/delete a user's sessions via `/mcp`), sign-in shared with `invoke-agent-as.sh`. Mac: deploy → verify (10/10, incl. 2 negative 401s) → teardown (sessions first; template, golden tag, session actor and worker pod gone in ~15 s) → zero leftovers; teardown idempotent. Golden tags are named by uid (`status.actorTemplateUid`). See [handoffs/E.1b.md](handoffs/E.1b.md). |
-| E.2 – E.9 | not started | agent examples run their Agents in their own `ex-*` namespace (ADR 0008); each new one is a platform PR (kagent README §3) |
+| E.2 – E.9 | not started | agent examples run their Agents in their own `ex-*` namespace (ADR 0008); each new one is a platform PR (kagent README §3). Resumes after the K/C detour |
+| K.0 – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs next, independently of Phase C except K.7 |
+| C.0 – C.3 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7 |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
 | S.0 – S.7 | not started | SaaS customer tenancy (added 2026-12-13); after Phase D, prod EKS and 11.4 |
