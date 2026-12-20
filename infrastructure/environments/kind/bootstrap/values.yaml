@@ -94,6 +94,11 @@ project:
     # (no operator -> single namespace). Its Keycloak clients land in
     # `keycloak`, its RemoteMCPServer/Agent in `kagent` (both already listed).
     - agentregistry
+    # kagent agent namespaces (ADR 0008): the kagent tier creates them and the
+    # kagent chart renders its Roles into each one. Only this repo can target
+    # them through `kind`; examples sync their own objects through `examples`.
+    # A wildcard so a new example agent namespace needs no Argo CD upgrade.
+    - ex-*
 
 # --- Scoped tenant AppProject(s) (bootstrap templates/additional-projects.yaml)
 # keycloak-tenant: the identity DATA-PLANE project. DEFAULT-DENY on cluster-
@@ -115,7 +120,9 @@ additionalProjects:
   # only. Each example's deploy.sh creates its own Application (never
   # auto-discovered) syncing into its ex-<NN-name> namespace, which deploy.sh
   # creates with admin credentials together with Argo CD's Role in it (no
-  # cluster kinds here, so Argo CD can't). Kinds outside this list (RBAC,
+  # cluster kinds here, so Argo CD can't). Agent examples are the exception:
+  # their namespace is a platform-owned agent namespace (kagent tier, ADR 0008),
+  # and deploy.sh adds only the Role. Kinds outside this list (RBAC,
   # Keycloak, Kafka, registry entries) are the pre-tenancy compromise:
   # applied imperatively by deploy.sh until Step E.9 replaces this project with
   # tenant grants. Removing it: delete the entry and re-run the bootstrap Helm
@@ -139,6 +146,9 @@ additionalProjects:
       - {group: gateway.networking.k8s.io, kind: GRPCRoute}
       - {group: agentgateway.dev, kind: AgentgatewayBackend}
       - {group: agentgateway.dev, kind: AgentgatewayPolicy}
+      # Agent runtime in a platform-owned agent namespace (ADR 0008).
+      - {group: api.kagent.dev, kind: Harness}
+      - {group: ate.dev, kind: WorkerPool}
       - {group: api.kagent.dev, kind: Agent}
       - {group: api.kagent.dev, kind: ModelConfig}
       - {group: api.kagent.dev, kind: RemoteMCPServer}

@@ -343,7 +343,7 @@ Substrate's own policies are authoritative. This platform never widens them:
 | Preview gates | `preview: [PerTemplateSnapshotLocation, GoldenEgressPolicy]` (substrate **and** atelet) | Harness `substrate.snapshotPolicy.location` |
 | Capacity | (`SandboxConfig gvisor-default`) | `WorkerPool kagent-default` in `kagent` with labels `kagent.dev/worker-pool-name/-namespace`; `Harness kagent` references it |
 | Network | Actor egress leaves via `atenet-egress` | kagent NetworkPolicies admit `ate-system/app=atenet-egress` to the controller |
-| Secret credentials | `credentialProvider.namespacePolicies: [{atespace: kagent, allowedNamespaces: [kagent]}]` | ModelConfig API-key Secrets in `kagent` |
+| Secret credentials | `credentialProvider.namespacePolicies: [{atespace: kagent, allowedNamespaces: [kagent]}]`, plus one `{atespace: <ns>, allowedNamespaces: [kagent]}` per kagent agent namespace ([ADR 0008](../../docs/adr/0008-kagent-agents-in-application-namespaces.md)) | ModelConfig API-key Secrets in `kagent` (`shared-openai` for agent namespaces) |
 | Actor identity | issuer `https://idp.ate-system.svc`, `substrate-ca-bundle` | `RemoteMCPServer.spec.actorJwt` (opensearch tier's `kagent-rag.yaml`) |
 | Tracing | `otel.traces` (substrate + atelet values) → `jaeger-collector.jaeger.svc:4317`; the atenet router (agentgateway) joins each actor request to the caller's trace | `config.runtimeDefaults.telemetry` → kagent compiles the OTLP origin into each agent's egress grants (actor spans leave via `atenet-egress`); `config.telemetry` for the controller — [platforms/jaeger](../jaeger/README.md) |
 

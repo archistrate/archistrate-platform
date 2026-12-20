@@ -13,3 +13,24 @@ spec:
   model: "gpt-5.5"
   apiKeySecret: kagent-openai
   apiKeySecretKey: OPENAI_API_KEY
+---
+# Shared model for Agents in other watched namespaces (ADR 0008 agent
+# namespaces), referenced as {name: shared-openai, namespace: kagent}. `All` is
+# bounded by global.watchNamespaces. The key never leaves `kagent`: Substrate's
+# egress gateway injects it, and each agent namespace's atespace needs a
+# credentialProvider.namespacePolicies grant to `kagent`. Phase 3 replaces this
+# with agentgateway-routed models (budgets per actor).
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: shared-openai
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  provider: OpenAI
+  model: "gpt-5.5"
+  apiKeySecret: kagent-openai
+  apiKeySecretKey: OPENAI_API_KEY
+  allowedNamespaces:
+    from: All

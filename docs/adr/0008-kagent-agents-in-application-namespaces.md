@@ -1,6 +1,6 @@
 # 0008. Run kagent Agents in application namespaces
 
-* **Status:** Proposed
+* **Status:** Accepted (verified on the kind cluster, Step E.1a build)
 * **Date:** 2026-12-19
 * **Roadmap step:** E.1a (pulls the kagent part of 1.4b forward)
 
@@ -46,7 +46,9 @@ tenant grants:
    kind kagent values (`global.watchNamespaces`) names them, and a matching `credentialProvider.namespacePolicies`
    entry in the Substrate values (`atespace: <ns>`, `allowedNamespaces: [kagent]`) goes with it. The examples
    catalog registers its agent examples there **once, as a batch**: `ex-01-hello-agent` now, and the others when they
-   are built. A new list entry is the only platform edit an agent namespace needs.
+   are built. A new list entry is the only platform edit an agent namespace needs. The kagent chart renders its
+   Roles into the namespace through the privileged `kind` AppProject, so that project lists `ex-*` as a destination
+   (once; its only source is this repo).
 2. **Shared models live in `kagent`.** A platform ModelConfig `kagent/shared-openai` (the existing `kagent-openai`
    key, `allowedNamespaces.from: All`) is referenced as `{name: shared-openai, namespace: kagent}`. `All` is bounded
    by the watch list. The key never leaves `kagent`, and Phase 3 replaces this with agentgateway-routed models.
@@ -54,8 +56,11 @@ tenant grants:
    WorkerPool, worker ServiceAccount, Agents and any local ModelConfigs are synced by the application's own Argo CD
    Application. The `examples` AppProject whitelist gains `api.kagent.dev/Harness` and `ate.dev/WorkerPool`. Worker
    pods exist only while the application is deployed.
-4. **Teardown** deletes the application's objects. kagent removes the actor templates, tags and actors in the
-   atespace. The namespace and the empty atespace remain, because they are platform-owned.
+4. **Teardown** deletes the application's sessions first (kagent `SessionService.DeleteSession`, as the session's
+   owner), then its objects. kagent's runtime-revision GC deletes an actor template and its golden tag only when no
+   Agent and no session (`runtime_instance`) references the revision. A session left behind keeps its suspended
+   actor, template and tag until `config.sessions.idleTtl` (3 days on kind) expires it. The namespace and the
+   empty atespace remain, because they are platform-owned.
 5. **dev/prod** use the same mechanism per environment. Examples never run there (E.9), and tenant namespaces get
    it from the tenant chart (1.4b).
 
@@ -67,9 +72,23 @@ tenant grants:
   the watch entry ship in one change.
 * The kagent tier has a sync-order dependency: namespaces before the chart. The prereq wave already provides it.
 * Every agent namespace may use the shared OpenAI key. Budgets per actor come with agentgateway (Phase 3).
-* Unverified until the E.1a build: kagent's runtime authorizer lets a `kagent-users` caller start an Agent outside
-  `kagent`, and worker pods need no extra NetworkPolicy outside `kagent`. If either fails, the build step records it
-  here before the ADR is accepted.
+* The chart also renders `kagent-tools-cluster-admin-role` (all verbs on namespaced kinds) into every watched
+  namespace, as it already does in `kagent`, so the bundled tools MCP server can act inside agent namespaces.
+* kagent 1.0's user authorizer is `NoopAuthorizer`: any SSO user with `kagent-user` can invoke any Agent in any
+  watched namespace. Restricting that is Pattern B in `platforms/kagent/README.md`.
+
+## Verification (Step E.1a build, 2026-12-19, Mac kind cluster)
+A scratch ServiceAccount, WorkerPool, Harness and Agent (`modelConfig: {name: shared-openai, namespace: kagent}`)
+were applied by hand in `ex-01-hello-agent` and then deleted.
+* The Agent became Ready (refs resolved, golden snapshot under `gs://ate-snapshots/ex-01-hello-agent/`).
+* A throwaway Keycloak user in `kagent-users` only invoked it through `scripts/kagent/invoke-agent-as.sh` and got
+  the model's reply (`TASK_STATE_COMPLETED`), so the shared key was injected across namespaces.
+* No extra NetworkPolicy: Substrate generates the pool's ingress policy (`substrate-<pool>`, from
+  `atenet-router` only), and `atenet-egress` admits worker pods from any namespace.
+* Deleting the objects removed the worker pod, WorkerPool policy and Harness. The actor template, golden tag and
+  suspended session actor stayed (decision 4): the session was still live.
+* Found during the build: the `kind` AppProject refused the chart's Roles in `ex-01-hello-agent` until it listed
+  `ex-*` (decision 1).
 
 ## References
 * kagent chart: `infrastructure/charts/kagent/templates/_helpers.tpl` (`kagent.watchNamespaces`), `rbac/`

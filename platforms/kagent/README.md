@@ -81,8 +81,9 @@ Keycloak is, so it uses no scoped tenant project).
 The chart's `namespaceOverride: kagent-system` places all control-plane resources
 here:
 
-- **kagent-controller** — watches `kagent` + `kagent-system`
-  (`global.watchNamespaces`), compiles Agents and drives substrate through its
+- **kagent-controller** — watches `kagent`, `kagent-system` and the agent
+  namespaces (`global.watchNamespaces`, see [§3](#3-agent-namespaces--application-owned-runtime-adr-0008)),
+  compiles Agents and drives substrate through its
   API with a **pod certificate** (`controller.substrateClientCertificate`:
   SPIFFE `spiffe://cluster.local/ns/kagent-system/sa/kagent-controller`, a
   substrate bootstrap owner and the only allowed actor-ingress client). The
@@ -113,6 +114,51 @@ The user-facing agent surface:
 - **ModelConfig `default-model-config`** (OpenAI `gpt-5.5`, `kagent-openai`
   Secret), **RemoteMCPServers** (`kagent-tool-server`, `kagent-api`, tier-owned
   ones), the **builtin-prompts** ConfigMap and the `kagent-openai` ExternalSecret.
+- **ModelConfig `shared-openai`** — the same key and model with
+  `allowedNamespaces.from: All`, for Agents in agent namespaces (§3).
+
+### 3. Agent namespaces — application-owned runtime ([ADR 0008](../../docs/adr/0008-kagent-agents-in-application-namespaces.md))
+
+An application can run its Agents in its own namespace (= its own Substrate
+atespace) instead of `kagent`. kagent has no wildcard or label-selector watch,
+and an empty `global.watchNamespaces` means cluster-wide Secret writes, so the
+**platform** lists each agent namespace explicitly. Adding one is three edits
+in one PR (a missing namespace fails the controller sync):
+
+1. the Namespace, labelled `platform.archistrate.dev/agent-namespace=true`, in
+   [prereq/namespaces.yaml](../../infrastructure/environments/kind/kagent/manifests/prereq/namespaces.yaml)
+   (the chart renders kagent's Roles into it);
+2. the name in `global.watchNamespaces` ([values.yaml](../../infrastructure/environments/kind/kagent/values.yaml));
+3. a Substrate grant `{atespace: <ns>, allowedNamespaces: [kagent]}` in
+   [substrate-values.yaml](../../infrastructure/environments/kind/substrate/substrate-values.yaml)
+   `credentialProvider.namespacePolicies`, so the egress gateway injects the
+   shared OpenAI key.
+
+The **application** then owns everything inside the namespace and syncs it
+with its own Argo CD Application: a `Harness` (snapshot location
+`gs://ate-snapshots/<ns>/`), a `WorkerPool` with its worker ServiceAccount and
+the `kagent.dev/worker-pool-name/-namespace` labels, and its Agents, which
+reference `modelConfig: {name: shared-openai, namespace: kagent}`. Teardown
+deletes the application's kagent sessions first (`SessionService.DeleteSession`
+as their owner), then its objects: the worker pod goes at once, and kagent's
+runtime-revision GC deletes the actor templates and golden tags once no Agent
+or session references them. A session left behind keeps its suspended actor,
+template and tag until `config.sessions.idleTtl` (3 days on kind). The
+namespace and its empty atespace stay. Today's agent namespaces:
+`ex-01-hello-agent` (archistrate-workloads examples, kind only; the `kind`
+AppProject lists `ex-*` so the chart can render its Roles there). Step 1.4b
+generates them from tenant grants.
+
+Consequences to know:
+
+- The chart also renders `kagent-tools-cluster-admin-role` (all verbs on all
+  namespaced kinds) into every watched namespace, as it does for `kagent`.
+  The bundled tools MCP server can act inside agent namespaces.
+- kagent 1.0's user authorizer is the default `NoopAuthorizer`: any caller
+  that passes SSO (`kagent-user`) may invoke any Agent in any watched
+  namespace. Restricting that is Pattern B below.
+- Every agent namespace shares the one OpenAI key; per-actor budgets come with
+  agentgateway-routed models (Phase 3).
 
 ### The namespace-split refinement (a deliberate divergence)
 

@@ -32,9 +32,16 @@ global:
   clusterDomain: cluster.local
   # One value drives both the per-namespace RBAC Roles and the controller's
   # watch scope (replaces 0.9's rbac.namespaces + controller.watchNamespaces).
+  # Agent namespaces (ADR 0008): application namespaces whose Agents kagent
+  # runs. Each one also needs its Namespace in manifests/prereq/namespaces.yaml
+  # (the chart renders Roles into it) and a credentialProvider.namespacePolicies
+  # grant in substrate/substrate-values.yaml. No wildcard: never leave this
+  # list empty (cluster-wide Secret writes).
   watchNamespaces:
     - kagent-system
     - kagent
+    # archistrate-workloads examples (Phase E)
+    - ex-01-hello-agent
 
 registry: "ghcr.io/archistrate/images"
 tag: "1.0.0"

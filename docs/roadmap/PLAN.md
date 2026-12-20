@@ -1298,7 +1298,7 @@ Step E.9 removes this compromise.
 the E.0 fallback (Agents in `kagent` with an `ex-` prefix). That pulls the kagent part of 1.4b forward.
 
 **E.1a 🔒 kagent Agents in application namespaces (ADR 0008 + platform enabler)** · M · R · deps: E.0
-* Design: [ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md) (Proposed). It covers platform-owned
+* Design: [ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md) (Accepted). It covers platform-owned
   agent namespaces in the kagent watch list, a Substrate credential grant per atespace, a shared `kagent/shared-openai`
   ModelConfig, and a Harness and WorkerPool per namespace owned by the application.
 * Build (after approval), as one platform PR:
@@ -1306,6 +1306,8 @@ the E.0 fallback (Agents in `kagent` with an `ex-` prefix). That pulls the kagen
   * a `namespacePolicies` entry in the Substrate values
   * the `shared-openai` ModelConfig
   * `Harness` and `WorkerPool` in the `examples` AppProject whitelist, then `helm upgrade argocd`
+  * *(found in the build)* `ex-*` in the `kind` AppProject destinations, because the kagent chart renders its Roles
+    into each watched namespace
 * Verify the ADR's two open points on the Mac: a `kagent-users` caller can start an Agent outside `kagent`, and
   worker pods need no extra NetworkPolicy. Do this with a scratch Harness, WorkerPool and Agent in
   `ex-01-hello-agent`, applied by hand and then deleted.
@@ -1321,6 +1323,10 @@ the E.0 fallback (Agents in `kagent` with an `ex-` prefix). That pulls the kagen
 * `verify.sh` invokes the agent through the existing `scripts/kagent/invoke-agent-as.sh` and checks that the
   Substrate actor template, golden tag and session actor exist in atespace `ex-01-hello-agent`. It uses
   `kubectl ate` with a short-lived `substrate-admin` token through a new `_lib/substrate.sh`.
+* `teardown.sh` deletes the user's kagent sessions first (`SessionService.DeleteSession` as that user), *then* the
+  Application and the user. kagent's runtime-revision GC (1-minute sweep) deletes an actor template and tag only
+  when no Agent and no session references them. A leftover session pins them until `sessions.idleTtl` (3 days on
+  kind), and once the user is gone nobody can delete it (E.1a finding, ADR 0008 decision 4).
 * Proves: Agent → Substrate actor lifecycle, Argo CD ownership, and clean teardown. The actors, actor templates and
   tags (snapshots) are gone from the atespace, and the worker pod is gone.
 
@@ -2046,7 +2052,7 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.8b2 | done (2026-12-20) | branch `se3/0.8b2-archistrate-rename` (not merged). Cluster `archistrate`, `archistrate-gateway`, `archistrate-tls` (90 files). Mac owner rebuild: Let's Encrypt, 140/140 Synced/Healthy, 6 DBs restored and archiving, Keycloak login on all 10 UIs. The 0.8b1 pre-delete backups of 3 DBs lacked their end WAL: restored by PITR (kagent to 2026-12-18 22:35Z). `cnpg-backups.sh backup` now waits for the end WAL. Owner: re-point the tunnel route to `archistrate-gateway`. See [handoffs/0.8b2.md](handoffs/0.8b2.md). |
 | 0.8c | not started | public flip + security features. Postponed until the owner files the USPTO intent-to-use application (owner gate, 2026-12-19). |
 | E.0 | done (2026-12-19) | merged as #145 (branch `se3/E.0-workloads-examples`); workloads fixes in archistrate-workloads#1; round-trip re-run from workloads `main` `37a528b`. Private `archistrate/archistrate-workloads` (Apache-2.0 + DCO, its ADR 0001), §3.2 layout, CI `ci-ok` (shellcheck, yamllint, kind/dev/prod render + kubeconform, Rust when present), ruleset `main`. `examples/_lib` + `00-smoke`: deploy/verify (3 negative AppProject checks)/teardown round-trip with zero leftovers on the Mac. Kind-only `examples` AppProject live (Helm rev 3). Argo CD reads the workloads repo with the platform's fine-grained token (extended to the repo). Spike → 1.4b. See [handoffs/E.0.md](handoffs/E.0.md). |
-| E.1a | design drafted (2026-12-19), awaiting approval 🔒 | branch `se3/E.1a-kagent-app-namespaces` (not committed). E.1 split into E.1a/E.1b: the owner chose kagent watching application namespaces over the `kagent` + `ex-` prefix fallback. [ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md) Proposed. No cluster changes yet. See [handoffs/E.1a.md](handoffs/E.1a.md). |
+| E.1a | built and verified (2026-12-19), PR #148 open | branch `se3/E.1a-kagent-app-namespaces`. [ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md) **Accepted**. Platform-owned agent namespace `ex-01-hello-agent` (kagent prereq + watch list), Substrate grant, `kagent/shared-openai`, Harness/WorkerPool in the `examples` whitelist and `ex-*` in the `kind` project (found in the build; Helm rev 5). Mac: a scratch Agent answered a `kagent-users`-only throwaway user through `invoke-agent-as.sh`; no extra NetworkPolicy. Teardown finding: sessions pin actor templates and tags (→ E.1b). The cluster runs 4 apps from the branch with the root paused until merge. See [handoffs/E.1a.md](handoffs/E.1a.md). |
 | E.1b – E.9 | not started | E.1b after E.1a; agent examples run their Agents in their own `ex-*` namespace (ADR 0008) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |

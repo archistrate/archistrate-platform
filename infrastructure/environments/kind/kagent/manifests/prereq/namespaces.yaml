@@ -30,3 +30,24 @@ metadata:
     app.kubernetes.io/part-of: kagent-platform
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
+---
+# ---------------------------------------------------------------------------
+# Agent namespaces (ADR 0008): application namespaces kagent watches. The
+# platform owns them, because the kagent chart renders its Roles into each one
+# (values.yaml global.watchNamespaces, same list) and a missing namespace fails
+# the controller sync. Each one also needs a Substrate grant
+# (substrate/substrate-values.yaml credentialProvider.namespacePolicies). The
+# application owns everything inside: its Harness, WorkerPool, worker
+# ServiceAccount, Agents and the Argo CD Role it syncs with. Deleting the
+# application leaves the namespace and its empty atespace.
+# ---------------------------------------------------------------------------
+# archistrate-workloads examples/01-hello-agent (Phase E).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ex-01-hello-agent
+  labels:
+    kubernetes.io/metadata.name: ex-01-hello-agent
+    platform.archistrate.dev/agent-namespace: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

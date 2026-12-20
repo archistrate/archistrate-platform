@@ -117,6 +117,12 @@ credentialProvider:
     - atespace: kagent
       allowedNamespaces:
         - kagent
+    # Agent namespaces (ADR 0008; kagent values global.watchNamespaces): their
+    # Agents use the shared kagent/shared-openai ModelConfig, whose key stays
+    # in `kagent` (Role in credential-provider-rbac-kagent.yaml).
+    - atespace: ex-01-hello-agent
+      allowedNamespaces:
+        - kagent
     # For solo.io book lab
     - atespace: book-workbench 
       allowedNamespaces:
