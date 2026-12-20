@@ -1,6 +1,6 @@
 # Step E.1b handoff: `01-hello-agent`, a declarative kagent Agent (build, 2026-12-20)
 
-## What changed (branch `se3/E.1b-hello-agent` in both repos: platform #149, archistrate/archistrate-workloads#2)
+## What changed (merged: platform #149, archistrate/archistrate-workloads#2)
 * **Workloads** `examples/01-hello-agent/`: `manifests/` (SA `hello-agent-worker`, WorkerPool + Harness `hello-agent`,
   Agent `hello-agent` on `kagent/shared-openai`, sync waves 0/1/2); `prereq/` only Argo CD's Role (the platform owns
   the namespace); `deploy.sh` adds user `ex-01-hello-agent` (`kagent-users`, random password in labelled Secret
@@ -23,8 +23,7 @@
 
 ## Open issues
 * E.1a scratch objects (`e1a-scratch-agent-c6ff79c28bf7`, its tag, one session actor) still expire ~2026-12-23.
-* PLAN E.2/E.6/E.7 still say `deps: E.1` (read as E.1b).
+* Resolved: PLAN E.2/E.6/E.7 now say `deps: E.1b`.
 
 ## Next action
-Owner merges #149, then archistrate/archistrate-workloads#2 (platform first: workloads scripts call `sessions-as.sh` from the platform clone).
-Then start E.2 in a new session.
+Start E.2 (`02-mcp-actor-jwt`) in a new session.

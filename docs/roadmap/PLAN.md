@@ -1330,7 +1330,7 @@ the E.0 fallback (Agents in `kagent` with an `ex-` prefix). That pulls the kagen
 * Proves: Agent → Substrate actor lifecycle, Argo CD ownership, and clean teardown. The actors, actor templates and
   tags (snapshots) are gone from the atespace, and the worker pod is gone.
 
-**E.2 `02-mcp-actor-jwt`: your first Rust MCP server behind agentgateway** · L · R · deps: E.1
+**E.2 `02-mcp-actor-jwt`: your first Rust MCP server behind agentgateway** · L · R · deps: E.1b
 * A tiny `rmcp` server with one *read* tool and one *write* tool.
 * `RemoteMCPServer` with `actorJwt`; an `HTTPRoute` plus `AgentgatewayPolicy` (issuer and atespace CEL); backend
   `mcp.authorization` allow-listing only the read tool; a NetworkPolicy allowing only agentgateway.
@@ -1352,11 +1352,11 @@ the E.0 fallback (Agents in `kagent` with an `ex-` prefix). That pulls the kagen
   validation, CEL RBAC and a device-flow CLI token. A NetworkPolicy makes the gateway the only path.
 * Proves: AUTH.md §3.7 and §3.10 patterns for your own workloads.
 
-**E.6 `06-egress-and-secrets`: Substrate egress control** · M · R · deps: E.1
+**E.6 `06-egress-and-secrets`: Substrate egress control** · M · R · deps: E.1b
 * An `EgressPolicy` allowing one external origin, with credential injection (the sandbox holds only a placeholder).
 * `verify.sh`: the allowed origin works and the secret never appears in the sandbox; any other origin is blocked.
 
-**E.7 `07-ambient-agent`: an event-woken and a scheduled agent** · L · R · deps: E.1
+**E.7 `07-ambient-agent`: an event-woken and a scheduled agent** · L · R · deps: E.1b
 * A `KafkaTopic` (prereq), and an Argo Events Kafka EventSource plus Sensor that calls the agent's A2A endpoint
   through agentgateway with an M2M client. A kagent scheduled-run variant.
 * `verify.sh` produces an event and asserts the agent acted.
@@ -2053,7 +2053,7 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.8c | not started | public flip + security features. Postponed until the owner files the USPTO intent-to-use application (owner gate, 2026-12-19). |
 | E.0 | done (2026-12-19) | merged as #145 (branch `se3/E.0-workloads-examples`); workloads fixes in archistrate-workloads#1; round-trip re-run from workloads `main` `37a528b`. Private `archistrate/archistrate-workloads` (Apache-2.0 + DCO, its ADR 0001), §3.2 layout, CI `ci-ok` (shellcheck, yamllint, kind/dev/prod render + kubeconform, Rust when present), ruleset `main`. `examples/_lib` + `00-smoke`: deploy/verify (3 negative AppProject checks)/teardown round-trip with zero leftovers on the Mac. Kind-only `examples` AppProject live (Helm rev 3). Argo CD reads the workloads repo with the platform's fine-grained token (extended to the repo). Spike → 1.4b. See [handoffs/E.0.md](handoffs/E.0.md). |
 | E.1a | done (2026-12-19) | merged as #148 (branch `se3/E.1a-kagent-app-namespaces`); root re-enabled, 141/141 Synced/Healthy on `main`. [ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md) **Accepted**. Platform-owned agent namespace `ex-01-hello-agent` (kagent prereq + watch list), Substrate grant, `kagent/shared-openai`, Harness/WorkerPool in the `examples` whitelist and `ex-*` in the `kind` project (found in the build; Helm rev 5). Mac: a scratch Agent answered a `kagent-users`-only throwaway user through `invoke-agent-as.sh`; no extra NetworkPolicy. Teardown finding: sessions pin actor templates and tags (→ E.1b). See [handoffs/E.1a.md](handoffs/E.1a.md). |
-| E.1b | built and verified (2026-12-20), PRs #149 + archistrate/archistrate-workloads#2 open | branches `se3/E.1b-hello-agent`; merge #149 first. Workloads `examples/01-hello-agent`: Argo CD syncs SA + WorkerPool + Harness + Agent (`kagent/shared-openai`) into `ex-01-hello-agent`; throwaway user `ex-01-hello-agent` (`kagent-users`, password in a labelled Secret); new `_lib/substrate.sh`, `_lib/kagent.sh`. Platform: `scripts/kagent/sessions-as.sh` (list/delete a user's sessions via `/mcp`), sign-in shared with `invoke-agent-as.sh`. Mac: deploy → verify (10/10, incl. 2 negative 401s) → teardown (sessions first; template, golden tag, session actor and worker pod gone in ~15 s) → zero leftovers; teardown idempotent. Golden tags are named by uid (`status.actorTemplateUid`). See [handoffs/E.1b.md](handoffs/E.1b.md). |
+| E.1b | done (2026-12-20) | merged as #149 + archistrate/archistrate-workloads#2 (branches `se3/E.1b-hello-agent`). Workloads `examples/01-hello-agent`: Argo CD syncs SA + WorkerPool + Harness + Agent (`kagent/shared-openai`) into `ex-01-hello-agent`; throwaway user `ex-01-hello-agent` (`kagent-users`, password in a labelled Secret); new `_lib/substrate.sh`, `_lib/kagent.sh`. Platform: `scripts/kagent/sessions-as.sh` (list/delete a user's sessions via `/mcp`), sign-in shared with `invoke-agent-as.sh`. Mac: deploy → verify (10/10, incl. 2 negative 401s) → teardown (sessions first; template, golden tag, session actor and worker pod gone in ~15 s) → zero leftovers; teardown idempotent. Golden tags are named by uid (`status.actorTemplateUid`). See [handoffs/E.1b.md](handoffs/E.1b.md). |
 | E.2 – E.9 | not started | agent examples run their Agents in their own `ex-*` namespace (ADR 0008); each new one is a platform PR (kagent README §3) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
