@@ -1,0 +1,79 @@
+# 0008. Run kagent Agents in application namespaces
+
+* **Status:** Proposed
+* **Date:** 2026-12-19
+* **Roadmap step:** E.1a (pulls the kagent part of 1.4b forward)
+
+## Context
+Step E.1 deploys the first agent example, `01-hello-agent`, through Argo CD into its own `ex-01-hello-agent`
+namespace. The E.0 spike found that kagent can run Agents only in `kagent`. The owner decided (2026-12-19) that
+kagent must watch application namespaces, rather than examples putting Agents in `kagent` with an `ex-` prefix.
+Facts checked against kagent 1.0.0 (chart `infrastructure/charts/kagent`, kagent `docs/architecture`) and the live
+cluster:
+
+* **Watch scope.** `global.watchNamespaces` drives both the controller's watch list and one set of Roles per listed
+  namespace. The chart renders those Roles *into* each namespace, so a listed namespace must exist before the kagent
+  tier syncs. There is no wildcard and no label selector. An empty list means cluster-wide: ClusterRoles that include
+  **create/update on Secrets** (`rbac/management-role.yaml`) in every namespace.
+* **Namespace-local references.** Agent → Harness and Harness → WorkerPool are `LocalObjectReference`s, so each
+  application namespace needs its own Harness and WorkerPool. The WorkerPool runs one gVisor worker pod. Measured
+  idle: 1m CPU and 15 MiB.
+* **Cross-namespace models are supported.** A ModelConfig with `spec.allowedNamespaces` (`Same` | `All` | `Selector`)
+  can be referenced as `{name, namespace}` from other watched namespaces. Credentials stay in the ModelConfig's
+  namespace, and Substrate's egress gateway injects them. The actor's atespace still needs an explicit
+  `credentialProvider.namespacePolicies` grant to that namespace (Substrate values, no wildcard).
+* **Atespace = namespace.** The kagent controller is a Substrate bootstrap owner and creates atespaces itself. An
+  Agent compiles to an actor template plus a golden-snapshot tag in that atespace. Sessions create actors.
+* `EgressPolicy` and `RemoteMCPServer` Secret references are namespace-local, so a cross-namespace model grant
+  doesn't let an example's own objects reach other Secrets in `kagent`.
+
+Options considered:
+
+1. **Cluster-wide watch** (empty list). No per-namespace edits, but the controller could write Secrets everywhere,
+   including the platform namespaces. Rejected.
+2. **Agents in `kagent` with an `ex-` prefix** (the E.0 fallback). No platform change, but Argo CD can't own the
+   Agent under the `ex-*` project, or else the project must allow writes to `kagent`, where it can't stop an
+   example from overwriting platform Agents or Secrets. Rejected by the owner.
+3. **Upstream label-selector watch.** The right end state, but it's a kagent feature (upstream issue). Not a fork.
+4. **Explicit, platform-owned application namespaces (chosen).**
+
+## Decision
+An **agent namespace** is an application namespace that kagent watches. On kind, until 1.4b generates them from
+tenant grants:
+
+1. **The platform owns agent namespaces.** The kagent tier's `prereq/namespaces.yaml` creates each one, labelled
+   `platform.archistrate.dev/agent-namespace=true`, so the chart can render kagent's Roles in it. One list in the
+   kind kagent values (`global.watchNamespaces`) names them, and a matching `credentialProvider.namespacePolicies`
+   entry in the Substrate values (`atespace: <ns>`, `allowedNamespaces: [kagent]`) goes with it. The examples
+   catalog registers its agent examples there **once, as a batch**: `ex-01-hello-agent` now, and the others when they
+   are built. A new list entry is the only platform edit an agent namespace needs.
+2. **Shared models live in `kagent`.** A platform ModelConfig `kagent/shared-openai` (the existing `kagent-openai`
+   key, `allowedNamespaces.from: All`) is referenced as `{name: shared-openai, namespace: kagent}`. `All` is bounded
+   by the watch list. The key never leaves `kagent`, and Phase 3 replaces this with agentgateway-routed models.
+3. **The application owns its runtime.** The Harness (snapshot location `gs://ate-snapshots/<namespace>/`),
+   WorkerPool, worker ServiceAccount, Agents and any local ModelConfigs are synced by the application's own Argo CD
+   Application. The `examples` AppProject whitelist gains `api.kagent.dev/Harness` and `ate.dev/WorkerPool`. Worker
+   pods exist only while the application is deployed.
+4. **Teardown** deletes the application's objects. kagent removes the actor templates, tags and actors in the
+   atespace. The namespace and the empty atespace remain, because they are platform-owned.
+5. **dev/prod** use the same mechanism per environment. Examples never run there (E.9), and tenant namespaces get
+   it from the tenant chart (1.4b).
+
+## Consequences
+* Agent examples get real Argo CD ownership of their Agents in `ex-*`. E.9's done-when check ("no admin-only steps
+  beyond creating the namespace") already matches, because the platform creates the namespace.
+* Each agent namespace costs one idle worker pod while deployed, and a platform edit in three places (namespace,
+  watch list, Substrate grant) until 1.4b. A missing namespace fails the kagent tier's sync, so the namespace and
+  the watch entry ship in one change.
+* The kagent tier has a sync-order dependency: namespaces before the chart. The prereq wave already provides it.
+* Every agent namespace may use the shared OpenAI key. Budgets per actor come with agentgateway (Phase 3).
+* Unverified until the E.1a build: kagent's runtime authorizer lets a `kagent-users` caller start an Agent outside
+  `kagent`, and worker pods need no extra NetworkPolicy outside `kagent`. If either fails, the build step records it
+  here before the ADR is accepted.
+
+## References
+* kagent chart: `infrastructure/charts/kagent/templates/_helpers.tpl` (`kagent.watchNamespaces`), `rbac/`
+* kagent docs: `docs/architecture/cross-namespace-references.md`, `credential-injection.md`
+* kind: `infrastructure/environments/kind/kagent/` (values, `manifests/prereq`, `manifests/runtime`),
+  `infrastructure/environments/kind/substrate/substrate-values.yaml` (`credentialProvider`)
+* Roadmap: Steps E.1a, E.1b and 1.4b in [PLAN.md](../roadmap/PLAN.md)

@@ -1294,12 +1294,35 @@ Step E.9 removes this compromise.
 * *Done when:* `examples/00-smoke/deploy.sh` (a ConfigMap via Argo CD), `verify.sh` and `teardown.sh` round-trip with
   zero leftovers.
 
-**E.1 `01-hello-agent`: declarative kagent Agent** · M · E · deps: E.0
-* Agent and ModelConfig. The model is OpenAI or Anthropic through the existing provider secret, or optionally Ollama
-  (D35).
-* `verify.sh` invokes the agent through the existing `scripts/kagent/invoke-agent-as.sh` and checks the Substrate
-  actor exists.
-* Proves: Agent → Substrate actor lifecycle, Argo CD ownership, and clean teardown (actors and snapshots gone).
+**E.1 was split on 2026-12-19.** The owner decided that kagent must watch application namespaces instead of using
+the E.0 fallback (Agents in `kagent` with an `ex-` prefix). That pulls the kagent part of 1.4b forward.
+
+**E.1a 🔒 kagent Agents in application namespaces (ADR 0008 + platform enabler)** · M · R · deps: E.0
+* Design: [ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md) (Proposed). It covers platform-owned
+  agent namespaces in the kagent watch list, a Substrate credential grant per atespace, a shared `kagent/shared-openai`
+  ModelConfig, and a Harness and WorkerPool per namespace owned by the application.
+* Build (after approval), as one platform PR:
+  * `ex-01-hello-agent` in kagent `prereq/namespaces.yaml` and `global.watchNamespaces`
+  * a `namespacePolicies` entry in the Substrate values
+  * the `shared-openai` ModelConfig
+  * `Harness` and `WorkerPool` in the `examples` AppProject whitelist, then `helm upgrade argocd`
+* Verify the ADR's two open points on the Mac: a `kagent-users` caller can start an Agent outside `kagent`, and
+  worker pods need no extra NetworkPolicy. Do this with a scratch Harness, WorkerPool and Agent in
+  `ex-01-hello-agent`, applied by hand and then deleted.
+* *Done when:* the scratch Agent answers through `invoke-agent-as.sh`, all apps are still Synced/Healthy, and
+  ADR 0008 is Accepted.
+
+**E.1b `01-hello-agent`: declarative kagent Agent** · M · E · deps: E.1a
+* Argo CD syncs the Harness, WorkerPool, worker ServiceAccount and Agent into `ex-01-hello-agent` (ADR 0008). The
+  model is OpenAI through `kagent/shared-openai`; Anthropic and Ollama (D35) are later options.
+* `deploy.sh` creates a throwaway Keycloak user `ex-01-hello-agent` (random password in a labelled Secret in the
+  example namespace). `teardown.sh` deletes it. The README documents a manual option: create your own Keycloak users
+  and groups and point the agent (and later MCP servers) at them, for demos.
+* `verify.sh` invokes the agent through the existing `scripts/kagent/invoke-agent-as.sh` and checks that the
+  Substrate actor template, golden tag and session actor exist in atespace `ex-01-hello-agent`. It uses
+  `kubectl ate` with a short-lived `substrate-admin` token through a new `_lib/substrate.sh`.
+* Proves: Agent → Substrate actor lifecycle, Argo CD ownership, and clean teardown. The actors, actor templates and
+  tags (snapshots) are gone from the atespace, and the worker pod is gone.
 
 **E.2 `02-mcp-actor-jwt`: your first Rust MCP server behind agentgateway** · L · R · deps: E.1
 * A tiny `rmcp` server with one *read* tool and one *write* tool.
@@ -1441,6 +1464,10 @@ Phase 0 · runs before 1.1, because tenancy builds on whatever delivery model th
     needs its own Harness and WorkerPool, which means a gVisor worker pod per namespace unless upstream adds
     cross-namespace refs. Gateways: `archistrate-gateway` and `agentgateway` both use `allowedRoutes: All`, so tenant
     HTTPRoutes already attach; the selector work is the allow-list side only. Atespace = namespace was not tested.
+  * *Pulled forward to E.1a ([ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md)):* explicit agent
+    namespaces (platform-created, watch list, Substrate credential grant), plus a Harness and WorkerPool per
+    namespace. 1.4b generates those three entries from tenant grants and can take upstream label-selector watching
+    if kagent adds it.
 
 **1.5 CNPG backups GitOps-native for any DB** · L · R · deps: 1.1
 * Replace the hardcoded list and host-storage detection in `cnpg-backups.sh` with a design that works for tenant
@@ -1989,7 +2016,7 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | kagent BYO harness contract is private and may change | spike first (3.3); claude/codex baseline; keep the Coder pluggable |
 | kind can't host everything at once | quotas, preview TTLs, scale-to-zero agents (Substrate snapshots), D25 sizing |
 | Scope creep beyond one month | MVP cut at 7.6; phases 8 and 9 are month 2; Phase E examples are capped at E.1–E.4 before Phase 1 |
-| kagent can't run Agents outside the `kagent` namespace without platform changes | confirmed by the E.0 spike (watch list + namespace-local Harness/WorkerPool); examples fall back to `kagent` with an `ex-` prefix; fix in 1.4b |
+| kagent can't run Agents outside the `kagent` namespace without platform changes | confirmed by the E.0 spike (watch list + namespace-local Harness/WorkerPool); E.1a makes explicit, platform-owned agent namespaces work ([ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md)); 1.4b generates them from tenant grants |
 | The pre-tenancy imperative prereqs in examples become permanent | E.9 is a scheduled step with a done-when check; the `examples` AppProject is deleted there |
 | Element X needs features a homeserver lacks (SSO, sliding sync) | 8.1 compares both homeservers against an explicit checklist before building |
 | dev EKS surprises on first bring-up (never deployed) | CI renders dev from day one; slim include list; tier-by-tier bring-up in D.5 |
@@ -2019,7 +2046,8 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.8b2 | done (2026-12-20) | branch `se3/0.8b2-archistrate-rename` (not merged). Cluster `archistrate`, `archistrate-gateway`, `archistrate-tls` (90 files). Mac owner rebuild: Let's Encrypt, 140/140 Synced/Healthy, 6 DBs restored and archiving, Keycloak login on all 10 UIs. The 0.8b1 pre-delete backups of 3 DBs lacked their end WAL: restored by PITR (kagent to 2026-12-18 22:35Z). `cnpg-backups.sh backup` now waits for the end WAL. Owner: re-point the tunnel route to `archistrate-gateway`. See [handoffs/0.8b2.md](handoffs/0.8b2.md). |
 | 0.8c | not started | public flip + security features. Postponed until the owner files the USPTO intent-to-use application (owner gate, 2026-12-19). |
 | E.0 | done (2026-12-19) | merged as #145 (branch `se3/E.0-workloads-examples`); workloads fixes in archistrate-workloads#1; round-trip re-run from workloads `main` `37a528b`. Private `archistrate/archistrate-workloads` (Apache-2.0 + DCO, its ADR 0001), §3.2 layout, CI `ci-ok` (shellcheck, yamllint, kind/dev/prod render + kubeconform, Rust when present), ruleset `main`. `examples/_lib` + `00-smoke`: deploy/verify (3 negative AppProject checks)/teardown round-trip with zero leftovers on the Mac. Kind-only `examples` AppProject live (Helm rev 3). Argo CD reads the workloads repo with the platform's fine-grained token (extended to the repo). Spike → 1.4b. See [handoffs/E.0.md](handoffs/E.0.md). |
-| E.1 – E.9 | not started | E.1 next; agent examples put Agents in `kagent` with an `ex-<NN>-` prefix until 1.4b |
+| E.1a | design drafted (2026-12-19), awaiting approval 🔒 | branch `se3/E.1a-kagent-app-namespaces` (not committed). E.1 split into E.1a/E.1b: the owner chose kagent watching application namespaces over the `kagent` + `ex-` prefix fallback. [ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md) Proposed. No cluster changes yet. See [handoffs/E.1a.md](handoffs/E.1a.md). |
+| E.1b – E.9 | not started | E.1b after E.1a; agent examples run their Agents in their own `ex-*` namespace (ADR 0008) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
 | S.0 – S.7 | not started | SaaS customer tenancy (added 2026-12-13); after Phase D, prod EKS and 11.4 |
