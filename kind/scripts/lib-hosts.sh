@@ -125,7 +125,8 @@ hosts_write() {
     local new
     new="$(mktemp)"
     render_hosts "$@" < "$HOSTS_FILE" > "$new"
-    if cmp -s "$new" "$HOSTS_FILE"; then
+    # The "# mode:" label is informational: a change to it alone isn't worth a sudo.
+    if cmp -s <(grep -v '^# mode: ' "$new") <(grep -v '^# mode: ' "$HOSTS_FILE"); then
         echo "  $HOSTS_FILE already up to date."
     elif [[ "$HOSTS_FILE" != /etc/hosts ]]; then
         cat "$new" > "$HOSTS_FILE"

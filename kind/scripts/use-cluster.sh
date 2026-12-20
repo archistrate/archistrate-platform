@@ -29,7 +29,8 @@
 # them never touches the remote cluster, whichever mode is active.
 #
 # Env (remote/fetch-remote; the owner profile in senglehardt/devenv sets them):
-#   KIND_REMOTE_IP          server LAN IP (required; in the server's KIND_API_SANS)
+#   KIND_REMOTE_IP          server LAN IP (in the server's KIND_API_SANS; required by fetch-remote,
+#                           `remote` falls back to the IP in ~/.kube/config-remote)
 #   KIND_REMOTE_SSH         scp source for fetch-remote               [$USER@$KIND_REMOTE_IP]
 #   KIND_REMOTE_KUBECONFIG  kubeconfig path on the server, relative to its home [.kube/config_kind]
 #   KIND_REMOTE_CA          kind CA path on the server, relative to its home [.local/state/archistrate/tls/ca.crt]
@@ -80,7 +81,7 @@ update_windows_hosts() {
     local new staged staged_w tmp_w inner enc
     new="$(mktemp)"
     tr -d '\r' < "$WIN_HOSTS" | render_hosts "$@" | sed 's/$/\r/' > "$new"
-    if cmp -s "$new" "$WIN_HOSTS"; then
+    if cmp -s <(grep -v '^# mode: ' "$new") <(grep -v '^# mode: ' "$WIN_HOSTS"); then
         echo "  Windows hosts already up to date."
         rm -f "$new"
         return
@@ -143,11 +144,17 @@ require_remote_ip() {
     [[ -n "$REMOTE_IP" ]] || die "KIND_REMOTE_IP is not set (the kind host's LAN IP; source your owner profile)."
 }
 
+# The API server IP fetch-remote wrote into ~/.kube/config-remote.
+remote_ip_from_kubeconfig() {
+    sed -nE 's#^[[:space:]]*server: https://([^:/]+):6443.*#\1#p' "$REMOTE_KUBECONFIG" 2>/dev/null | head -n 1
+}
+
 switch_to() {
     local mode="$1" ip kubeconfig hint="" names=() name
     case "$mode" in
         local)  ip=127.0.0.1;    kubeconfig="$LOCAL_KUBECONFIG";  hint="create the local cluster with kind/scripts/quickstart.sh up" ;;
-        remote) require_remote_ip; ip="$REMOTE_IP"; kubeconfig="$REMOTE_KUBECONFIG"; hint="run '$0 fetch-remote' first" ;;
+        remote) [[ -n "$REMOTE_IP" ]] || REMOTE_IP="$(remote_ip_from_kubeconfig)"
+                require_remote_ip; ip="$REMOTE_IP"; kubeconfig="$REMOTE_KUBECONFIG"; hint="run '$0 fetch-remote' first" ;;
     esac
     echo "Switching to $mode kind cluster ($ip)..."
     link_kubeconfig "$kubeconfig" "$hint"
@@ -169,7 +176,7 @@ fetch_remote() {
     mkdir -p "$KUBE_DIR"
     tmp="$(mktemp "$KUBE_DIR/.config-remote.XXXXXX")"
     echo "Copying $REMOTE_SSH:$REMOTE_KUBECONFIG_PATH -> $REMOTE_KUBECONFIG ..."
-    scp -q "$REMOTE_SSH:$REMOTE_KUBECONFIG_PATH" "$tmp" || { rm -f "$tmp"; die "scp failed."; }
+    scp -q "$REMOTE_SSH:$REMOTE_KUBECONFIG_PATH" "$tmp" || { rm -f "$tmp"; die "scp from $REMOTE_SSH failed. Set KIND_REMOTE_SSH=<user>@$REMOTE_IP (the owner profile does) or a User in ~/.ssh/config."; }
     # kind writes the API server as 0.0.0.0/127.0.0.1; point it at the server's
     # LAN IP. No tls-server-name needed: kind-config.yaml adds that IP to certSANs.
     # (sed to a new file: `sed -i` differs between GNU and BSD/macOS.)
