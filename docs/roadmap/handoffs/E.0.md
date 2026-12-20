@@ -19,12 +19,12 @@
   objects while deployed, teardown (×2) → zero leftovers.
 
 ## Open issues
-* Workloads PR for `se3/E.0-smoke-fixes` (annotation tracking check, `/foreground` finalizer, wait for the commit)
-  awaits merge; `main` still has the first `verify.sh`, which fails the tracking check.
+* Merged: this branch as #145, the workloads fixes (tracking annotation, `/foreground` finalizer, wait for the
+  commit) as archistrate-workloads#1. Round-trip re-run from workloads `main` `37a528b`: all checks, zero leftovers.
 * Unexercised: `keycloak.sh` writes and `registry.sh` (first used in E.1–E.3).
 * Secret `repo-archistrate-workloads` comes from `deploy.sh` (`ARGOCD_WORKLOADS_REPO_TOKEN`, else
   `ARGOCD_REPO_TOKEN`, which now covers both repos); after a rebuild, export one before the first `deploy.sh`.
-  The `examples` project is imperative Helm: until this branch merges, a bootstrap from `main` drops it.
+  The `examples` project is imperative Helm, already applied (rev 3); a bootstrap from `main` now includes it.
 
 ## Next action
-Merge the workloads fix PR and this PR, then start E.1 (Agent in `kagent` with an `ex-01-` prefix, per the spike).
+Start E.1 in a new session (Agent in `kagent` with an `ex-01-` prefix, per the spike).
