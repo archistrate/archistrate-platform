@@ -140,7 +140,9 @@ with its own Argo CD Application: a `Harness` (snapshot location
 the `kagent.dev/worker-pool-name/-namespace` labels, and its Agents, which
 reference `modelConfig: {name: shared-openai, namespace: kagent}`. Teardown
 deletes the application's kagent sessions first (`SessionService.DeleteSession`
-as their owner), then its objects: the worker pod goes at once, and kagent's
+as their owner; for a Keycloak user,
+[`scripts/kagent/sessions-as.sh`](../../scripts/kagent/sessions-as.sh)
+`<user> delete [<ns>/<agent>]`), then its objects: the worker pod goes at once, and kagent's
 runtime-revision GC deletes the actor templates and golden tags once no Agent
 or session references them. A session left behind keeps its suspended actor,
 template and tag until `config.sessions.idleTtl` (3 days on kind). The
