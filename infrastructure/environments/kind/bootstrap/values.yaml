@@ -111,6 +111,39 @@ additionalProjects:
     namespaceResourceWhitelist:
       - group: "*"
         kind: "*"
+  # examples: archistrate-workloads examples/<NN-name>/ (plan Phase E), kind
+  # only. Each example's deploy.sh creates its own Application (never
+  # auto-discovered) syncing into its ex-<NN-name> namespace, which deploy.sh
+  # creates with admin credentials together with Argo CD's Role in it (no
+  # cluster kinds here, so Argo CD can't). Kinds outside this list (RBAC,
+  # Keycloak, Kafka, registry entries) are the pre-tenancy compromise:
+  # applied imperatively by deploy.sh until Step E.9 replaces this project with
+  # tenant grants. Removing it: delete the entry and re-run the bootstrap Helm
+  # release (infrastructure/bootstrap/README.md).
+  - name: examples
+    description: "archistrate-workloads examples: ex-* namespaces, explicit namespaced kinds only (Phase E)."
+    sourceRepos:
+      - "https://github.com/archistrate/archistrate-workloads.git"
+    destinationNamespaces:
+      - "ex-*"
+    clusterResourceWhitelist: []
+    namespaceResourceWhitelist:
+      - {group: "", kind: ConfigMap}
+      - {group: "", kind: Secret}
+      - {group: "", kind: Service}
+      - {group: "", kind: ServiceAccount}
+      - {group: apps, kind: Deployment}
+      - {group: batch, kind: Job}
+      - {group: networking.k8s.io, kind: NetworkPolicy}
+      - {group: gateway.networking.k8s.io, kind: HTTPRoute}
+      - {group: gateway.networking.k8s.io, kind: GRPCRoute}
+      - {group: agentgateway.dev, kind: AgentgatewayBackend}
+      - {group: agentgateway.dev, kind: AgentgatewayPolicy}
+      - {group: api.kagent.dev, kind: Agent}
+      - {group: api.kagent.dev, kind: ModelConfig}
+      - {group: api.kagent.dev, kind: RemoteMCPServer}
+      - {group: api.kagent.dev, kind: EgressPolicy}
+      - {group: external-secrets.io, kind: ExternalSecret}
 
 # --- Argo CD HA sizing for kind (3 workers: spread HA replicas one-per-node) ---
 argo-cd:

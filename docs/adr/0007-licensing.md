@@ -44,7 +44,9 @@ Two facts shape the choice more than the table does:
   Copyright: Steven Englehardt. Kept as a single license so no file is ambiguous; a separate docs site may use
   CC-BY-4.0 later.
 * **`archistrate-workloads` and future product repositories** (e.g. Archistrate workflows): **decided separately**,
-  when each repository is created (E.0 for workloads). This repository's license does not bind them. Differentiating
+  when each repository is created (E.0 for workloads: Apache-2.0 + DCO, decided 2026-12-19 in
+  [archistrate-workloads ADR 0001](https://github.com/archistrate/archistrate-workloads/blob/main/docs/adr/0001-license.md)).
+  This repository's license does not bind them. Differentiating
   product code is kept out of this repository until its license is chosen.
 * **Contributions: DCO** (`Signed-off-by:`), inbound = outbound Apache-2.0. Because Apache-2.0 contributions may be
   included in closed or differently licensed products, no CLA is needed while this repository stays Apache-2.0. A
