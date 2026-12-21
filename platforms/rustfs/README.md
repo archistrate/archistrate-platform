@@ -76,6 +76,7 @@ they use real S3 buckets (Terraform `modules/platform`) with EKS Pod Identity.
 | `user:polaris` | `lakehouse` | Polaris: Iceberg metadata + vended table-scoped credentials (`AssumeRole` + session policy) | Polaris pod role → catalog role |
 | `sa:argo-workflows-system:argo-workflows` | `argo-workflows-artifacts` | Argo Workflows pods (`init`/`wait` executors): artifacts + archived logs | `archistrate-<env>-argo-workflows-artifacts`, Pod Identity (workflow role) |
 | `sa:argo-workflows-system:argo-workflows-server` | `argo-workflows-artifacts` (read-only) | Argo Server: UI artifact + archived-log reads | same, Pod Identity (server role, read-only) |
+| `sa:ex-11-kafka-markets:{lake-sink,spark,kafka-console}` | `ex-11-kafka-markets` | Application namespace ([ADR 0010](../../docs/adr/0010-data-plane-grants-for-application-namespaces.md)): the workloads Kafka lab. The opt-in and allow-list are here; the bucket and policies are created and deleted by the example (`examples/_lib/rustfs.sh`), not `grants.txt` | (examples are kind-only) |
 
 ## Database backups and restore
 

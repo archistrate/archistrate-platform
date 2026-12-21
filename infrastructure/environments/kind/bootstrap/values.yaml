@@ -140,6 +140,8 @@ additionalProjects:
       - {group: "", kind: Service}
       - {group: "", kind: ServiceAccount}
       - {group: apps, kind: Deployment}
+      # Stable identities (static group membership, one producer instance) (ADR 0010).
+      - {group: apps, kind: StatefulSet}
       - {group: batch, kind: Job}
       - {group: networking.k8s.io, kind: NetworkPolicy}
       - {group: gateway.networking.k8s.io, kind: HTTPRoute}
@@ -154,6 +156,11 @@ additionalProjects:
       - {group: api.kagent.dev, kind: RemoteMCPServer}
       - {group: api.kagent.dev, kind: EgressPolicy}
       - {group: external-secrets.io, kind: ExternalSecret}
+      # Namespace-local copies of platform CAs (e.g. the Strimzi cluster CA), read
+      # through a reader RoleBinding the platform grants per namespace (ADR 0010).
+      - {group: external-secrets.io, kind: SecretStore}
+      # Scraped only when labelled release: kube-prometheus-stack.
+      - {group: monitoring.coreos.com, kind: PodMonitor}
 
 # --- Argo CD HA sizing for kind (3 workers: spread HA replicas one-per-node) ---
 argo-cd:

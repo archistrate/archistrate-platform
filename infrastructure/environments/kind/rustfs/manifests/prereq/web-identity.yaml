@@ -59,6 +59,12 @@ data:
   spark_spark-history-server: Spark History Server (lakehouse spark-events/)
   argo-workflows-system_argo-workflows: Argo Workflows pods (init/wait executors; artifacts + archived logs)
   argo-workflows-system_argo-workflows-server: Argo Server (UI artifact + archived-log reads)
+  # Application namespaces (ADR 0010). Their bucket and policies
+  # (system:serviceaccount:<ns>:<sa>) are created and deleted by the
+  # application (workloads examples/_lib/rustfs.sh), not by grants.txt.
+  ex-11-kafka-markets_lake-sink: 11-kafka-markets lake sink (raw/ Parquet)
+  ex-11-kafka-markets_spark: 11-kafka-markets Spark jobs (checkpoints/, raw/ reads)
+  ex-11-kafka-markets_kafka-console: 11-kafka-markets console (read-only lake browser)
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicy

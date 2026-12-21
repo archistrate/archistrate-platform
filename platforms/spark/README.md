@@ -229,6 +229,10 @@ Add the namespace to the prereq bundle and the AppProject, to
 `argo-workflows-rbac.yaml` if Argo submits there, and give the team its own
 Keycloak client + Polaris principal/roles (polaris config payload).
 
+An **application namespace** (e.g. `ex-11-kafka-markets`, the workloads Kafka
+lab) is the same pattern plus the other data tiers' grants; see
+[ADR 0010](../../docs/adr/0010-data-plane-grants-for-application-namespaces.md).
+
 ## 6. Runbooks
 
 - **Smoke test**:

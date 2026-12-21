@@ -54,6 +54,8 @@ KIND_HOSTNAMES=(
     "kafka-oauth-broker-0.$KIND_DOMAIN"
     "kafka-oauth-broker-1.$KIND_DOMAIN"
     "kafka-oauth-broker-2.$KIND_DOMAIN"
+    # workloads examples/11-kafka-markets console (Kafka lab).
+    "kafka-lab.$KIND_DOMAIN"
 )
 
 # Prints the baseline names plus every concrete *.kind.archistrate.dev hostname

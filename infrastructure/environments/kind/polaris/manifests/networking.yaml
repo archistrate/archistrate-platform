@@ -108,6 +108,9 @@ spec:
                   - spark
                   - polaris
                   - kgateway-system
+                  # Application namespaces (ADR 0010): Spark drivers call the
+                  # Iceberg REST catalog in-cluster.
+                  - ex-11-kafka-markets
       ports:
         - protocol: TCP
           port: 8181

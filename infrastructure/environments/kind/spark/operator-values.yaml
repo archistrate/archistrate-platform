@@ -55,6 +55,8 @@ workloadResources:
     overrideWatchedNamespaces: true
     data:
       - spark
+      # Application namespaces (ADR 0010); each also needs its prereq/namespaces.yaml entry.
+      - ex-11-kafka-markets
   serviceAccount:
     create: true
     name: spark

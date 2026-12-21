@@ -120,6 +120,11 @@ spec:
                 - key: spark-role
                   operator: In
                   values: [driver, executor]
+          # Application namespaces (ADR 0010): every pod; the KafkaUser ACLs
+          # (prefixed on the application's topic scope) do the authorization.
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: ex-11-kafka-markets
         authentication:
           type: custom
           sasl: true

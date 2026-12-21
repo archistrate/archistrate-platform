@@ -6,6 +6,9 @@
 #   opensearch/manifests/data-prepper/external-secrets.yaml)
 #   spark/external-secrets-kafka-ca      -> Spark drivers/executors (spark tier,
 #   spark/manifests/kafka-integration.yaml)
+#   ex-11-kafka-markets/external-secrets-kafka-ca -> application namespace
+#   (ADR 0010; the workloads example 11-kafka-markets syncs the SA, SecretStore
+#   and ExternalSecret itself)
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -38,3 +41,6 @@ subjects:
   - kind: ServiceAccount
     name: external-secrets-kafka-ca
     namespace: spark
+  - kind: ServiceAccount
+    name: external-secrets-kafka-ca
+    namespace: ex-11-kafka-markets
