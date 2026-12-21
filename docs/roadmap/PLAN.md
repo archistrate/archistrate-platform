@@ -64,7 +64,9 @@ Open decisions are in **§6 Decision log**. Defaults marked ★ are what this pl
 1. **Start a fresh chat per step.** Prompt:
    > Execute Step `X.Y` of `docs/roadmap/PLAN.md`. Read only §0, the step itself, the sections it references, and its
    > context pack. Check the §8 status tracker and the previous step's handoff note first. Don't start other steps.
-2. **Use the step's model tier:** R steps on a strong-reasoning model; E steps on a standard model.
+   > When waiting on long jobs, check at most every 4 minutes.
+2. **Use the step's model tier:** R steps on a strong-reasoning model; E steps on a standard model. Set the effort
+   level from the table below.
 3. **Design steps (🔒 ADR)** end with a draft for your approval. The matching build step starts only after you approve.
 4. **End every session with a handoff.** Update the §8 row (status, date, branch or PR, one-line result). For M/L steps,
    also write `docs/roadmap/handoffs/<step>.md` (≤ 30 lines: what changed, how it was verified, open issues, the exact
@@ -73,6 +75,51 @@ Open decisions are in **§6 Decision log**. Defaults marked ★ are what this pl
 6. **If a step grows past its size**, stop, split it into `a`/`b` in this file, write the handoff, and continue in a new
    session.
 7. **Plan changes** (new decisions, reordering) are made in a short planning session that edits only this file.
+8. **Steps verified on the live cluster run as two sessions** (see "Effort and session cost" below):
+   * **build:** code, local tests, commit and push. It ends with the handoff's next action set to "verify".
+   * **verify:** deploy, verify and fix on the Mac, starting from that handoff. It updates the same handoff and the §8
+     row.
+
+   Prompts: *"Execute the **build** session of Step X.Y …"* and *"Execute the **verify** session of Step X.Y …"*, each
+   followed by the rest of the item 1 prompt.
+
+**Effort and session cost** (Claude Opus 5.5; added 2026-12-21 from the K.4a session's numbers). K.4a ran at xhigh
+for 2 h 57 min and cost ~5,545 credits. Reasoning output was only 13% of that:
+* 48% was re-reading the context on every turn. It grew to 663k tokens over 304 turns, so a late turn cost
+  ~13 credits just to re-read it.
+* 33% was six prompt-cache rewrites. Each wait of 7–10 minutes outlived the 5-minute cache and re-wrote ~600k tokens,
+  at ~300 credits each.
+
+So:
+* **Session length and context size drive cost, not effort level alone.** xhigh reasoning also stays in the context
+  that every later turn re-reads.
+* **Split build from verify** (item 8). A fresh verify session starts near 40k tokens instead of carrying the whole
+  build.
+* **Never wait more than ~4 minutes between turns.** A check at 600k tokens costs ~13 credits; a cache rewrite
+  costs ~300.
+* **Iterate before involving CI.** Every code fix costs a ~15-minute multi-arch CI build before the Mac can redeploy.
+  A **dev-image loop** doesn't exist yet. It would build natively on the Mac, `kind load` the image, and pause the
+  example Application's auto-sync while iterating. Add it to `scripts/images/` when a verify session expects more
+  than one fix cycle. The final verify still runs the CI-built, digest-pinned image (workloads ADR 0002).
+* **Use the default context tier.** It compacts; long-context lets a session grow without limit. With item 8 it's
+  rarely needed.
+
+| Steps (remaining as of 2026-12-21) | Build session | Verify session | Why |
+|---|---|---|---|
+| K.4b | **xhigh** | high | the instrument behind every K.6 group and delivery experiment: commit strategies, protocols, static membership, dup/gap evidence |
+| K.5a | high | high | follows the platform's `kafka_to_lakehouse.py` path |
+| K.5b | **xhigh** | high | new `transformWithStateInPandas` as-of join; exact reconciliation explained by watermark drops |
+| K.6a | high | high | bounded scripts over levers that already exist; xhigh only if D3/D6 (transactions) misbehave |
+| K.6b | **xhigh** | high | P9 and broker-stopping experiments on the shared cluster; the restore logic is written in the build |
+| K.7a | high | high | `ch-sink` reuses lake-sink's proven framework |
+| K.7b | **xhigh** | high | P10 platform PR, a new Connect image, the exactly-once comparison |
+| C.0 🔒 | **xhigh** (one session, no verify) | — | operator choice, data-plane model, auth, sizing |
+| C.1 | medium | medium | mechanical, per ADDING-A-PRODUCT.md; high if the pre-1.0 chart needs patches |
+| C.2a | **xhigh** | high | security configuration (TLS, access control, NetworkPolicies) on an alpha operator |
+| C.2b | high | high | backups and restore drill, Grafana SSO, dashboards |
+| C.3 | **xhigh** | high | the OAuth-through-kgateway spike |
+
+Steps not listed (Phases 1–12, D, S) default to **high** for R and **medium** for E, with xhigh for 🔒 design steps.
 
 ---
 
@@ -1688,7 +1735,8 @@ UI controls) · **split into K.4a and K.4b** (owner decision, 2026-12-21, at the
 
   **Done** (106/106 checks on the Mac: 84 + 22 for K.4a; the RustFS console listing is the owner's browser check).
 
-**K.4b Lab consumers, generator runs, the timeline and G6** · M · R · deps: K.4a
+**K.4b Lab consumers, generator runs, the timeline and G6** · M · R · deps: K.4a · runs as a **build** session (xhigh)
+and a **verify** session (high), §0 item 8
 * *Context pack:* DESIGN.md §1, §5.1, §6, §7.5, §11.1; the K.4a handoff; `crates/ex11-common/src/plane.rs`,
   `crates/kafka-console/`, `console/`, `crates/market-sim/src/runs.rs`.
 * The 8 `lab-consumer` instances (StatefulSet) and their Lab panel, the "Publish N events" panel over bounded runs, the
@@ -1699,12 +1747,33 @@ UI controls) · **split into K.4a and K.4b** (owner decision, 2026-12-21, at the
     crash;
   * zero gaps.
 
-**K.5 Spark streaming + batch reconciliation** · L · R · deps: K.1 (K.3 for the UI controls)
+**K.5 Spark streaming + batch reconciliation** · L · R · deps: K.1 (K.3 for the UI controls) · **split into K.5a and
+K.5b** (planning review, 2026-12-21, like K.2–K.4)
+
+**K.5a Spark bars stream: Iceberg, Kafka, checkpoints** · M · R · deps: K.3b (runs after K.4b)
+* *Context pack:* DESIGN.md §1, §4.3, §5.1 (the "Spark: bars stream" panel), §7.3 (bars, settings); the K.4b handoff;
+  platform `platforms/spark/README.md` (Streaming, isolated team namespace) and `images/spark/jobs/kafka_to_lakehouse.py`.
+* `bars_stream.py` from the jobs ConfigMap: 1-minute OHLCV + VWAP bars into Iceberg `lakehouse.ex11_markets.bars_1m`,
+  and a second query publishing them to `ex11.markets.bars.1m.v1`, both with S3 checkpoints. Also the Polaris principal
+  for the example's namespace (`_lib/polaris.sh`), the BFF's create/delete of the `SparkApplication`, the Lab panel,
+  and Spark progress from the driver metrics.
 * *Done when:*
   * bars appear in Iceberg (Polaris) and on `ex11.markets.bars.1m.v1`;
-  * after a driver kill, the job recovers from its S3 checkpoint with no duplicate Iceberg rows;
-  * for a replayed window, the batch job's bars equal the streaming bars;
-  * the Spark stream starts and stops, and the reconcile runs for a date, from the Lab area.
+  * after a driver kill, the job recovers from its S3 checkpoint with no duplicate Iceberg rows (S3);
+  * a restart with its checkpoint has no duplicate rows; without it, `latest` leaves a gap and `earliest` duplicates
+    (R2);
+  * `maxOffsetsPerTrigger` bounds the batch size (B5);
+  * the Spark stream starts and stops from the Lab area, and teardown removes the Iceberg tables and the principal.
+
+**K.5b Spread join and batch reconciliation** · M · R · deps: K.5a
+* *Context pack:* DESIGN.md §1, §5.1 (the "Spark: reconcile" panel), §7.3 (spread), §7.4; the K.5a handoff.
+* The trade ⋈ quote as-of join for the effective spread. ★ `transformWithStateInPandas`; if the platform image lacks
+  pandas/pyarrow, use the interval-join fallback. Also `bars_batch.py`, `reconcile.py` and the Lab panel.
+* *Done when:*
+  * for a replayed window with `late_pct = 0`, the batch job's bars equal the streaming bars;
+  * with late events, the difference equals Spark's `numRowsDroppedByWatermark` (S1);
+  * the spread appears for trades that have a quote at or before them;
+  * the reconcile runs for a date from the Lab area and shows its result.
 
 **K.6 Experiments and write-up** · L · R · deps: K.3–K.5 · split into K.6a and K.6b (planning review, 2026-12-20),
 and further per theme if either grows
@@ -1855,22 +1924,31 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
 * **Validation and notices:** the validation map; dev/prod overlays rendered in CI; `THIRD_PARTY_NOTICES.md` rows.
 * *Done when:* the operator is Synced/Healthy on the Mac and every other app is still Synced/Healthy.
 
-**C.2 Shared cluster, access, TLS, backups, observability** · L · R · deps: C.1 · split a/b if it grows
-* **In `clickhouse`:** KeeperCluster (3) + ClickHouseCluster (2 replicas × 1 shard), the access-control Job, the
-  backup schedule, the ServiceMonitor and dashboards, and the NetworkPolicies.
-* **Identity:** Keycloak realm roles and the Grafana data source.
-* **Docs:** `platforms/clickhouse/README.md`, an AUTH.md section, and "Patterns from the ClickHouse onboarding" in
-  ADDING-A-PRODUCT.md.
+**C.2 Shared cluster, access, TLS, backups, observability** · L · R · deps: C.1 · **split into C.2a and C.2b**
+(planning review, 2026-12-21)
+
+**C.2a Shared cluster, TLS, access control, NetworkPolicies** · M · R · deps: C.1
+* **In `clickhouse`:** KeeperCluster (3) + ClickHouseCluster (2 replicas × 1 shard), TLS from `platform-internal-ca`,
+  the access-control Job, and the NetworkPolicies.
+* **Docs:** start `platforms/clickhouse/README.md`.
 * *Done when, on the Mac:*
   * a row inserted on replica 0 reads back on replica 1;
   * deleting a server pod doesn't stop inserts, and the replica catches up (`system.replicas`);
   * deleting the Keeper leader keeps the quorum;
-  * a backup restores into a scratch database with equal counts;
-  * a `clickhouse-users` user queries through Grafana, and a user without the role can't;
-  * plaintext ports are refused;
+  * plaintext ports are refused, and a user without a grant is refused;
   * no app is non-Healthy.
 
-**C.3 Kafka integration (platform side)** · M · R · deps: C.2
+**C.2b Backups, Grafana SSO, observability, docs** · M · R · deps: C.2a
+* **In `clickhouse`:** the backup schedule, the ServiceMonitor and dashboards.
+* **Identity:** Keycloak realm roles and the Grafana data source.
+* **Docs:** finish `platforms/clickhouse/README.md`; an AUTH.md section; "Patterns from the ClickHouse onboarding" in
+  ADDING-A-PRODUCT.md.
+* *Done when, on the Mac:*
+  * a backup restores into a scratch database with equal counts;
+  * a `clickhouse-users` user queries through Grafana, and a user without the role can't;
+  * no app is non-Healthy.
+
+**C.3 Kafka integration (platform side)** · M · R · deps: C.2a
 * A product-owned Keycloak client and a `KafkaUser` `clickhouse`, whose ACLs follow consumer grants.
 * The Strimzi cluster CA copied into `clickhouse`, as an optional last element with `optional: true` mounts.
 * A smoke topic → Kafka engine → MV → `ReplicatedMergeTree`.
@@ -2565,10 +2643,10 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | K.2b | done (2026-12-20) | merged as #157 + archistrate/archistrate-workloads#7 (branches `se3/K.2b-*`). Workloads only (no platform change): messages (offset, time, key → murmur2 partition, bounded filter, schema check per record), live tail (SSE at `/api/tail/`, `assign` without a group, buffer 1,000, 3 per user), consumer groups (classic and KIP-848: members, target assignment, live lag per partition, Kafka Exporter history), schema and ACL views. Group calls go through `rdkafka-sys` in `ex11-common::groups`; `ex11-lab list`/`cleanup` use them too, so teardown also deletes consumer-protocol groups. Found: Envoy's 15 s default route timeout (tail path gets 960 s), and librdkafka's 64 MiB prefetch OOM-killed a 128 Mi Job. Mac: deploy 47 s → verify **54/54** → teardown 45 s, zero leftovers, idempotent; a fresh deploy verifies again. After the merge (checked 2026-12-21): no app pinned to a branch, 143/143 Synced/Healthy; from workloads `main` `d497737`: deploy 40 s → verify **54/54** → teardown, zero leftovers (the example stays torn down, as the owner left it). See [handoffs/K.2b.md](handoffs/K.2b.md). |
 | K.3a | done (2026-12-21) | merged as #159 + archistrate/archistrate-workloads#8 (branches `se3/K.3a-kafka-console-admin`); closed in the same PR, no follow-up. K.3 split into K.3a/K.3b (owner). Workloads only (no platform change): admin actions in context for `kafka-admin` (create/alter/grow/produce/delete scratch topics within DESIGN §3.2's caps and 64 MiB budget, DeleteRecords on any `ex11.*` topic but the audit topic, offset resets of an empty group with a preview), quotas read-only, one `audit.v1` record per attempt (`ok`/`error`/`denied`), CSRF header and typed confirmations checked by the BFF. Found: librdkafka producers auto-create topics by default (a deleted scratch topic came back after 4 min 16 s, unbounded), now off for every ex11 producer (workloads ADR 0003 amended); AlterConfigs replaces all overrides (the BFF merges). Mac: fresh deploy 50 s → verify **71/71** → teardown, zero leftovers. See [handoffs/K.3a.md](handoffs/K.3a.md). |
 | K.3b | done (2026-12-21) | merged as #160 + archistrate/archistrate-workloads#9 (branches `se3/K.3b-kafka-console-lab`); closed in the same PR, no follow-up. Workloads only (no platform change). The **Lab** page: `market-sim`'s spec next to its status (generation vs observed, pending, heartbeat), a form built from `control.v1.json`, start/stop, presets, reset to the Git defaults (a tombstone), Platform read-only. Changes are `kafka-admin` only and audited (`lab-update`/`lab-preset`/`lab-reset`). The BFF checks each one with market-sim's own rules and requires a typed confirmation for disruptive fields. Found: market-sim ignored a reset until it restarted, and a tombstone lost the key's generation (now in an `ex11_generation` header). The schema accepted `acks` values market-sim rejects. `effective` showed the requested universe before it applied. Mac: fresh deploy 43 s → verify **83/83** → teardown, zero leftovers. A browser preset's universe applied at the next simulated day. See [handoffs/K.3b.md](handoffs/K.3b.md). |
-| K.4a | done (2026-12-21) | draft PRs #161 + archistrate/archistrate-workloads#10 (branches `se3/K.4a-lake-sink-auditor`), not merged. K.4 split into K.4a/K.4b (owner); K.3b's PRs merged first. Workloads only (no platform change). `lake-sink`: trades → Parquet in RustFS (web identity), deterministic batches, commit after upload, DLQ, static membership, backpressure; `market-auditor`: `read_committed` from the simulated day's start, missing/duplicates/reordering, bars, latency, `/report`. Console: the Lake page (coverage vs committed offsets, Parquet preview) and both Lab panels. `deny.toml` allows ISC (owner). Found: `rd_kafka_offset_store` stores offset + 1 (a restart skipped a record), a static member blocks `DeleteGroups` for 45 s, the Rust SDK ignores `AWS_CA_BUNDLE`, a CA-file race in every ex11 process, Argo CD's Role needed `podmonitors`, the auditor OOMKilled on a busy-day replay (bounded fetches: 87 → 42 MB). Mac: fresh deploy 48 s → verify **106/106** → teardown 85 s, zero leftovers, 143/143 Synced/Healthy. verify.sh hardened against kind's VM clock drift (5 s) and stalled connections to the Mac. See [handoffs/K.4a.md](handoffs/K.4a.md). |
-| K.4b | not started | lab consumers (8 instances), the "Publish N events" panel, the timeline, read-only brokers, `experiments/G6.sh`. Reuses `ex11-common::plane` and the consumer status from K.4a |
-| K.5 – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. Planning review 2026-12-20: K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b |
-| C.0 – C.3 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7. Planning review 2026-12-20: ClickHouse becomes an ADR 0010 tier (database, app user, network grant) and C.0 sizes it against DESIGN §8's measured headroom |
+| K.4a | done (2026-12-21) | merged as #161 + archistrate/archistrate-workloads#10 (branches `se3/K.4a-lake-sink-auditor`). K.4 split into K.4a/K.4b (owner); K.3b's PRs merged first. Workloads only (no platform change). `lake-sink`: trades → Parquet in RustFS (web identity), deterministic batches, commit after upload, DLQ, static membership, backpressure; `market-auditor`: `read_committed` from the simulated day's start, missing/duplicates/reordering, bars, latency, `/report`. Console: the Lake page (coverage vs committed offsets, Parquet preview) and both Lab panels. `deny.toml` allows ISC (owner). Found: `rd_kafka_offset_store` stores offset + 1 (a restart skipped a record), a static member blocks `DeleteGroups` for 45 s, the Rust SDK ignores `AWS_CA_BUNDLE`, a CA-file race in every ex11 process, Argo CD's Role needed `podmonitors`, the auditor OOMKilled on a busy-day replay (bounded fetches: 87 → 42 MB). Mac: fresh deploy 48 s → verify **106/106** → teardown 85 s, zero leftovers, 143/143 Synced/Healthy. verify.sh hardened against kind's VM clock drift (5 s) and stalled connections to the Mac. See [handoffs/K.4a.md](handoffs/K.4a.md). |
+| K.4b | not started | lab consumers (8 instances), the "Publish N events" panel, the timeline, read-only brokers, `experiments/G6.sh`. Reuses `ex11-common::plane` and the consumer status from K.4a. Runs as a build session (xhigh) and a verify session (high), §0 item 8 |
+| K.5 – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. Planning review 2026-12-20: K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b. 2026-12-21: K.5 split into K.5a/K.5b; effort per session in §0 |
+| C.0 – C.3 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7. Planning review 2026-12-20: ClickHouse becomes an ADR 0010 tier (database, app user, network grant) and C.0 sizes it against DESIGN §8's measured headroom. 2026-12-21: C.2 split into C.2a/C.2b; C.3 depends on C.2a |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
 | S.0 – S.7 | not started | SaaS customer tenancy (added 2026-12-13); after Phase D, prod EKS and 11.4 |
