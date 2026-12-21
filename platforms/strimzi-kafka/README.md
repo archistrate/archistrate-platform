@@ -14,7 +14,9 @@ infrastructure/
 │   ├── values.yaml                                    # Helm values for the Strimzi operator
 │   └── manifests/
 │       ├── cluster/                                   # kind KRaft cluster/topic/user + retained PVs
+│       ├── monitoring/                                # Grafana dashboards (→ products/kafka/monitoring)
 │       └── keycloak-client.yaml                       # kafka-owned KeycloakOIDCClient (→ keycloak ns)
+├── products/kafka/monitoring/                         # Strimzi dashboards + PodMonitor chart (P8)
 └── releases/
 	├── kind-kafka.yaml                                # product app-of-apps parent
 	├── kind-kafka-operator.yaml                       # operator + CRDs (wave 0)
@@ -88,6 +90,25 @@ for topics Spark produces), consumer groups prefixed `spark` (see
 [platforms/spark/README.md](../spark/README.md) "Streaming").
 Strimzi issues no client credential Secret for OAuth — clients present a
 Keycloak access token instead (see [infrastructure/AUTH.md](../../infrastructure/AUTH.md)).
+
+## Metrics (Strimzi Metrics Reporter, Kafka Exporter)
+
+The `Kafka` CR sets `metricsConfig: strimziMetricsReporter`: the brokers expose Kafka's metrics in Prometheus format
+on `tcp-prometheus` (`:9404`) without a JMX agent, filtered by an allow-list in the CR (what the dashboards and the
+workloads lab console use). `kafkaExporter` adds consumer-group lag and per-partition offsets for every non-internal
+topic and every group; its image is the same mirrored Kafka image (`kafkaExporter.image` in the operator values).
+
+Two last-wave elements of `kind-kafka` deliver the rest, and both degrade to nothing without the monitoring tier:
+
+| Element | What |
+| --- | --- |
+| `kind-kafka-monitoring` | Grafana dashboards *Strimzi Kafka*, *Strimzi KRaft*, *Strimzi Kafka Exporter* (Strimzi 1.1.0, unmodified) |
+| `kind-kafka-podmonitors` | PodMonitor `kafka-resources-metrics` (brokers + exporter, label `release: kube-prometheus-stack`), rendered only when the PodMonitor CRD exists |
+
+* Changing `metricsConfig` (or its allow-list) **rolls the brokers once**; adding or changing `kafkaExporter` doesn't.
+* Strimzi's OAuth dashboard isn't included: OAuth validation metrics reach Prometheus only through the JMX exporter.
+* Prometheus answers PromQL only to the pods its NetworkPolicy admits; an application UI that queries it is one entry
+  in `prometheus-from-app-namespaces` (monitoring tier, [ADR 0010](../../docs/adr/0010-data-plane-grants-for-application-namespaces.md)).
 
 ## External kind access (kgateway, TLSRoute + SNI)
 

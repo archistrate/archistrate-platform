@@ -1469,7 +1469,7 @@ flowchart LR
 | UI auth (D54) | oauth2-proxy (platform precedent) in front of the SPA and BFF on `kafka-lab.kind.archistrate.dev`. The BFF re-validates the JWT. Realm roles `kafka-viewer` (read) and `kafka-admin` (mutate), through groups `kafka-viewers`/`kafka-admins` | backend-for-frontend pattern: no tokens in the browser. The roles are product-wide (the realm's singular-role, plural-group convention), not per example |
 | Kafka identities | The BFF, generator, sink, Spark job and auditor each get a Keycloak M2M client and a `KafkaUser` with least-privilege prefixed ACLs on `ex11.`. The BFF's structural rights (Create, Alter, AlterConfigs) cover only `ex11.scratch.`, so the broker keeps GitOps topics read-only | the broker principal is the token's `azp` (client id); see `kafka-cluster.yaml` |
 
-**Console scope (K.2 observes; K.3 manages and adds the Lab area).** Two separate areas: **Cluster** (monitoring, with
+**Console scope (K.2a/K.2b observe; K.3 manages and adds the Lab area).** Two separate areas: **Cluster** (monitoring, with
 admin actions in context) and **Lab** (every parameter, and start/stop of each producer and consumer; owner request,
 2026-12-20).
 * **Observe:**
@@ -1576,7 +1576,8 @@ Its variants (crash, pause, static membership, KIP-848) isolate each mechanism.
   * P5: realm roles `kafka-viewer`/`kafka-admin` via groups `kafka-viewers`/`kafka-admins`;
   * P6: `kafka-lab` in `KIND_HOSTNAMES`;
   * P7: Polaris ingress for the namespace.
-* **P8 (K.2):** Strimzi metrics reporter, Kafka Exporter, PodMonitors and dashboards, as a last-wave element.
+* **P8 (K.2a, done):** Strimzi metrics reporter, Kafka Exporter, PodMonitor and dashboards as two last-wave elements,
+  plus a Prometheus grant for the console pod (ADR 0010 monitoring row).
 * **P9 (K.6):** Cruise Control as a runtime switch, off by default (`scripts/kafka/cruise-control.sh on|off`).
   Switching rolls the brokers once.
 * **Pre-tenancy compromise, as in Phase E:** `deploy.sh` applies the `KafkaTopic`s and `KafkaUser`s (in `kafka`),
@@ -1610,15 +1611,27 @@ Its variants (crash, pause, static membership, KIP-848) isolate each mechanism.
 
   Teardown leaves zero leftovers, topics included.
 
-**K.2 Kafka console: observe (SSO, read-only)** · L · R · deps: K.1 · split into a (BFF + cluster, topics,
-partitions) and b (browser, live tail, groups, lag) if it grows
-* **Image build caching first** (planning review, 2026-12-20). K.1's builds have no layer cache: 6.5 min on amd64 and
-  8.7 min on arm64. K.2 adds a second image (Rust BFF + Vite build), and every later step rebuilds both. Add a
-  dependency-layer cache to the ADR 0002 pipeline, for example cargo-chef layers plus the BuildKit GitHub Actions
-  cache. The `inputs-<hash>` tags and the digest pins stay as they are.
+**K.2 Kafka console: observe (SSO, read-only)** · L · R · deps: K.1 · **split into K.2a and K.2b** (owner decision,
+2026-12-20, at the start of the build)
+
+**K.2a Console BFF, auth and the Cluster pages; image build cache; P8** · M · R · deps: K.1 · ✅ 2026-12-20
+* *Context pack:* DESIGN.md §1, §4.2, §5, §9 (P8); workloads ADR 0002; `examples/_lib/`.
+* **Image build caching first** (planning review, 2026-12-20): cargo-chef dependency layers plus the BuildKit GitHub
+  Actions cache, with `main` warming it; `inputs-<hash>` tags and digest pins unchanged (workloads ADR 0002,
+  decision 9). Owner decision: release builds on every branch, with a cheaper release profile (no LTO).
+* The Rust BFF (`crates/kafka-console`) and the React SPA (`console/`) as a second image; oauth2-proxy, the sign-in
+  client, three throwaway users and `_lib/oidc.sh`; P8.
+* *Done when:* a `kafka-viewers` member signs in through oauth2-proxy and goes cluster → topic → partition; a user
+  without the role gets 403; the BFF refuses a missing or foreign-client token. **Done** (34/34 checks on the Mac).
+
+**K.2b Console: messages, live tail, consumer groups** · M · R · deps: K.2a
+* *Context pack:* DESIGN.md §1, §5 (the K.2b rows and "Where the Cluster area's data comes from"); the K.2a handoff;
+  `crates/kafka-console/`.
+* Message browser (partition + offset, timestamp, key with the murmur2 partition, bounded content filter), live tail
+  (SSE, `assign` without a group, bounded buffer, ★ 3 tails per user), consumer groups (members, assignment, protocol,
+  lag per partition, history from Kafka Exporter), the schema and ACL views.
 * *Done when:*
-  * a `kafka-viewers` member goes from brokers → topic → partition → messages, and watches the live tail;
-  * a user without the role gets 403 (negative check);
+  * a `kafka-viewers` member goes from partition → messages, and watches the live tail;
   * a running group's lag shows per partition.
 
 **K.3 Kafka console: manage + the Lab area** · L · R · deps: K.2 · split into a (Cluster-area admin actions) and
@@ -2513,7 +2526,8 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | E.2 – E.9 | not started | agent examples run their Agents in their own `ex-*` namespace (ADR 0008); each new one is a platform PR (kagent README §3). Resumes after the K/C detour |
 | K.0 | done (2026-12-20) | approved by the owner; merged as #152 + archistrate/archistrate-workloads#3 (branches `se3/K.0-kafka-markets-design`). Workloads `examples/11-kafka-markets/DESIGN.md` + ADR 0002 (images: native amd64/arm64, tags = hash of the inputs, digest pins with no bot token) + ADR 0003 (Kafka clients and event contracts), both Accepted. Owner decisions (DESIGN §12): chapters confirmed; 10×, with a configurable universe (★ 100) and rate; Iceberg access limited to the example's namespace; new platform ADR 0010 (0009 is C.0's); Cruise Control as a runtime switch, off by default; a separate **Lab** area in the console for every parameter and start/stop of producers and consumers (K.3–K.5; PLAN Phase K aligned). Live Mac: ≈ 9 GiB memory free, Kafka at 27 MiB/broker. Anchor changes: realm roles `kafka-viewer`/`kafka-admin`, `.v1` on every topic and DLQs per source topic, `ex11.lab.state.v1`, `partitioner=murmur2_random`, deterministic sink rotation, `linger.ms` 500 (measured), console structural ACLs only on `ex11.scratch.`, Spark in a platform-owned example namespace. Platform PRs P1–P9 (K.1: P1–P7 + ADR 0010). Refined the same day: break-it experiments (bounded runs, 8 lab consumers, event timeline, the owner's six themes, worked example G6 in K.4) and `ch-sink` as K.7's third ClickHouse path. See [handoffs/K.0.md](handoffs/K.0.md). |
 | K.1 | done (2026-12-20) | merged as #153 + archistrate/archistrate-workloads#4 (branches `se3/K.1-kafka-markets-grants`, `se3/K.1-kafka-markets-generator`). Platform P1–P7 + [ADR 0010](../adr/0010-data-plane-grants-for-application-namespaces.md) (found live: Argo CD needs a platform Role for the Spark chart's ServiceAccount in the namespace); brokers didn't roll; `helm upgrade argocd` rev 6; realm synced. Workloads: Rust workspace, `market-sim` (GBM + factor model + jumps, deterministic, 4 delivery modes, restart replay, bounded runs), `ex11-lab`, 8 schemas, the first image pipeline (native amd64/arm64, `inputs-<hash>`, digest pins, CI check). Owner decision: `rate` is the wall rate at 10×. Mac: deploy → verify 19/19 (4 negative) → restart resumed from its checkpoint → teardown, zero leftovers. After the merge (checked 2026-12-20): root re-enabled, no app pinned to a branch, 141/141 Synced/Healthy on `main`, `kafka-lab` in the workstation's hosts block. See [handoffs/K.1.md](handoffs/K.1.md). |
-| K.2 – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. K.2 is next. Planning review 2026-12-20: image build caching in K.2, K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b |
+| K.2a | done (2026-12-20) | draft PRs #155 + archistrate/archistrate-workloads#6 (branches `se3/K.2-kafka-metrics`, `se3/K.2-kafka-console`; not merged). K.2 split into K.2a/K.2b (owner). Image build cache (cargo-chef + GHA cache, `main` warms it; owner: release builds everywhere, no LTO): warm rebuild 1.6–2.5 min/arch vs 7–8.5 cold. P8: metrics reporter + Kafka Exporter (brokers rolled once), dashboards, PodMonitor, Prometheus grant (ADR 0010 monitoring row). Console: Rust BFF + React SPA behind oauth2-proxy at `kafka-lab`; Mac: deploy 58 s → verify **34/34** (viewer walks cluster → topic → partition; nobody 403; BFF 401 ×3) → teardown 35 s, zero leftovers, idempotent. Found: reporter labels sanitize `.`→`_`; KRaft metadata's controller id is random (UI shows the quorum leader). Root paused, 5 apps pinned to the platform branch. See [handoffs/K.2a.md](handoffs/K.2a.md). |
+| K.2b – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. K.2b is next, after the K.2a merges. Planning review 2026-12-20: K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b |
 | C.0 – C.3 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7. Planning review 2026-12-20: ClickHouse becomes an ADR 0010 tier (database, app user, network grant) and C.0 sizes it against DESIGN §8's measured headroom |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |

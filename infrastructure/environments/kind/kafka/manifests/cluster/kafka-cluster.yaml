@@ -163,6 +163,42 @@ spec:
       min.insync.replicas: 2
     authorization:
       type: simple
+    # Metrics (platform P8; workloads 11-kafka-markets DESIGN §9). The Strimzi
+    # Metrics Reporter exposes Kafka's metrics in Prometheus format on
+    # tcp-prometheus :9404 (no JMX agent); Strimzi's NetworkPolicy then admits
+    # :9404. PodMonitor kafka-resources-metrics (products/kafka/monitoring)
+    # scrapes it. The allow-list keeps what the Strimzi dashboards and the lab
+    # console use; per-partition series (kafka_log_log_*) give replica sizes and
+    # rates (librdkafka has no DescribeLogDirs). Changing this rolls the brokers.
+    metricsConfig:
+      type: strimziMetricsReporter
+      values:
+        allowList:
+          - "kafka_cluster_partition_.*"
+          - "kafka_controller_.*"
+          - "kafka_log_log_.*"
+          - "kafka_network_socketserver_networkprocessoravgidlepercent"
+          - "kafka_server_brokertopicmetrics_.*"
+          - "kafka_server_kafkarequesthandlerpool_requesthandleravgidlepercent.*"
+          - "kafka_server_kafkaserver_.*"
+          - "kafka_server_raft_.*"
+          - "kafka_server_replicafetchermanager_.*"
+          - "kafka_server_replicamanager_.*"
+          - "kafka_server_socket_server_metrics_connection_count"
+          - "kafka_server_group_coordinator_metrics_.*"
+          - "jvm_.*"
+          - "process_.*"
   entityOperator:
     topicOperator: {}
     userOperator: {}
+  # Consumer-group lag and per-partition offsets as metrics (platform P8): the
+  # history behind the lab console's lag view and the operations experiments.
+  # Every topic except the internal ones, every group. Its image comes from the
+  # operator's kafkaExporter image setting (the GHCR mirror, kafka/values.yaml).
+  kafkaExporter:
+    topicRegex: ".*"
+    topicExcludeRegex: "^__.*"
+    groupRegex: ".*"
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: 200m, memory: 128Mi}

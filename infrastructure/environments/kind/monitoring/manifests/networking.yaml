@@ -14,6 +14,8 @@
 #   - grafana :3000 <- kgateway-system (edge route)
 #   - grafana-db :5432 <- Grafana, CNPG peers, cnpg-system (operator, also
 #     :8000 status API)
+#   - prometheus :9090 <- the named UI pods of application namespaces
+#     (prometheus-from-app-namespaces, ADR 0010)
 # node-exporter runs on the host network (NetworkPolicy does not apply). The
 # operator's admission webhook lives in monitoring-system, which has no policy
 # (the API server must reach it).
@@ -163,3 +165,33 @@ spec:
           port: 5432
         - protocol: TCP
           port: 8000
+---
+# Application namespaces (ADR 0010, monitoring row): PromQL queries on :9090
+# from ONE named pod per application. Prometheus has no authorization, so this
+# is read access to every cluster metric, the same data a Grafana viewer sees;
+# hence a pod selector, not the whole namespace. The 11-kafka-markets console
+# BFF reads replica sizes, partition rates and the KRaft quorum (platform P8).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-from-app-namespaces
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: monitoring-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ex-11-kafka-markets
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kafka-console
+      ports:
+        - protocol: TCP
+          port: 9090

@@ -55,6 +55,15 @@ kafka:
     name: "strimzi-kafka"
     tagPrefix: "1.1.0"
 
+# Kafka Exporter (platform P8) runs from the same Kafka image: use the mirror,
+# not the chart's quay.io default.
+kafkaExporter:
+  image:
+    registry: "ghcr.io"
+    repository: "archistrate/images"
+    name: "strimzi-kafka"
+    tagPrefix: "1.1.0"
+
 # Conservative resource footprint for single-node kind.
 resources:
   requests:

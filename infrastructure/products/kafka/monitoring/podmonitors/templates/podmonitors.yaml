@@ -1,0 +1,63 @@
+{{- /*
+Rendered only when the Prometheus Operator CRDs exist (monitoring tier
+deployed); see products/spark/monitoring/podmonitors for the pattern.
+
+One PodMonitor for every Strimzi pod with a tcp-prometheus port: the brokers
+(Strimzi Metrics Reporter, :9404) and the Kafka Exporter. The relabelings are
+Strimzi's own (examples/metrics/prometheus-install/pod-monitors): the
+dashboards select on strimzi_io_* and kubernetes_pod_name. Every field the CRD
+would default is explicit, or Argo CD stays OutOfSync (`relabelings` is an
+atomic list).
+*/ -}}
+{{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PodMonitor" }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kafka-resources-metrics
+  namespace: {{ .Values.kafkaNamespace }}
+  labels:
+    release: {{ .Values.releaseLabel }}
+    app.kubernetes.io/part-of: kafka-platform
+spec:
+  selector:
+    matchExpressions:
+      - key: strimzi.io/kind
+        operator: In
+        values: ["Kafka"]
+  namespaceSelector:
+    matchNames:
+      - {{ .Values.kafkaNamespace }}
+  podMetricsEndpoints:
+    - path: /metrics
+      port: tcp-prometheus
+      interval: {{ .Values.interval }}
+      relabelings:
+        - separator: ;
+          regex: __meta_kubernetes_pod_label_(strimzi_io_.+)
+          replacement: $1
+          action: labelmap
+        - sourceLabels: [__meta_kubernetes_namespace]
+          separator: ;
+          regex: (.*)
+          targetLabel: namespace
+          replacement: $1
+          action: replace
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          separator: ;
+          regex: (.*)
+          targetLabel: kubernetes_pod_name
+          replacement: $1
+          action: replace
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          separator: ;
+          regex: (.*)
+          targetLabel: node_name
+          replacement: $1
+          action: replace
+        - sourceLabels: [__meta_kubernetes_pod_host_ip]
+          separator: ;
+          regex: (.*)
+          targetLabel: node_ip
+          replacement: $1
+          action: replace
+{{- end }}

@@ -55,8 +55,10 @@ data tier it uses. On kind, until Phase 1 generates them from tenant claims:
    | RustFS | S3 network allow-list; web-identity opt-in per ServiceAccount | `rustfs/manifests/networking.yaml`, `rustfs/manifests/prereq/web-identity.yaml` |
    | Polaris | :8181 allow-list | `polaris/manifests/networking.yaml` |
    | Argo CD | `examples` whitelist: `StatefulSet`, `SecretStore`, `PodMonitor` (once, then `helm upgrade argocd`) | `bootstrap/values.yaml` |
+   | Monitoring | Prometheus `:9090` for **one named pod** (the application's UI backend), not the whole namespace: Prometheus has no authorization, so this is read access to every cluster metric (added in K.2) | `monitoring/manifests/networking.yaml` |
 
-3. **Network grants admit the whole namespace; authorization is per identity.** Every pod of the namespace may
+3. **Network grants admit the whole namespace; authorization is per identity.** (Exception: Prometheus, which has
+   no identities, admits one named pod.) Every pod of the namespace may
    reach the listener, the S3 API or the catalog. What it may do there is decided by its own identity: a `KafkaUser`
    with literal or prefixed ACLs on the application's topic scope (workloads ADR 0003), a RustFS policy named after its
    ServiceAccount, a Polaris principal role on its own Iceberg namespace.

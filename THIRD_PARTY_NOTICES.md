@@ -47,9 +47,11 @@ Apache-2.0 §4(b) requires ([ADR 0005](docs/adr/0005-vendored-charts-and-patch-p
 | File | Upstream | License |
 |---|---|---|
 | `infrastructure/products/keycloak/operator/keycloak-operator.yaml`, `kind/keycloak-operator-manifests.yaml` | [keycloak/keycloak-k8s-resources](https://github.com/keycloak/keycloak-k8s-resources) | Apache-2.0 |
+| `infrastructure/products/kafka/monitoring/dashboards/*.json` (Grafana dashboards, unmodified; 1.1.0 `examples/metrics`) | [strimzi/strimzi-kafka-operator](https://github.com/strimzi/strimzi-kafka-operator) | Apache-2.0 |
 
 All other files under `infrastructure/products/` (config jobs, dashboards, monitoring templates) are original to
-this repository.
+this repository. The relabelings of `infrastructure/products/kafka/monitoring/podmonitors` follow Strimzi's example
+PodMonitor (Apache-2.0).
 
 ## Container images
 

@@ -2,8 +2,14 @@
 # ApplicationSet — kafka tier (kind). EXPLICIT / static (no Helm generation).
 #
 # One list element per component; the RollingSync strategy rolls them out in
-# sync-wave steps (prereq -> operator -> cluster). kafka has NO ExternalSecret,
-# so it does not depend on ESO.
+# sync-wave steps (prereq -> operator -> cluster -> monitoring). kafka has NO
+# ExternalSecret, so it does not depend on ESO.
+#
+#   wave  2  monitoring   Grafana dashboard ConfigMaps (inert without Grafana)
+#   wave  2  podmonitors  PodMonitor for brokers + Kafka Exporter; the chart
+#                         renders it only when the monitoring tier's CRDs exist
+# The wave-2 elements are optional integrations (platform P8): without the
+# monitoring tier they degrade only themselves, never the cluster.
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
 # either edit them or let scripts/bootstrap/deploy-argo-cd.sh rewrite them via
@@ -35,6 +41,7 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
   generators:
     - list:
         elements:
@@ -83,6 +90,27 @@ spec:
             valuesRef: values
             type: path
             path: infrastructure/environments/kind/kafka/manifests/cluster
+          - name: kind-kafka-monitoring
+            namespace: kafka
+            wave: "2"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kafka/manifests/monitoring
+          - name: kind-kafka-podmonitors
+            namespace: kafka
+            wave: "2"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/products/kafka/monitoring/podmonitors
+            releaseName: kafka-podmonitors
   template:
     metadata:
       name: kind-kafka-placeholder

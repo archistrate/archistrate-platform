@@ -1,0 +1,26 @@
+# ---------------------------------------------------------------------------
+# kafka-monitoring: environment-agnostic Kustomize BASE: the Grafana dashboards
+# of the kafka tier, as ConfigMaps the Grafana sidecar (kube-prometheus-stack,
+# label grafana_dashboard: "1", ALL namespaces) loads. Plain ConfigMaps:
+# harmless when the monitoring tier is not deployed (platform P8).
+#   dashboards/strimzi-kafka.json           brokers (Strimzi Metrics Reporter names)
+#   dashboards/strimzi-kraft.json           KRaft quorum (Strimzi Metrics Reporter names)
+#   dashboards/strimzi-kafka-exporter.json  consumer-group lag, partition offsets
+# Copied unmodified from Strimzi 1.1.0 examples/metrics (Apache-2.0,
+# THIRD_PARTY_NOTICES.md). The OAuth dashboard isn't included: its metrics come
+# only through the JMX exporter, not the Strimzi Metrics Reporter.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: kafka-grafana-dashboards
+    namespace: kafka
+    files:
+      - dashboards/strimzi-kafka.json
+      - dashboards/strimzi-kraft.json
+      - dashboards/strimzi-kafka-exporter.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+        app.kubernetes.io/part-of: kafka-platform
