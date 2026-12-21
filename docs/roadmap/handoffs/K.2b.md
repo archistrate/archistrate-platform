@@ -25,6 +25,5 @@
   in K.2a): re-elections continue on the shared Mac (K.6). The Mac's API again needed the SSH tunnel.
 
 ## Next action
-The example runs from the branch (Argo CD app pinned to `se3/K.2b-kafka-console-observe`). After the owner merges #7
-and this PR: on workloads `main`, run `examples/11-kafka-markets/deploy.sh` (re-pins the app to `main`), then
-`verify.sh` (54/54), and mark K.2b merged in §8. Then K.3 in a new session.
+Done after the merge (2026-12-21): no app pinned to a branch, 143/143 Synced/Healthy. From workloads `main` `d497737`:
+deploy 40 s → verify 54/54 → teardown, zero leftovers; the example stays torn down. Next: K.3 in a new session.
