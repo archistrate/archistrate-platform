@@ -1612,6 +1612,10 @@ Its variants (crash, pause, static membership, KIP-848) isolate each mechanism.
 
 **K.2 Kafka console: observe (SSO, read-only)** · L · R · deps: K.1 · split into a (BFF + cluster, topics,
 partitions) and b (browser, live tail, groups, lag) if it grows
+* **Image build caching first** (planning review, 2026-12-20). K.1's builds have no layer cache: 6.5 min on amd64 and
+  8.7 min on arm64. K.2 adds a second image (Rust BFF + Vite build), and every later step rebuilds both. Add a
+  dependency-layer cache to the ADR 0002 pipeline, for example cargo-chef layers plus the BuildKit GitHub Actions
+  cache. The `inputs-<hash>` tags and the digest pins stay as they are.
 * *Done when:*
   * a `kafka-viewers` member goes from brokers → topic → partition → messages, and watches the live tail;
   * a user without the role gets 403 (negative check);
@@ -1654,15 +1658,26 @@ grows
   * for a replayed window, the batch job's bars equal the streaming bars;
   * the Spark stream starts and stops, and the reconcile runs for a date, from the Lab area.
 
-**K.6 Experiments and write-up** · L · R · deps: K.3–K.5 · split per theme if it grows
+**K.6 Experiments and write-up** · L · R · deps: K.3–K.5 · split into K.6a and K.6b (planning review, 2026-12-20),
+and further per theme if either grows
 * Every `LAB.md` experiment is a script under `experiments/` with assertions: predict, break, observe, restore. They
   become Phase 10 eval fixtures.
 * Each run writes `experiments/results/<id>/<UTC>.md` (prediction, parameters, steps, observations, then **your
   explanation** and the production takeaway). LAB.md quotes the runs worth keeping. This is the portfolio piece.
-* *Done when:* every experiment runs from a clean deploy and asserts its expected outcome.
+* **K.6a, inside the example's scope:** every experiment that doesn't need `EX11_DISRUPTIVE=1`. It also checks the
+  network-isolation lever against kind's NetworkPolicy implementation (DESIGN §11.1).
+* **K.6b, shared-cluster events, in a session of their own:**
+  * the platform PR P9 (the Cruise Control switch). Prove first that RollingSync syncs an Application changed this
+    way; if it doesn't, use the Git-switch fallback (DESIGN §9);
+  * every experiment that kills or stops a broker or rolls the cluster: D1, D2, O1, O2, O4. D2 can lose the KRaft
+    quorum, and the P9 switch rolls all three brokers.
 
-**K.7 Kafka → ClickHouse (the join with Phase C)** · L · R · deps: K.1, C.3 · split into a (Kafka engine + `ch-sink`)
-and b (`KafkaConnect` + A3) if it grows
+  Run K.6b with nothing else using Kafka. Afterwards all apps must be Synced/Healthy again and the switch off.
+* *Done when:* every experiment runs from a clean deploy and asserts its expected outcome. After K.6b, the platform's
+  own Kafka consumers have recovered.
+
+**K.7 Kafka → ClickHouse (the join with Phase C)** · L · R · deps: K.1, C.3 (K.7b also P10) · split into a (Kafka
+engine + `ch-sink`) and b (`KafkaConnect` + A3) if it grows
 * A Kafka engine table + materialized view feeds `ReplicatedMergeTree` trades and an `AggregatingMergeTree` of bars.
   They live in the example's database on the shared cluster, through a grant to the clickhouse tier (D51).
 * **Three ingestion paths, one table each, so they compare side by side** (D53; DESIGN.md §7.6):
@@ -1673,6 +1688,16 @@ and b (`KafkaConnect` + A3) if it grows
 
   A delivery-guarantee experiment (A3) crashes each path mid-batch. The grant to the clickhouse tier also gives
   `ch-sink` its own ClickHouse user (`INSERT` on its table) and network access from the example namespace.
+* **`KafkaConnect` needs a platform PR first (P10, DESIGN §9; planning review, 2026-12-20).** The Strimzi operator
+  watches only `kafka` (`watchNamespaces: [kafka]`), and ADR 0010's tier table has no Strimzi row. Before K.7b, P10
+  decides and lands:
+  * **where Connect runs.** ★ Watch the example namespace: a new ADR 0010 row (Strimzi
+    `watchNamespaces`), plus `KafkaConnect`/`KafkaConnector` in the `examples` AppProject whitelist (then
+    `helm upgrade argocd`). The alternative is a central Connect cluster in `kafka`, which the example would only
+    configure;
+  * **the Connect image** with the ClickHouse connector plugin. ★ Build it with the ADR 0002 pipeline (native
+    multi-arch, digest-pinned), not Strimzi's `spec.build`, which needs registry push credentials in the cluster;
+  * the plugin's license check and notices inside the image (workloads ADR 0002 decision 8).
 * The console gains a live ClickHouse tab. The example still deploys and tears down without the ClickHouse tier.
 * *Done when:*
   * rows reach both replicas within seconds of being produced;
@@ -1747,6 +1772,9 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
     final checklist;
   * `infrastructure/AUTH.md`, `platforms/opensearch/README.md`,
     `environments/kind/kafka/manifests/cluster/kafka-cluster.yaml`;
+  * [ADR 0010](../adr/0010-data-plane-grants-for-application-namespaces.md) (data-plane grants for application
+    namespaces);
+  * workloads `examples/11-kafka-markets/DESIGN.md` §7.6 (what `ch-sink` needs) and §8 (the measured kind budget);
   * the ClickHouse Operator docs: overview, configuration, TLS, scaling, monitoring, network policies.
 * Decide:
   * **the operator (D52):** the ClickHouse Operator ★ or Altinity `clickhouse-operator`. The ClickHouse Operator is
@@ -1754,6 +1782,12 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
     the alpha risk, the CRD upgrade policy and the exit path;
   * the server **LTS** version and image (arm64 check, 0.6a);
   * D51 and D53;
+  * **ClickHouse as an ADR 0010 tier.** An application namespace's grant is a database, an application user with
+    table-level privileges, and network access from the namespace. The application owns its data objects and drops
+    them on teardown (ADR 0010 decision 4). This is what K.7 needs for its Kafka engine tables and for `ch-sink`;
+  * **sizing against the measured headroom.** DESIGN §8 measured about 9 GiB free on the Mac; the lab peaks near
+    3.7 GiB, or 4.5 GiB with Cruise Control on. Set requests and limits for 2 servers + 3 Keepers so the cluster fits
+    next to the lab, or record which combinations can't run at once;
   * the kind storage class, the auth model and the backup tool;
   * namespaces `clickhouse-system` + `clickhouse`, and the waves;
   * what ADDING-A-PRODUCT.md gains.
@@ -1792,9 +1826,12 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
 * A product-owned Keycloak client and a `KafkaUser` `clickhouse`, whose ACLs follow consumer grants.
 * The Strimzi cluster CA copied into `clickhouse`, as an optional last element with `optional: true` mounts.
 * A smoke topic → Kafka engine → MV → `ReplicatedMergeTree`.
-* Documentation of how a consumer requests a database plus a Kafka ingestion grant.
+* Documentation of how a consumer requests its grant: a database, an application user, network access from its
+  namespace (the ADR 0010 row from C.0), and a Kafka ingestion grant.
 * *Done when:*
   * smoke events appear on both replicas;
+  * a scratch application namespace with that grant can insert into its own table, and is refused on another
+    database (negative check);
   * without the kafka tier, only this element is unhealthy.
 
 ### Phase 1: Platform multi-tenancy (the bridge)
@@ -2474,10 +2511,10 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | E.1a | done (2026-12-19) | merged as #148 (branch `se3/E.1a-kagent-app-namespaces`); root re-enabled, 141/141 Synced/Healthy on `main`. [ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md) **Accepted**. Platform-owned agent namespace `ex-01-hello-agent` (kagent prereq + watch list), Substrate grant, `kagent/shared-openai`, Harness/WorkerPool in the `examples` whitelist and `ex-*` in the `kind` project (found in the build; Helm rev 5). Mac: a scratch Agent answered a `kagent-users`-only throwaway user through `invoke-agent-as.sh`; no extra NetworkPolicy. Teardown finding: sessions pin actor templates and tags (→ E.1b). See [handoffs/E.1a.md](handoffs/E.1a.md). |
 | E.1b | done (2026-12-20) | merged as #149 + archistrate/archistrate-workloads#2 (branches `se3/E.1b-hello-agent`). Workloads `examples/01-hello-agent`: Argo CD syncs SA + WorkerPool + Harness + Agent (`kagent/shared-openai`) into `ex-01-hello-agent`; throwaway user `ex-01-hello-agent` (`kagent-users`, password in a labelled Secret); new `_lib/substrate.sh`, `_lib/kagent.sh`. Platform: `scripts/kagent/sessions-as.sh` (list/delete a user's sessions via `/mcp`), sign-in shared with `invoke-agent-as.sh`. Mac: deploy → verify (10/10, incl. 2 negative 401s) → teardown (sessions first; template, golden tag, session actor and worker pod gone in ~15 s) → zero leftovers; teardown idempotent. Golden tags are named by uid (`status.actorTemplateUid`). See [handoffs/E.1b.md](handoffs/E.1b.md). |
 | E.2 – E.9 | not started | agent examples run their Agents in their own `ex-*` namespace (ADR 0008); each new one is a platform PR (kagent README §3). Resumes after the K/C detour |
-| K.0 | done (2026-12-20) | approved by the owner; branches `se3/K.0-kafka-markets-design` in both repos (not committed). Workloads `examples/11-kafka-markets/DESIGN.md` + ADR 0002 (images: native amd64/arm64, tags = hash of the inputs, digest pins with no bot token) + ADR 0003 (Kafka clients and event contracts), both Accepted. Owner decisions (DESIGN §12): chapters confirmed; 10×, with a configurable universe (★ 100) and rate; Iceberg access limited to the example's namespace; new platform ADR 0010 (0009 is C.0's); Cruise Control as a runtime switch, off by default; a separate **Lab** area in the console for every parameter and start/stop of producers and consumers (K.3–K.5; PLAN Phase K aligned). Live Mac: ≈ 9 GiB memory free, Kafka at 27 MiB/broker. Anchor changes: realm roles `kafka-viewer`/`kafka-admin`, `.v1` on every topic and DLQs per source topic, `ex11.lab.state.v1`, `partitioner=murmur2_random`, deterministic sink rotation, `linger.ms` 500 (measured), console structural ACLs only on `ex11.scratch.`, Spark in a platform-owned example namespace. Platform PRs P1–P9 (K.1: P1–P7 + ADR 0010). Refined the same day: break-it experiments (bounded runs, 8 lab consumers, event timeline, the owner's six themes, worked example G6 in K.4) and `ch-sink` as K.7's third ClickHouse path. See [handoffs/K.0.md](handoffs/K.0.md). |
-| K.1 | done (2026-12-20) | branches `se3/K.1-kafka-markets-grants` (platform) and `se3/K.1-kafka-markets-generator` (workloads), not merged. Platform P1–P7 + [ADR 0010](../adr/0010-data-plane-grants-for-application-namespaces.md) (found live: Argo CD needs a platform Role for the Spark chart's ServiceAccount in the namespace); brokers didn't roll; `helm upgrade argocd` rev 6; realm synced. Workloads: Rust workspace, `market-sim` (GBM + factor model + jumps, deterministic, 4 delivery modes, restart replay, bounded runs), `ex11-lab`, 8 schemas, the first image pipeline (native amd64/arm64, `inputs-<hash>`, digest pins, CI check). Owner decision: `rate` is the wall rate at 10×. Mac: deploy → verify 19/19 (4 negative) → restart resumed from its checkpoint → teardown, zero leftovers. Root app paused with 6 elements on the branch until the merge. See [handoffs/K.1.md](handoffs/K.1.md). |
-| K.2 – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. K.2 is next |
-| C.0 – C.3 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7 |
+| K.0 | done (2026-12-20) | approved by the owner; merged as #152 + archistrate/archistrate-workloads#3 (branches `se3/K.0-kafka-markets-design`). Workloads `examples/11-kafka-markets/DESIGN.md` + ADR 0002 (images: native amd64/arm64, tags = hash of the inputs, digest pins with no bot token) + ADR 0003 (Kafka clients and event contracts), both Accepted. Owner decisions (DESIGN §12): chapters confirmed; 10×, with a configurable universe (★ 100) and rate; Iceberg access limited to the example's namespace; new platform ADR 0010 (0009 is C.0's); Cruise Control as a runtime switch, off by default; a separate **Lab** area in the console for every parameter and start/stop of producers and consumers (K.3–K.5; PLAN Phase K aligned). Live Mac: ≈ 9 GiB memory free, Kafka at 27 MiB/broker. Anchor changes: realm roles `kafka-viewer`/`kafka-admin`, `.v1` on every topic and DLQs per source topic, `ex11.lab.state.v1`, `partitioner=murmur2_random`, deterministic sink rotation, `linger.ms` 500 (measured), console structural ACLs only on `ex11.scratch.`, Spark in a platform-owned example namespace. Platform PRs P1–P9 (K.1: P1–P7 + ADR 0010). Refined the same day: break-it experiments (bounded runs, 8 lab consumers, event timeline, the owner's six themes, worked example G6 in K.4) and `ch-sink` as K.7's third ClickHouse path. See [handoffs/K.0.md](handoffs/K.0.md). |
+| K.1 | done (2026-12-20) | merged as #153 + archistrate/archistrate-workloads#4 (branches `se3/K.1-kafka-markets-grants`, `se3/K.1-kafka-markets-generator`). Platform P1–P7 + [ADR 0010](../adr/0010-data-plane-grants-for-application-namespaces.md) (found live: Argo CD needs a platform Role for the Spark chart's ServiceAccount in the namespace); brokers didn't roll; `helm upgrade argocd` rev 6; realm synced. Workloads: Rust workspace, `market-sim` (GBM + factor model + jumps, deterministic, 4 delivery modes, restart replay, bounded runs), `ex11-lab`, 8 schemas, the first image pipeline (native amd64/arm64, `inputs-<hash>`, digest pins, CI check). Owner decision: `rate` is the wall rate at 10×. Mac: deploy → verify 19/19 (4 negative) → restart resumed from its checkpoint → teardown, zero leftovers. After the merge (checked 2026-12-20): root re-enabled, no app pinned to a branch, 141/141 Synced/Healthy on `main`, `kafka-lab` in the workstation's hosts block. See [handoffs/K.1.md](handoffs/K.1.md). |
+| K.2 – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. K.2 is next. Planning review 2026-12-20: image build caching in K.2, K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b |
+| C.0 – C.3 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7. Planning review 2026-12-20: ClickHouse becomes an ADR 0010 tier (database, app user, network grant) and C.0 sizes it against DESIGN §8's measured headroom |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
 | S.0 – S.7 | not started | SaaS customer tenancy (added 2026-12-13); after Phase D, prod EKS and 11.4 |

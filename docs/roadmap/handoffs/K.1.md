@@ -1,6 +1,6 @@
 # Step K.1 handoff: generator, topics and the example harness (2026-12-20)
 
-## What changed (branches `se3/K.1-*`, one PR per repo)
+## What changed (branches `se3/K.1-*`; merged as #153 + archistrate/archistrate-workloads#4)
 * **Platform:** P1–P7 for `ex-11-kafka-markets`; [ADR 0010](../../adr/0010-data-plane-grants-for-application-namespaces.md)
   Accepted. Found live: Argo CD needs a platform Role (`argocd-appcontroller-platform`, Spark prereq) to render the
   Spark chart's `spark` ServiceAccount there.
@@ -20,7 +20,7 @@
   36 s, **zero leftovers**, idempotent. Final run on `inputs-1ae9db8ab22a` with `EX11_UNIVERSE=120 EX11_SPEED=20`: 19/19.
 
 ## Open issues
-* Root `kind-applicationsets` is **paused**; 6 elements point at `se3/K.1-kafka-markets-grants`.
+* Root `kind-applicationsets` was paused on the branch; **resolved after the merge** (141/141 on `main`, 2026-12-20).
 * The workstation → Mac link dropped TCP 6443 at times; an SSH tunnel to the API (`localhost:16443`) worked.
 * Not yet in-cluster: the non-idempotent delivery modes and bounded runs (K.4 G6). Image builds have no layer cache.
 

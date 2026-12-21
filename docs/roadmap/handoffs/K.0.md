@@ -1,6 +1,6 @@
 # Step K.0 handoff: `11-kafka-markets` design (approved 2026-12-20, refined the same day)
 
-## What changed (branches `se3/K.0-kafka-markets-design`, nothing committed)
+## What changed (branches `se3/K.0-kafka-markets-design`; merged as #152 + archistrate/archistrate-workloads#3)
 * **Workloads `examples/11-kafka-markets/DESIGN.md` (Approved):** configurable universe (★ 100), speed (★ 10×) and
   rate; console areas **Cluster** and **Lab** (§5.1); D54/D55; measured budget; platform PRs P1–P9; 35 experiments;
   owner decisions (§12). A header table maps each K step to its sections.
