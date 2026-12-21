@@ -1674,17 +1674,30 @@ Its variants (crash, pause, static membership, KIP-848) isolate each mechanism.
   pass).
 
 **K.4 Rust consumers: lake sink, auditor, lab consumers; lake browser and timeline** · L · R · deps: K.1 (K.3 for the
-UI controls) · split into a (lake sink, auditor, lake browser) and b (lab consumers, bounded runs, timeline, G6) if it
-grows
+UI controls) · **split into K.4a and K.4b** (owner decision, 2026-12-21, at the start of the build)
+
+**K.4a Lake sink, market-auditor and the lake browser** · M · R · deps: K.3b · ✅ 2026-12-21
+* *Context pack:* DESIGN.md §1, §5.1, §6, §7.1, §7.2; the K.3b handoff; `crates/ex11-common/`, `crates/kafka-console/`,
+  `console/`, `crates/market-sim/src/plane.rs`; platform `platforms/rustfs/README.md` (web identity).
+* `lake-sink` and `market-auditor` (Rust crates in the services image), their Lab panels, and the console's **Lake** page
+  (objects, coverage per partition, Parquet preview).
 * *Done when:*
   * Parquet lands in RustFS and shows in the RustFS console and the lab console;
   * killing the sink mid-batch and restarting it leaves no gaps and no duplicate objects (the auditor is clean);
-  * pausing the sink from the Lab area grows lag; resuming drains it. The auditor starts and pauses there too;
-  * **G6 runs end to end, from the Lab area and from `experiments/G6.sh`.** Its results file shows:
-    * the reassignment and the per-partition lag curves;
-    * a duplicates count consistent with the variant: about 0 after a stop, up to one auto-commit interval after a
-      crash;
-    * zero gaps.
+  * pausing the sink from the Lab area grows lag; resuming drains it. The auditor starts and pauses there too.
+
+  **Done** (106/106 checks on the Mac: 84 + 22 for K.4a; the RustFS console listing is the owner's browser check).
+
+**K.4b Lab consumers, generator runs, the timeline and G6** · M · R · deps: K.4a
+* *Context pack:* DESIGN.md §1, §5.1, §6, §7.5, §11.1; the K.4a handoff; `crates/ex11-common/src/plane.rs`,
+  `crates/kafka-console/`, `console/`, `crates/market-sim/src/runs.rs`.
+* The 8 `lab-consumer` instances (StatefulSet) and their Lab panel, the "Publish N events" panel over bounded runs, the
+  timeline panel, the read-only brokers panel, `experiments/lib.sh` and `experiments/G6.sh`.
+* *Done when:* **G6 runs end to end, from the Lab area and from `experiments/G6.sh`.** Its results file shows:
+  * the reassignment and the per-partition lag curves;
+  * a duplicates count consistent with the variant: about 0 after a stop, up to one auto-commit interval after a
+    crash;
+  * zero gaps.
 
 **K.5 Spark streaming + batch reconciliation** · L · R · deps: K.1 (K.3 for the UI controls)
 * *Done when:*
@@ -2552,7 +2565,9 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | K.2b | done (2026-12-20) | merged as #157 + archistrate/archistrate-workloads#7 (branches `se3/K.2b-*`). Workloads only (no platform change): messages (offset, time, key → murmur2 partition, bounded filter, schema check per record), live tail (SSE at `/api/tail/`, `assign` without a group, buffer 1,000, 3 per user), consumer groups (classic and KIP-848: members, target assignment, live lag per partition, Kafka Exporter history), schema and ACL views. Group calls go through `rdkafka-sys` in `ex11-common::groups`; `ex11-lab list`/`cleanup` use them too, so teardown also deletes consumer-protocol groups. Found: Envoy's 15 s default route timeout (tail path gets 960 s), and librdkafka's 64 MiB prefetch OOM-killed a 128 Mi Job. Mac: deploy 47 s → verify **54/54** → teardown 45 s, zero leftovers, idempotent; a fresh deploy verifies again. After the merge (checked 2026-12-21): no app pinned to a branch, 143/143 Synced/Healthy; from workloads `main` `d497737`: deploy 40 s → verify **54/54** → teardown, zero leftovers (the example stays torn down, as the owner left it). See [handoffs/K.2b.md](handoffs/K.2b.md). |
 | K.3a | done (2026-12-21) | merged as #159 + archistrate/archistrate-workloads#8 (branches `se3/K.3a-kafka-console-admin`); closed in the same PR, no follow-up. K.3 split into K.3a/K.3b (owner). Workloads only (no platform change): admin actions in context for `kafka-admin` (create/alter/grow/produce/delete scratch topics within DESIGN §3.2's caps and 64 MiB budget, DeleteRecords on any `ex11.*` topic but the audit topic, offset resets of an empty group with a preview), quotas read-only, one `audit.v1` record per attempt (`ok`/`error`/`denied`), CSRF header and typed confirmations checked by the BFF. Found: librdkafka producers auto-create topics by default (a deleted scratch topic came back after 4 min 16 s, unbounded), now off for every ex11 producer (workloads ADR 0003 amended); AlterConfigs replaces all overrides (the BFF merges). Mac: fresh deploy 50 s → verify **71/71** → teardown, zero leftovers. See [handoffs/K.3a.md](handoffs/K.3a.md). |
 | K.3b | done (2026-12-21) | merged as #160 + archistrate/archistrate-workloads#9 (branches `se3/K.3b-kafka-console-lab`); closed in the same PR, no follow-up. Workloads only (no platform change). The **Lab** page: `market-sim`'s spec next to its status (generation vs observed, pending, heartbeat), a form built from `control.v1.json`, start/stop, presets, reset to the Git defaults (a tombstone), Platform read-only. Changes are `kafka-admin` only and audited (`lab-update`/`lab-preset`/`lab-reset`). The BFF checks each one with market-sim's own rules and requires a typed confirmation for disruptive fields. Found: market-sim ignored a reset until it restarted, and a tombstone lost the key's generation (now in an `ex11_generation` header). The schema accepted `acks` values market-sim rejects. `effective` showed the requested universe before it applied. Mac: fresh deploy 43 s → verify **83/83** → teardown, zero leftovers. A browser preset's universe applied at the next simulated day. See [handoffs/K.3b.md](handoffs/K.3b.md). |
-| K.4 – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. K.4 is next; it adds its components to the Lab area (`lab::components()`). Planning review 2026-12-20: K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b |
+| K.4a | done (2026-12-21) | draft PRs #161 + archistrate/archistrate-workloads#10 (branches `se3/K.4a-lake-sink-auditor`), not merged. K.4 split into K.4a/K.4b (owner); K.3b's PRs merged first. Workloads only (no platform change). `lake-sink`: trades → Parquet in RustFS (web identity), deterministic batches, commit after upload, DLQ, static membership, backpressure; `market-auditor`: `read_committed` from the simulated day's start, missing/duplicates/reordering, bars, latency, `/report`. Console: the Lake page (coverage vs committed offsets, Parquet preview) and both Lab panels. `deny.toml` allows ISC (owner). Found: `rd_kafka_offset_store` stores offset + 1 (a restart skipped a record), a static member blocks `DeleteGroups` for 45 s, the Rust SDK ignores `AWS_CA_BUNDLE`, a CA-file race in every ex11 process, Argo CD's Role needed `podmonitors`, the auditor OOMKilled on a busy-day replay (bounded fetches: 87 → 42 MB). Mac: fresh deploy 48 s → verify **106/106** → teardown 85 s, zero leftovers, 143/143 Synced/Healthy. verify.sh hardened against kind's VM clock drift (5 s) and stalled connections to the Mac. See [handoffs/K.4a.md](handoffs/K.4a.md). |
+| K.4b | not started | lab consumers (8 instances), the "Publish N events" panel, the timeline, read-only brokers, `experiments/G6.sh`. Reuses `ex11-common::plane` and the consumer status from K.4a |
+| K.5 – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. Planning review 2026-12-20: K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b |
 | C.0 – C.3 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7. Planning review 2026-12-20: ClickHouse becomes an ADR 0010 tier (database, app user, network grant) and C.0 sizes it against DESIGN §8's measured headroom |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
