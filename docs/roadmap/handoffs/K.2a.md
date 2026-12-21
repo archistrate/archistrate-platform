@@ -1,6 +1,6 @@
 # Step K.2a handoff: console BFF, auth, Cluster pages; image cache; P8 (2026-12-20)
 
-## What changed (draft PRs #155 + archistrate/archistrate-workloads#6; branches `se3/K.2-kafka-*`)
+## What changed (merged as #155 + archistrate/archistrate-workloads#6; branches `se3/K.2-kafka-*`)
 * **Owner decisions:** K.2 split into K.2a/K.2b; images stay release builds on every branch, release profile without LTO.
 * **Platform (P8):** Kafka CR `metricsConfig: strimziMetricsReporter` (allow-list) + `kafkaExporter` (mirrored image);
   `products/kafka/monitoring` (3 Strimzi dashboards, PodMonitor chart) as wave-2 elements `kind-kafka-monitoring`,
@@ -23,6 +23,7 @@
 * Strimzi's OAuth dashboard is left out (JMX-only metrics). The workstation→Mac API needed the SSH tunnel again.
 
 ## Next action
-Owner: mark both PRs ready and merge (platform first), then re-enable the root:
-`kubectl -n argocd patch app kind-applicationsets --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'`
-(no DB app changed; the brokers don't roll again: same CR on `main`). Then K.2b in a new session.
+Done after the merge (2026-12-20): root re-enabled; 143/143 Synced/Healthy on `main` `f137791`, no branch pins, brokers
+not rolled again. The example, redeployed from workloads `main` `9f7f2f8`, verifies 34/34 and stays up at
+`https://kafka-lab.kind.archistrate.dev` (tear it down with `examples/11-kafka-markets/teardown.sh`). Workloads `main`
+warmed the build cache (4 cache-only builds, nothing pushed). Next: K.2b in a new session.
