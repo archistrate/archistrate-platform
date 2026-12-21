@@ -1636,22 +1636,39 @@ Its variants (crash, pause, static membership, KIP-848) isolate each mechanism.
 
   **Done** (54/54 checks on the Mac, with a classic and a consumer-protocol group).
 
-**K.3 Kafka console: manage + the Lab area** · L · R · deps: K.2 · split into a (Cluster-area admin actions) and
-b (Lab area) if it grows
-* The **Lab area** is its own page, separate from the monitoring views (DESIGN.md §5.1). K.3 builds:
+**K.3 Kafka console: manage + the Lab area** · L · R · deps: K.2 · **split into K.3a and K.3b** (owner decision,
+2026-12-21, at the start of the build)
+
+**K.3a Console: Cluster-area admin actions and the audit trail** · M · R · deps: K.2b · ✅ 2026-12-21
+* *Context pack:* DESIGN.md §1, §5 (the K.3 rows); the K.2b handoff; `crates/kafka-console/`, `console/`.
+* Admin actions in context, `kafka-admin` only, each with a typed confirmation and one `ex11.lab.audit.v1` record:
+  create, alter (retention, `min.insync.replicas`, cleanup policy) and delete a scratch topic; add partitions (with
+  the key → partition warning); delete records before an offset on any `ex11.*` topic; reset an empty group's
+  offsets (earliest, latest, timestamp, offset); produce a message to a scratch topic. Quotas from the `KafkaUser`s,
+  read-only.
+* *Done when:*
+  * as a `kafka-admins` member you create, alter and delete a scratch topic;
+  * you delete records before an offset and see the log start offset move;
+  * you reset an empty group's offsets;
+  * a `kafka-viewers` member's mutations are refused by the BFF;
+  * every admin action appears in `ex11.lab.audit.v1`.
+
+  **Done** (71/71 checks on the Mac: 54 + 17 for K.3a).
+
+**K.3b Console: the Lab area** · M · R · deps: K.3a
+* *Context pack:* DESIGN.md §1, §5.1, §6; the K.3a handoff; `crates/kafka-console/`, `console/`,
+  `crates/market-sim/src/plane.rs`.
+* The **Lab area** is its own page, separate from the monitoring views (DESIGN.md §5.1). K.3b builds:
   * the page and the schema-driven form over the control topic;
   * spec next to status, presets, and reset to the Git defaults;
   * the producer panel.
 
   K.4 and K.5 add their components' panels.
 * *Done when:*
-  * as a `kafka-admins` member you create, alter and delete a scratch topic;
-  * you delete records before an offset and see the log start offset move;
-  * you reset an empty group's offsets;
   * from the **Lab** area you start and stop production, and change the rate, the speed (live) and the universe size
     (applied at the next simulated day, shown as pending until then). The settings survive a pod restart;
   * a `kafka-viewers` member sees the Lab area read-only, and the BFF refuses their mutations;
-  * every admin action appears in `ex11.lab.audit.v1`.
+  * every Lab change appears in `ex11.lab.audit.v1`.
 
 **K.4 Rust consumers: lake sink, auditor, lab consumers; lake browser and timeline** · L · R · deps: K.1 (K.3 for the
 UI controls) · split into a (lake sink, auditor, lake browser) and b (lab consumers, bounded runs, timeline, G6) if it
@@ -2530,7 +2547,8 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | K.1 | done (2026-12-20) | merged as #153 + archistrate/archistrate-workloads#4 (branches `se3/K.1-kafka-markets-grants`, `se3/K.1-kafka-markets-generator`). Platform P1–P7 + [ADR 0010](../adr/0010-data-plane-grants-for-application-namespaces.md) (found live: Argo CD needs a platform Role for the Spark chart's ServiceAccount in the namespace); brokers didn't roll; `helm upgrade argocd` rev 6; realm synced. Workloads: Rust workspace, `market-sim` (GBM + factor model + jumps, deterministic, 4 delivery modes, restart replay, bounded runs), `ex11-lab`, 8 schemas, the first image pipeline (native amd64/arm64, `inputs-<hash>`, digest pins, CI check). Owner decision: `rate` is the wall rate at 10×. Mac: deploy → verify 19/19 (4 negative) → restart resumed from its checkpoint → teardown, zero leftovers. After the merge (checked 2026-12-20): root re-enabled, no app pinned to a branch, 141/141 Synced/Healthy on `main`, `kafka-lab` in the workstation's hosts block. See [handoffs/K.1.md](handoffs/K.1.md). |
 | K.2a | done (2026-12-20) | merged as #155 + archistrate/archistrate-workloads#6 (branches `se3/K.2-kafka-metrics`, `se3/K.2-kafka-console`). K.2 split into K.2a/K.2b (owner). Image build cache (cargo-chef + GHA cache, `main` warms it; owner: release builds everywhere, no LTO): warm rebuild 1.6–2.5 min/arch vs 7–8.5 cold. P8: metrics reporter + Kafka Exporter (brokers rolled once), dashboards, PodMonitor, Prometheus grant (ADR 0010 monitoring row). Console: Rust BFF + React SPA behind oauth2-proxy at `kafka-lab`; Mac: deploy 58 s → verify **34/34** (viewer walks cluster → topic → partition; nobody 403; BFF 401 ×3) → teardown 35 s, zero leftovers, idempotent. Found: reporter labels sanitize `.`→`_`; KRaft metadata's controller id is random (UI shows the quorum leader). After the merge (checked 2026-12-20): root re-enabled, no app pinned to a branch, 143/143 Synced/Healthy on `main` (141 + the two P8 elements), the brokers didn't roll again; the example redeployed from workloads `main` verifies 34/34 and is left running for the owner. Workloads `main`'s images run warmed the build cache for both images × arches (cache-only, nothing pushed). See [handoffs/K.2a.md](handoffs/K.2a.md). |
 | K.2b | done (2026-12-20) | merged as #157 + archistrate/archistrate-workloads#7 (branches `se3/K.2b-*`). Workloads only (no platform change): messages (offset, time, key → murmur2 partition, bounded filter, schema check per record), live tail (SSE at `/api/tail/`, `assign` without a group, buffer 1,000, 3 per user), consumer groups (classic and KIP-848: members, target assignment, live lag per partition, Kafka Exporter history), schema and ACL views. Group calls go through `rdkafka-sys` in `ex11-common::groups`; `ex11-lab list`/`cleanup` use them too, so teardown also deletes consumer-protocol groups. Found: Envoy's 15 s default route timeout (tail path gets 960 s), and librdkafka's 64 MiB prefetch OOM-killed a 128 Mi Job. Mac: deploy 47 s → verify **54/54** → teardown 45 s, zero leftovers, idempotent; a fresh deploy verifies again. After the merge (checked 2026-12-21): no app pinned to a branch, 143/143 Synced/Healthy; from workloads `main` `d497737`: deploy 40 s → verify **54/54** → teardown, zero leftovers (the example stays torn down, as the owner left it). See [handoffs/K.2b.md](handoffs/K.2b.md). |
-| K.3 – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. K.3 is next. Planning review 2026-12-20: K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b |
+| K.3a | done (2026-12-21) | merged as #159 + archistrate/archistrate-workloads#8 (branches `se3/K.3a-kafka-console-admin`); closed in the same PR, no follow-up. K.3 split into K.3a/K.3b (owner). Workloads only (no platform change): admin actions in context for `kafka-admin` (create/alter/grow/produce/delete scratch topics within DESIGN §3.2's caps and 64 MiB budget, DeleteRecords on any `ex11.*` topic but the audit topic, offset resets of an empty group with a preview), quotas read-only, one `audit.v1` record per attempt (`ok`/`error`/`denied`), CSRF header and typed confirmations checked by the BFF. Found: librdkafka producers auto-create topics by default (a deleted scratch topic came back after 4 min 16 s, unbounded), now off for every ex11 producer (workloads ADR 0003 amended); AlterConfigs replaces all overrides (the BFF merges). Mac: fresh deploy 50 s → verify **71/71** → teardown, zero leftovers. See [handoffs/K.3a.md](handoffs/K.3a.md). |
+| K.3b – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. K.3b (the Lab area) is next. Planning review 2026-12-20: K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b |
 | C.0 – C.3 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7. Planning review 2026-12-20: ClickHouse becomes an ADR 0010 tier (database, app user, network grant) and C.0 sizes it against DESIGN §8's measured headroom |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
