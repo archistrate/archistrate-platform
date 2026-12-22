@@ -1834,7 +1834,8 @@ engine + `ch-sink`) and b (`KafkaConnect` + A3) if it grows
 
 ### Phase C: ClickHouse product (detour)
 **Goal:** add open-source ClickHouse as a platform product by following `infrastructure/ADDING-A-PRODUCT.md`,
-as close to a production deployment as kind allows:
+as close to a production deployment as kind allows. **[ADR 0009](../adr/0009-clickhouse-product-design.md) (C.0) is the
+design; where the text below and the ADR differ, the ADR wins.**
 * the **ClickHouse Operator** (ClickHouse Inc., Apache-2.0; the owner's choice; D52);
 * a **2-replica, 1-shard** cluster with a 3-node **ClickHouse Keeper** ensemble;
 * `Replicated` databases with `ReplicatedMergeTree` tables;
@@ -1853,7 +1854,7 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
 |---|---|---|
 | Central (Kafka model) | one platform cluster in `clickhouse`; databases, users and grants by PR to the tier | cheap on kind, but one blast radius and one sizing for every consumer |
 | App-owned (Postgres model) | operator only; each app ships its own `KeeperCluster` + `ClickHouseCluster` from a platform chart | isolation, but ≥ 5 pods per consumer (2 servers + 3 Keepers), and the operator pairs each cluster 1:1 with its Keeper |
-| ★ **Hybrid (OpenSearch model)** | a cluster-wide operator in `clickhouse-system`, and **one platform-shared cluster** in `clickhouse` (the 2-replica cluster). Its databases, users, roles and quotas are config-as-code in the tier; consumers PR a grant, like Kafka users and Polaris principals. Apps that need isolation own a cluster in their namespace from the **same** chart | ClickHouse is usually a shared analytics sink for many streams, and kind can't afford a Keeper ensemble per app. The isolation path stays open |
+| ★ **Hybrid (OpenSearch model)** | an operator in `clickhouse-system` with an explicit watch list (ADR 0009 decision 1), and **one platform-shared cluster** in `clickhouse` (the 2-replica cluster). Its databases, users, roles and quotas are config-as-code in the tier; consumers PR a grant, like Kafka users and Polaris principals. Apps that need isolation own a cluster in their namespace from the **same** chart | ClickHouse is usually a shared analytics sink for many streams, and kind can't afford a Keeper ensemble per app. The isolation path stays open |
 
 **Production canon (C.0 checks each item against the operator docs):**
 * **Keeper:** 3 replicas (an odd quorum), separate from the servers, with anti-affinity across kind workers and PVCs.
@@ -1862,10 +1863,11 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
   * databases `ENGINE = Replicated`; tables `ReplicatedMergeTree` with `ORDER BY` chosen for the queries, `PARTITION BY`
     day or month, and TTL;
   * an `insert_quorum` / `async_insert` policy.
-* **TLS** on native (9440), HTTPS (8443) and interserver traffic, issued by `platform-internal-ca` (the operator's
-  TLS guide). Plaintext ports are off.
+* **TLS** on native (9440), HTTPS (8443) and interserver traffic (9009, by an override), issued by
+  `platform-internal-ca`. The plaintext client ports are off. The operator's management ports 9001/9002 can't be
+  turned off, so a NetworkPolicy limits them to the cluster and the operator.
 * **Users and roles:**
-  * SQL-driven access control (replicated access storage), applied by an idempotent Sync-hook Job (the
+  * SQL-driven access control (replicated access storage), applied by an idempotent tracked Job (the
     OpenSearch/Polaris config-Job pattern);
   * passwords come from ESO-generated Secrets;
   * the `default` user is locked down.
@@ -1874,9 +1876,9 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
     ClickHouse Private only (checked against the docs on 2026-12-22). The open-source server authenticates with
     passwords, X.509 client certificates, SSH keys, LDAP or Kerberos.
   * ★ Queries and dashboards go through Grafana's ClickHouse data source; Grafana already has Keycloak SSO. Realm
-    roles: `clickhouse-admins`, `clickhouse-users`.
+    roles: `clickhouse-admin`, `clickhouse-user` (groups `clickhouse-admins`, `clickhouse-users`).
   * Desktop SQL clients (DBeaver, `clickhouse-client`) use **personal SQL users** managed as code (D57, C.4).
-  * The built-in web SQL UI (`/play`) is exposed only behind oauth2-proxy, and only if C.0 finds a safe user mapping.
+  * The built-in web SQL UI (`/play`) isn't exposed: C.0 found no safe mapping from a Keycloak user to a SQL user.
 * **Backups:**
   * scheduled native `BACKUP … TO S3`: RustFS on kind, S3 with Pod Identity on EKS;
   * a **restore drill** in the acceptance checks (the same discipline as CNPG/barman).
@@ -1914,13 +1916,13 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
   Hive-style partition columns (`date=`, `hour=`). Credentials live in a **named collection**, never in SQL.
 * ★ **Iceberg through Polaris:** the `DataLakeCatalog` database engine against Polaris's Iceberg REST catalog
   (`catalog_type = 'rest'`). It needs ClickHouse **≥ 26.1**, so C.0's LTS must be at least that. It uses a read-only
-  Polaris principal, and every catalog table appears as a ClickHouse table. The `IcebergS3` table engine is the
-  fallback for a single table.
+  Polaris principal, and every catalog table appears as a ClickHouse table. **26.8 LTS has a regression** that breaks
+  every read when the catalog returns `s3.endpoint`, as ours does (ClickHouse/ClickHouse#136141); ADR 0009 decision 7
+  has the tested workaround and fallback.
 * **S3 credentials:**
-  * **On kind,** Polaris doesn't vend credentials (it does on EKS), so ClickHouse reads the data files with its own
-    RustFS identity. ★ Web identity: a read-only RustFS policy for ClickHouse's ServiceAccount, if ClickHouse's S3
-    client works with RustFS's `AssumeRoleWithWebIdentity`. The fallback is a static read-only key from an
-    ESO-generated Secret, in the named collection.
+  * **Iceberg:** Polaris vends table-scoped credentials, on kind too (corrected in C.0).
+  * **Plain `s3()` on kind:** a static read-only key from an ESO-generated Secret, in the named collection. Web identity
+    can't work (C.0): ClickHouse's S3 client only calls AWS's own STS address.
   * ClickHouse's OpenSSL client config trusts the RustFS CA.
   * **On EKS:** Polaris vends credentials, and Pod Identity covers plain `s3()`.
 * **Read-only.** Spark owns Iceberg writes. ClickHouse writing to the lake (`INSERT INTO FUNCTION s3`, Iceberg writes)
@@ -1935,8 +1937,10 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
 
 The plan provides:
 * ★ **DBeaver and `clickhouse-client` from the workstation**, both through kgateway:
-  * HTTPS (8443) on `clickhouse.kind.archistrate.dev`, for DBeaver/JDBC;
-  * native TLS (9440) by SNI passthrough, for `clickhouse-client` (the Kafka listener pattern).
+  * HTTPS on `clickhouse.kind.archistrate.dev`, for DBeaver/JDBC;
+  * native TLS by SNI passthrough on `clickhouse-native.kind.archistrate.dev`, for `clickhouse-client`.
+
+  Both use port **443**: the kind host doesn't map 8443 or 9440, and adding them needs a cluster rebuild (C.0).
 
   The hostnames go in `KIND_HOSTNAMES`. A NetworkPolicy admits only kgateway from outside the listed namespaces.
 * **Personal SQL users as code.** For example `steve`, with roles `clickhouse_admin` or `clickhouse_reader`.
@@ -1981,17 +1985,28 @@ The plan provides:
 
 **C.1 Operator tier** · M · E · deps: C.0
 * **Chart and images:**
-  * pin the chart in `registry.yaml`, vendor it, and follow the CRD lifecycle policy (step 2a);
-  * add `images/clickhouse/images.yaml` and mirror the images multi-arch.
+  * pin **both** charts at the same version in `registry.yaml` (`clickhouse-operator`, `clickhouse-cluster`, from
+    `oci://ghcr.io/clickhouse`), vendor them, and follow the CRD lifecycle policy (step 2a);
+  * add `images/clickhouse/images.yaml` (operator, server, Keeper) and mirror the images multi-arch; values use the
+    mirrored image with a full version tag;
+  * add the ECR repositories to both Terraform environment roots.
 * **`environments/kind/clickhouse/`:**
-  * prereq: namespaces and `argocd-rbac.yaml`;
-  * operator values: cluster-wide watch, webhook TLS from cert-manager, metrics.
+  * prereq: namespaces (the trust-bundle label on `clickhouse`), `argocd-rbac.yaml` and the StorageClass;
+  * operator values: watch list `[clickhouse]` with a chart patch for per-namespace RBAC, webhook TLS from
+    cert-manager, metrics, version checks off (ADR 0009 decision 1).
 * **Argo CD wiring:**
   * `applicationsets/kind-clickhouse.yaml` (prereq → operator);
   * AppProject destinations and Argo CD health checks for `ClickHouseCluster`/`KeeperCluster`;
   * the bootstrap include list, then `helm upgrade argocd` (the bootstrap is imperative).
-* **Validation and notices:** the validation map; dev/prod overlays rendered in CI; `THIRD_PARTY_NOTICES.md` rows.
-* *Done when:* the operator is Synced/Healthy on the Mac and every other app is still Synced/Healthy.
+* **Validation and notices:** the validation map; dev/prod overlays rendered in CI; the CRs checked offline against the
+  CRD schemas with unknown fields rejected; `THIRD_PARTY_NOTICES.md` rows.
+* **Docs:**
+  * start `platforms/clickhouse/README.md` with **"Alpha operator and the Altinity fallback"** (owner's request): the
+    operator is alpha, what contains the risk, when to leave, and the migration steps (ADR 0009 decision 1);
+  * the README also has the playbook's operator product decision, the data-plane model and the upgrade procedure.
+* **Quickstart:** register the tier in `kind/scripts/quickstart.sh` (size, dependencies, description).
+* *Done when:* the operator is Synced/Healthy on the Mac, it can't read a Secret outside its namespaces (or the ADR's
+  fallback is recorded), the README has the fallback section, and every other app is still Synced/Healthy.
 
 **C.2 Shared cluster, access, TLS, backups, observability** · L · R · deps: C.1 · **split into C.2a and C.2b**
 (planning review, 2026-12-21)
@@ -1999,26 +2014,42 @@ The plan provides:
 **C.2a Shared cluster, TLS, access control, NetworkPolicies** · M · R · deps: C.1
 * **In `clickhouse`:** KeeperCluster (3) + ClickHouseCluster (2 replicas × 1 shard), TLS from `platform-internal-ca`,
   the access-control Job, and the NetworkPolicies.
-* **Docs:** start `platforms/clickhouse/README.md`.
+* **Secrets:** `scripts/bootstrap/deploy-clickhouse.sh` seeds the kind vault (a no-op on dev/prod); ESO copies the
+  passwords.
+* **The access Job:** base and offline tests in `infrastructure/products/clickhouse/access-job/`, a tracked Job
+  rather than a Sync hook (ADR 0009 decision 15).
+* **dev/prod:** the same resources with gp3, `aws-secrets-manager` and zone spread, rendered in CI.
+* **Docs:** extend `platforms/clickhouse/README.md` (architecture, ports, users and roles, the checks to re-run after
+  an upgrade).
 * *Done when, on the Mac:*
   * a row inserted on replica 0 reads back on replica 1;
   * deleting a server pod doesn't stop inserts, and the replica catches up (`system.replicas`);
   * deleting the Keeper leader keeps the quorum;
-  * plaintext ports are refused, and a user without a grant is refused;
+  * 8123 and 9000 are closed, 9009 answers only over HTTPS, 9001/9002 are refused from any other pod, and a user
+    without a grant is refused;
+  * `default` is refused from outside its pod, even with the right password;
+  * memory on arm64 is measured against ADR 0009's sizing table;
   * no app is non-Healthy.
 
 **C.2b Backups, Grafana SSO, observability, docs** · M · R · deps: C.2a
-* **In `clickhouse`:** the backup schedule, the ServiceMonitor and dashboards.
-* **Identity:** Keycloak realm roles and the Grafana data source.
-* **Docs:** finish `platforms/clickhouse/README.md`; an AUTH.md section; "Patterns from the ClickHouse onboarding" in
-  ADDING-A-PRODUCT.md.
+* **In `clickhouse`:** the backup schedule, `scripts/clickhouse/restore.sh`, the ServiceMonitor and dashboards.
+* **RustFS:** the static-key onboarding for `clickhouse-backup` (`platforms/rustfs/README.md`): `grants.txt`,
+  `IAM_USERS`, the vault Secret and its reader, and the network allow-list entry.
+* **Identity:** Keycloak realm roles and groups in every realm import, then `sync-keycloak-realm.sh`; the Grafana data
+  source in its own Grafana organization (Grafana OSS has no data source permissions; ADR 0009 decision 6). The plugin
+  comes from a platform-built image (`build:` in
+  `images.yaml`), not a runtime download.
+* **dev/prod:** the backup bucket and Pod Identity role in Terraform.
+* **Docs:** finish `platforms/clickhouse/README.md`; AUTH.md (table row and section); IDENTITIES.md §3; the Keycloak
+  README; "Patterns from the ClickHouse onboarding" in ADDING-A-PRODUCT.md.
 * *Done when, on the Mac:*
   * a backup restores into a scratch database with equal counts;
-  * a `clickhouse-users` user queries through Grafana, and a user without the role can't;
+  * a user in group `clickhouse-users` queries through Grafana, and a Grafana viewer without the role can't;
   * no app is non-Healthy.
 
 **C.3 Kafka integration (platform side)** · M · R · deps: C.2a
-* A product-owned Keycloak client and a `KafkaUser` `clickhouse`, whose ACLs follow consumer grants.
+* The product-owned Keycloak client `clickhouse` (C.4 uses the same one; whichever step runs first ships it) and a
+  `KafkaUser` `clickhouse`, whose ACLs follow consumer grants.
 * The Strimzi cluster CA copied into `clickhouse`, as an optional last element with `optional: true` mounts.
 * A smoke topic → Kafka engine → MV → `ReplicatedMergeTree`.
 * Documentation of how a consumer requests its grant: a database, an application user, network access from its
@@ -2033,10 +2064,17 @@ The plan provides:
 * *Context pack:* ADR 0009; the C.2a handoff; Phase C "Lake access (D56)" and "SQL clients (D57)";
   `platforms/polaris/README.md`, `platforms/rustfs/README.md`, AUTH.md §4.12; `kind/scripts/lib-hosts.sh`.
 * **One platform PR across the tiers it touches:**
-  * a read-only Polaris principal for ClickHouse (the Polaris config payload);
-  * ClickHouse's RustFS read grant (web identity, or the static-key fallback) and the RustFS allow-list entry;
+  * the Keycloak client `clickhouse` (shared with C.3) with the realm role `polaris-lakehouse-reader`, and its
+    read-only Polaris principal (the Polaris config payload);
+  * the static-key onboarding for the read-only RustFS user `clickhouse-lake`, as in C.2b;
+  * the trailing slash on the Polaris catalog's `endpoint` in `polaris.json` (the 26.8 workaround; approved by the
+    owner).
+    **Note it where it is:** JSON has no comments, so the note goes in the header of `polaris/manifests/config/`
+    `kustomization.yaml`, next to `kmsUnavailable`: why the slash is there, ClickHouse/ClickHouse#136141, and when to
+    remove it. Repeat it in `platforms/polaris/README.md` and in the ClickHouse README's upgrade section;
   * the named collection and the `DataLakeCatalog` database `lakehouse`, from the access-control Job;
-  * the kgateway routes (HTTPS + native TLS passthrough) and the `KIND_HOSTNAMES` entries;
+  * the kgateway routes (HTTPS + native TLS passthrough, both on 443), the Gateway listener, and the `KIND_HOSTNAMES`
+    entries;
   * the owner's personal SQL user and roles.
 * **Docs:** the README gains "Query the lake" (`s3()`, `DataLakeCatalog`) and "Connect with DBeaver /
   `clickhouse-client`" (driver, URL, CA, user), plus a short guide to choosing a SQL client.
@@ -2044,6 +2082,8 @@ The plan provides:
   * `s3()` with the named collection reads a platform smoke Parquet prefix, with equal counts on both replicas;
   * `SHOW TABLES FROM lakehouse` lists the Iceberg table `iceberg_events` that the platform's
     `spark-platform-smoke` workflow writes (`lakehouse_smoke.py`), and its count equals Spark's;
+  * that Spark workflow still passes with the trailing slash, and a second run of the `polaris-config` Job reports the
+    catalog as unchanged;
   * a write to the lake and a read of an ungranted bucket or Iceberg namespace are both refused (negative checks);
   * DBeaver (JDBC over HTTPS) and `clickhouse-client` (native TLS) connect from the workstation as the owner's user;
   * a wrong password and plaintext are refused;
@@ -2676,13 +2716,13 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | D49 | dev EKS cost model | on-demand apply/destroy with AWS Budgets ★ / always-on | ★ until spend is measured in D.8 |
 | D50 | SaaS customer isolation | silo (installation per customer) / pool (workload tenants per customer) / virtual control planes / hybrid tiers | decided in S.1 |
 | D45 | Matrix homeserver | **tuwunel** (Rust, Apache-2.0) ★ / Synapse (Python, + MAS, AGPL) kept in the comparison | ★ tuwunel if it passes the 8.1 checks; Synapse remains a live option |
-| D51 | ClickHouse data-plane model | central (Kafka model) / app-owned (Postgres model) / hybrid (OpenSearch model) ★ | ★ one shared 2-replica cluster + app-owned clusters from the same chart; decided in C.0 |
-| D52 | ClickHouse operator | ClickHouse Operator (ClickHouse Inc.) ★ / Altinity `clickhouse-operator` | ★ (owner's choice) if C.0 accepts the pre-1.0 risk; Altinity is the exit path |
-| D53 | Kafka → ClickHouse ingestion | Kafka table engine + MV ★ / Strimzi KafkaConnect + ClickHouse sink / custom Rust consumer | ★ native; the others are compared in K.7 |
+| D51 | ClickHouse data-plane model | central (Kafka model) / app-owned (Postgres model) / hybrid (OpenSearch model) ★ | ★ one shared 2-replica cluster + app-owned clusters from the same chart; decided in ADR 0009 |
+| D52 | ClickHouse operator | ClickHouse Operator (ClickHouse Inc.) ★ / Altinity `clickhouse-operator` | ★ (owner's choice), pinned at 0.0.9 with an explicit watch list; Altinity is the exit path; decided in ADR 0009 |
+| D53 | Kafka → ClickHouse ingestion | Kafka table engine + MV ★ / Strimzi KafkaConnect + ClickHouse sink / custom Rust consumer | ★ native; decided in ADR 0009; the others are compared in K.7 |
 | D54 | Kafka console auth | oauth2-proxy in front of SPA + BFF, roles re-checked in the BFF ★ / in-SPA PKCE | ★ platform precedent; no tokens in the browser; confirmed in K.0 (2026-12-20) |
 | D55 | Lab on/off mechanism | compacted control topic + `SparkApplication` create/delete ★ / scale Deployments with Argo CD `ignoreDifferences` | ★ survives restarts, no `selfHeal` fight, Kafka-native; confirmed in K.0 (2026-12-20) |
-| D56 | ClickHouse lake access | native `s3()` + named collection and `DataLakeCatalog` (Polaris REST) ★ / FUSE-mount the bucket into `user_files` | ★ no privileged pods, no POSIX-on-S3; read-only; ClickHouse ≥ 26.1; decided in C.0, built in C.4 |
-| D57 | People's SQL access to ClickHouse | personal SQL users (password ★ or client cert) via kgateway for DBeaver/`clickhouse-client` + Grafana SSO / JWT SSO (Cloud and Private only) | ★ open-source ClickHouse has no JWT sign-in; Grafana stays the SSO path |
+| D56 | ClickHouse lake access | native `s3()` + named collection and `DataLakeCatalog` (Polaris REST) ★ / FUSE-mount the bucket into `user_files` | ★ no privileged pods, no POSIX-on-S3; read-only; 26.8 LTS; Iceberg with vended credentials, `s3()` with a static key on kind (web identity can't work); decided in ADR 0009, built in C.4 |
+| D57 | People's SQL access to ClickHouse | personal SQL users (password ★ or client cert) via kgateway for DBeaver/`clickhouse-client` + Grafana SSO / JWT SSO (Cloud and Private only) | ★ open-source ClickHouse has no JWT sign-in; password users, both routes on 443; Grafana (own organization) stays the SSO path; decided in ADR 0009 |
 
 ---
 
@@ -2740,7 +2780,8 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | K.5b | done (2026-12-22) | branches `se3/K.5b-spread-reconcile` (build and verify sessions; workloads; platform = plan + handoff only). A third query of the bars stream: every trade as-of its latest quote (≤ 120 simulated s) and the effective spread in Iceberg `trade_spreads`, over sliding windows (interval join measured at 38–78 s per 20,000 trades near the open, windows 6–12 s). A per-batch ledger on S3 (Spark's counters end with the driver). `bars_batch.py` + `reconcile.py`: which trades were late is computed from the ledger, checked per batch against `numRowsDroppedByWatermark`, and has to explain every differing bar. Console: `spark-reconcile` runs, reports and panel; `spark.max_concurrent` 1 enforced. Local, with the real simulator, sink, Kafka and RustFS: a clean day equal on 21,198 bars; with 10% late events difference 327 = dropped 327, 0 unexplained. Mac: fresh deploy 65 s → verify **153/153** → teardown 106 s, zero leftovers, 143/143 Synced/Healthy; clean window 2,119 bars equal; S1 difference 71 = dropped 71, 0 unexplained; a run from the Lab area in a browser. Found in the verify: a Spark restart slower than Envoy's 15 s route timeout left the stream deleted and unaudited (the BFF now finishes it; 150 s for that route); verify.sh's reconcile helper ignored its filter. Open: the Mac mini sleeps about every 48 s when idle, the likely cause of K.4b's churn, clock and auth issues: set `pmset` before K.6. See [handoffs/K.5b.md](handoffs/K.5b.md). |
 | K.6a | done (2026-12-22) | branches `se3/K.6a-experiments` (build and verify sessions; workloads; platform = plan + handoff only). 29 experiment scripts next to G6 (partitioning, groups, backpressure, delivery, replay, state, admin) on a shared framework (evidence as JSON, claims as predicates over it, every change undone), `run-all.sh`, `LAB.md` with the runs worth keeping. Mac: all 30 held, 17 of them again after a clean redeploy; final commit: fresh deploy 57 s → verify **153/153** → teardown 109 s, zero leftovers, 143/143 Synced/Healthy. Found in the verify: the bars stream died every 5 minutes and recovered unnoticed (Iceberg's token exchange, refused by Keycloak; now `token-exchange-enabled=false`); kindnet's NetworkPolicy doesn't cut established connections and a forced pod delete is a clean stop, so faults are now a network cut from an ephemeral container, then the delete; no sizes in the console for topics with a hyphen; four checks that measured the wrong thing (S2, G5, B6, O3); a race in the scripts' lag sampler. Open: the platform's own Spark defaults probably have the same token problem (untested); K.6b needs a real broker crash, not a pod delete. See [handoffs/K.6a.md](handoffs/K.6a.md). |
 | K.6b – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. Planning review 2026-12-20: K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b. 2026-12-21: K.5 split into K.5a/K.5b; effort per session in §0 |
-| C.0 – C.4 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7. Planning review 2026-12-20: ClickHouse becomes an ADR 0010 tier (database, app user, network grant) and C.0 sizes it against DESIGN §8's measured headroom. 2026-12-21: C.2 split into C.2a/C.2b; C.3 depends on C.2a. 2026-12-22: C.4 added (lake access: `s3()` + Polaris `DataLakeCatalog`; DBeaver/`clickhouse-client` via kgateway; D56, D57) |
+| C.0 | done (2026-12-22) | branch `se3/C.0-clickhouse-adr`. [ADR 0009](../adr/0009-clickhouse-product-design.md) **Accepted** by the owner (alpha operator with Altinity as the fallback, stated in the product README from C.1; trailing slash on the Polaris endpoint, noted where it is set): ClickHouse Operator 0.0.9 (explicit watch list, Altinity as exit), 26.8 LTS, hybrid model, Kafka engine, sizing 2.1 GiB requested / 3.9 GiB limits (fits next to the lab with one Spark application, not two). Tested on a throwaway local kind cluster, not only read in the docs. Corrected the plan: web identity can't work with RustFS; Polaris does vend on kind; 26.8 LTS breaks Iceberg reads through our Polaris without a workaround; 8443/9440 aren't mapped on the kind host, so clients use 443; Grafana OSS can't restrict a data source by role. See [handoffs/C.0.md](handoffs/C.0.md). |
+| C.1 – C.4 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7. Planning review 2026-12-20: ClickHouse becomes an ADR 0010 tier (database, app user, network grant) and C.0 sizes it against DESIGN §8's measured headroom. 2026-12-21: C.2 split into C.2a/C.2b; C.3 depends on C.2a. 2026-12-22: C.4 added (lake access: `s3()` + Polaris `DataLakeCatalog`; DBeaver/`clickhouse-client` via kgateway; D56, D57) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
 | S.0 – S.7 | not started | SaaS customer tenancy (added 2026-12-13); after Phase D, prod EKS and 11.4 |

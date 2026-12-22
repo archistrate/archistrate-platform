@@ -18,6 +18,7 @@ each one is drafted for approval before the build step that depends on it.
 | [0006](0006-mac-container-vm.md) | Keep Docker Desktop as the Mac mini's container VM | Accepted |
 | [0007](0007-licensing.md) | License the platform under Apache-2.0; keep the name and future product code under the owner's control | Accepted |
 | [0008](0008-kagent-agents-in-application-namespaces.md) | Run kagent Agents in application namespaces | Proposed |
+| [0009](0009-clickhouse-product-design.md) | ClickHouse product design | Accepted |
 | [0010](0010-data-plane-grants-for-application-namespaces.md) | Data-plane grants for application namespaces | Accepted |
 
 ## Template
