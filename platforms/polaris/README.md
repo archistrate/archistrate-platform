@@ -94,7 +94,9 @@ vended credentials — Spark reaches them with its own Pod Identity role.
 On kind the catalog uses the same **S3** storage in bucket `lakehouse` of the
 shared [RustFS](../rustfs/README.md) (`endpoint`/`stsEndpoint` = RustFS,
 `pathStyleAccess: true`) and vends the same table-scoped credentials: STS
-`AssumeRole` with a session policy. RustFS lets only a permanent user call
+`AssumeRole` with a session policy (`kmsUnavailable: true`: RustFS has no KMS,
+and its STS rejects the `kms:Decrypt` statement on `arn:aws:kms:…:key/*` that
+Polaris otherwise adds to every read-only vend). RustFS lets only a permanent user call
 `AssumeRole` (temporary web-identity credentials cannot chain), so Polaris
 authenticates as the least-privilege IAM user `polaris` (bucket `lakehouse`
 only; keys via ESO). That user is the kind analog of the Polaris pod role. The

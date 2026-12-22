@@ -225,7 +225,9 @@ pyspark --remote "sc://spark-connect.kind.archistrate.dev:443/;use_ssl=true;toke
 
 Add the namespace to the prereq bundle and the AppProject, to
 `workloadResources.namespaces.data` in `operator-values.yaml` (creates the
-`spark` SA + RoleBinding, extends `watchedNamespaces`), copy
+`spark` SA + RoleBinding, extends `watchedNamespaces`) and to the operator pod's
+`platform.archistrate.dev/watched-namespaces` annotation there (the operator
+reads `watchedNamespaces` only at start; the annotation rolls it), copy
 `argo-workflows-rbac.yaml` if Argo submits there, and give the team its own
 Keycloak client + Polaris principal/roles (polaris config payload).
 

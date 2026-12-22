@@ -3,7 +3,10 @@
 # (infrastructure/products/polaris/config-job) + THIS environment's desired
 # Polaris state (files/polaris.json):
 #   catalog lakehouse      INTERNAL, S3 storage in bucket `lakehouse` of the
-#                          shared RustFS (vended, table-scoped STS credentials)
+#                          shared RustFS (vended, table-scoped STS credentials).
+#                          kmsUnavailable: RustFS has no KMS, and its STS
+#                          rejects the kms:Decrypt key/* statement Polaris adds
+#                          to every read-only session policy otherwise
 #   principal roles        lakehouse-admin / -writer / -reader. Keycloak realm
 #                          roles polaris-<role> (realm-import.yaml) map to
 #                          PRINCIPAL_ROLE:<role> in the token

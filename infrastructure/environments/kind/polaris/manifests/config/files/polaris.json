@@ -13,6 +13,7 @@
         "endpoint": "https://rustfs-svc.rustfs.svc.cluster.local:9000",
         "stsEndpoint": "https://rustfs-svc.rustfs.svc.cluster.local:9000",
         "pathStyleAccess": true,
+        "kmsUnavailable": true,
         "allowedLocations": [
           "s3://lakehouse/warehouse/",
           "s3://lakehouse/delta/",

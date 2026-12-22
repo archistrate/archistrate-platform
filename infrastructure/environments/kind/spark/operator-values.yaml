@@ -30,6 +30,12 @@ operatorDeployment:
   strategy:
     type: Recreate
   operatorPod:
+    annotations:
+      # The operator reads watchedNamespaces only at start (dynamicConfig is off), and
+      # the chart doesn't roll it when its ConfigMap changes: keep this equal to
+      # workloadResources.namespaces.data so adding a namespace restarts it (found in
+      # K.5a: ex-11-kafka-markets was listed for a day but never watched).
+      platform.archistrate.dev/watched-namespaces: "spark,ex-11-kafka-markets"
     operatorContainer:
       resources:
         requests:
@@ -55,7 +61,8 @@ workloadResources:
     overrideWatchedNamespaces: true
     data:
       - spark
-      # Application namespaces (ADR 0010); each also needs its prereq/namespaces.yaml entry.
+      # Application namespaces (ADR 0010); each also needs its prereq/namespaces.yaml entry
+      # and the operator pod's watched-namespaces annotation above.
       - ex-11-kafka-markets
   serviceAccount:
     create: true
