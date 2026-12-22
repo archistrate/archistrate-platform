@@ -64,7 +64,7 @@ Open decisions are in **§6 Decision log**. Defaults marked ★ are what this pl
 1. **Start a fresh chat per step.** Prompt:
    > Execute Step `X.Y` of `docs/roadmap/PLAN.md`. Read only §0, the step itself, the sections it references, and its
    > context pack. Check the §8 status tracker and the previous step's handoff note first. Don't start other steps.
-   > When waiting on long jobs, check at most every 4 minutes.
+   > When waiting on long jobs, check every 3–4 minutes; never let 5 minutes pass without a check.
 2. **Use the step's model tier:** R steps on a strong-reasoning model; E steps on a standard model. Set the effort
    level from the table below.
 3. **Design steps (🔒 ADR)** end with a draft for your approval. The matching build step starts only after you approve.
@@ -95,7 +95,7 @@ So:
   that every later turn re-reads.
 * **Split build from verify** (item 8). A fresh verify session starts near 40k tokens instead of carrying the whole
   build.
-* **Never wait more than ~4 minutes between turns.** A check at 600k tokens costs ~13 credits; a cache rewrite
+* **Never let 5 minutes pass between turns** (check every 3–4 minutes; checking more often is fine). A check at 600k tokens costs ~13 credits; a cache rewrite
   costs ~300.
 * **Iterate before involving CI.** Every code fix costs a ~15-minute multi-arch CI build before the Mac can redeploy.
   A **dev-image loop** doesn't exist yet. It would build natively on the Mac, `kind load` the image, and pause the
@@ -118,6 +118,7 @@ So:
 | C.2a | **xhigh** | high | security configuration (TLS, access control, NetworkPolicies) on an alpha operator |
 | C.2b | high | high | backups and restore drill, Grafana SSO, dashboards |
 | C.3 | **xhigh** | high | the OAuth-through-kgateway spike |
+| C.4 | high | high | lake access (RustFS web identity, Polaris `DataLakeCatalog`) and SQL clients through kgateway; xhigh if a credential spike fails |
 
 Steps not listed (Phases 1–12, D, S) default to **high** for R and **medium** for E, with xhigh for 🔒 design steps.
 
@@ -1823,6 +1824,9 @@ engine + `ch-sink`) and b (`KafkaConnect` + A3) if it grows
     multi-arch, digest-pinned), not Strimzi's `spec.build`, which needs registry push credentials in the cluster;
   * the plugin's license check and notices inside the image (workloads ADR 0002 decision 8).
 * The console gains a live ClickHouse tab. The example still deploys and tears down without the ClickHouse tier.
+* **With C.4, a lake cross-check (optional).** ClickHouse also reads the example's lake: lake-sink's Parquet
+  (`s3()`) and Iceberg `ex11_markets.bars_1m` through `DataLakeCatalog`. One query compares ClickHouse's own bars with
+  Spark's. The read grants on the `ex11` bucket and Iceberg namespace are part of K.7's ClickHouse grant.
 * *Done when:*
   * rows reach both replicas within seconds of being produced;
   * counts reconcile with the auditor for each path (A3 records where the Kafka engine and Connect differ);
@@ -1834,9 +1838,12 @@ as close to a production deployment as kind allows:
 * the **ClickHouse Operator** (ClickHouse Inc., Apache-2.0; the owner's choice; D52);
 * a **2-replica, 1-shard** cluster with a 3-node **ClickHouse Keeper** ensemble;
 * `Replicated` databases with `ReplicatedMergeTree` tables;
-* TLS from cert-manager, SQL access control as code, and Keycloak SSO for people;
+* TLS from cert-manager, SQL access control as code, and Keycloak SSO for people (through Grafana; desktop SQL clients
+  use personal SQL users, D57);
 * backups to S3 (RustFS on kind), metrics and dashboards;
-* a native Kafka ingestion path (C.3).
+* a native Kafka ingestion path (C.3);
+* **read access to the data lake**: Parquet in S3 (RustFS on kind) and Iceberg tables through Polaris (C.4, D56);
+* **desktop SQL clients**: DBeaver and `clickhouse-client` from the workstation, through kgateway (C.4, D57).
 
 Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md with whatever the onboarding teaches.
 
@@ -1863,10 +1870,13 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
   * passwords come from ESO-generated Secrets;
   * the `default` user is locked down.
 * **People:**
-  * C.0 verifies what open-source ClickHouse supports for Keycloak tokens today.
+  * **Open-source ClickHouse can't take Keycloak tokens.** JWT authentication is in ClickHouse Cloud (Enterprise) and
+    ClickHouse Private only (checked against the docs on 2026-12-22). The open-source server authenticates with
+    passwords, X.509 client certificates, SSH keys, LDAP or Kerberos.
   * ★ Queries and dashboards go through Grafana's ClickHouse data source; Grafana already has Keycloak SSO. Realm
     roles: `clickhouse-admins`, `clickhouse-users`.
-  * The built-in web SQL UI is exposed only behind oauth2-proxy, and only if C.0 finds a safe user mapping.
+  * Desktop SQL clients (DBeaver, `clickhouse-client`) use **personal SQL users** managed as code (D57, C.4).
+  * The built-in web SQL UI (`/play`) is exposed only behind oauth2-proxy, and only if C.0 finds a safe user mapping.
 * **Backups:**
   * scheduled native `BACKUP … TO S3`: RustFS on kind, S3 with Pod Identity on EKS;
   * a **restore drill** in the acceptance checks (the same discipline as CNPG/barman).
@@ -1890,6 +1900,52 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
   listener, set in ClickHouse's `<kafka>` config. If it fails, C.3 picks a fallback; loosening the Kafka listeners
   isn't one.
 
+**Lake access (D56; owner request, 2026-12-22):**
+* **Why not mount the bucket into `user_files`.** `user_files` (`user_files_path`, default
+  `/var/lib/clickhouse/user_files/`; the Bitnami chart kept it on its data volume) is the read/write folder of the
+  `file()` table function. Mounting S3 there needs a FUSE driver (s3fs, Mountpoint for S3), which brings:
+  * a privileged pod or a CSI driver;
+  * POSIX semantics that object storage doesn't have;
+  * two replicas writing through the same mount.
+
+  ClickHouse reads object storage natively, so it doesn't need a mount. `user_files` stays on the data PVC, for ad-hoc
+  local files only.
+* ★ **Parquet in the lake:** the `s3()` / `s3Cluster()` table functions and the `S3` table engine, with glob paths and
+  Hive-style partition columns (`date=`, `hour=`). Credentials live in a **named collection**, never in SQL.
+* ★ **Iceberg through Polaris:** the `DataLakeCatalog` database engine against Polaris's Iceberg REST catalog
+  (`catalog_type = 'rest'`). It needs ClickHouse **≥ 26.1**, so C.0's LTS must be at least that. It uses a read-only
+  Polaris principal, and every catalog table appears as a ClickHouse table. The `IcebergS3` table engine is the
+  fallback for a single table.
+* **S3 credentials:**
+  * **On kind,** Polaris doesn't vend credentials (it does on EKS), so ClickHouse reads the data files with its own
+    RustFS identity. ★ Web identity: a read-only RustFS policy for ClickHouse's ServiceAccount, if ClickHouse's S3
+    client works with RustFS's `AssumeRoleWithWebIdentity`. The fallback is a static read-only key from an
+    ESO-generated Secret, in the named collection.
+  * ClickHouse's OpenSSL client config trusts the RustFS CA.
+  * **On EKS:** Polaris vends credentials, and Pod Identity covers plain `s3()`.
+* **Read-only.** Spark owns Iceberg writes. ClickHouse writing to the lake (`INSERT INTO FUNCTION s3`, Iceberg writes)
+  is out of scope.
+
+**SQL clients (D57; owner request, 2026-12-22).** How people usually work with ClickHouse:
+* `clickhouse-client` is the canonical CLI: native protocol, fast, scriptable.
+* A desktop SQL IDE is the norm for interactive work: **DBeaver Community** (free; ClickHouse's documented partner
+  integration, JDBC over HTTPS) or **JetBrains DataGrip** (paid).
+* Grafana is used for dashboards; Superset or Metabase for BI.
+* `clickhouse-local` (or chDB in Python) queries local files and S3 without a server.
+
+The plan provides:
+* ★ **DBeaver and `clickhouse-client` from the workstation**, both through kgateway:
+  * HTTPS (8443) on `clickhouse.kind.archistrate.dev`, for DBeaver/JDBC;
+  * native TLS (9440) by SNI passthrough, for `clickhouse-client` (the Kafka listener pattern).
+
+  The hostnames go in `KIND_HOSTNAMES`. A NetworkPolicy admits only kgateway from outside the listed namespaces.
+* **Personal SQL users as code.** For example `steve`, with roles `clickhouse_admin` or `clickhouse_reader`.
+  * ★ Password from an ESO-generated Secret that the owner reads once.
+  * Alternative: an X.509 client certificate from cert-manager (DBeaver and `clickhouse-client` support both).
+
+  This isn't SSO, and the README says so. Grafana is the SSO path.
+* `clickhouse-local` is documented for ad-hoc work on downloaded Parquet. It needs no cluster changes.
+
 **C.0 🔒 ADR 0009: ClickHouse product design** · M · R · deps: 0.8b2
 * *Context pack:*
   * `infrastructure/ADDING-A-PRODUCT.md`: operator decision, data-plane models, the OpenSearch and Polaris patterns,
@@ -1899,13 +1955,19 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
   * [ADR 0010](../adr/0010-data-plane-grants-for-application-namespaces.md) (data-plane grants for application
     namespaces);
   * workloads `examples/11-kafka-markets/DESIGN.md` §7.6 (what `ch-sink` needs) and §8 (the measured kind budget);
+  * for D56/D57: `platforms/polaris/README.md` (principals, credential vending), `platforms/rustfs/README.md` and
+    AUTH.md §4.12 (web identity);
   * the ClickHouse Operator docs: overview, configuration, TLS, scaling, monitoring, network policies.
 * Decide:
   * **the operator (D52):** the ClickHouse Operator ★ or Altinity `clickhouse-operator`. The ClickHouse Operator is
     pre-1.0 (`v0.0.9`, `v1alpha1`/`v1alpha2` APIs as of 2026-12); Altinity's is mature and also Apache-2.0. Record
     the alpha risk, the CRD upgrade policy and the exit path;
-  * the server **LTS** version and image (arm64 check, 0.6a);
+  * the server **LTS** version and image (arm64 check, 0.6a). It must be **≥ 26.1**, for `DataLakeCatalog` with
+    Polaris (D56);
   * D51 and D53;
+  * **D56 (lake access):** how ClickHouse authenticates to RustFS (web identity or static key) and to Polaris (a
+    read-only principal);
+  * **D57 (SQL clients):** personal users with a password or a client certificate; the kgateway routes;
   * **ClickHouse as an ADR 0010 tier.** An application namespace's grant is a database, an application user with
     table-level privileges, and network access from the namespace. The application owns its data objects and drops
     them on teardown (ADR 0010 decision 4). This is what K.7 needs for its Kafka engine tables and for `ch-sink`;
@@ -1966,6 +2028,26 @@ Phase C is independent of Phase K except for K.7. Update ADDING-A-PRODUCT.md wit
   * a scratch application namespace with that grant can insert into its own table, and is refused on another
     database (negative check);
   * without the kafka tier, only this element is unhealthy.
+
+**C.4 Lake access and SQL clients** · M · R · deps: C.2a (owner request, 2026-12-22; independent of C.3)
+* *Context pack:* ADR 0009; the C.2a handoff; Phase C "Lake access (D56)" and "SQL clients (D57)";
+  `platforms/polaris/README.md`, `platforms/rustfs/README.md`, AUTH.md §4.12; `kind/scripts/lib-hosts.sh`.
+* **One platform PR across the tiers it touches:**
+  * a read-only Polaris principal for ClickHouse (the Polaris config payload);
+  * ClickHouse's RustFS read grant (web identity, or the static-key fallback) and the RustFS allow-list entry;
+  * the named collection and the `DataLakeCatalog` database `lakehouse`, from the access-control Job;
+  * the kgateway routes (HTTPS + native TLS passthrough) and the `KIND_HOSTNAMES` entries;
+  * the owner's personal SQL user and roles.
+* **Docs:** the README gains "Query the lake" (`s3()`, `DataLakeCatalog`) and "Connect with DBeaver /
+  `clickhouse-client`" (driver, URL, CA, user), plus a short guide to choosing a SQL client.
+* *Done when, on the Mac:*
+  * `s3()` with the named collection reads a platform smoke Parquet prefix, with equal counts on both replicas;
+  * `SHOW TABLES FROM lakehouse` lists the Iceberg table `iceberg_events` that the platform's
+    `spark-platform-smoke` workflow writes (`lakehouse_smoke.py`), and its count equals Spark's;
+  * a write to the lake and a read of an ungranted bucket or Iceberg namespace are both refused (negative checks);
+  * DBeaver (JDBC over HTTPS) and `clickhouse-client` (native TLS) connect from the workstation as the owner's user;
+  * a wrong password and plaintext are refused;
+  * no app is non-Healthy.
 
 ### Phase 1: Platform multi-tenancy (the bridge)
 *"Tenant" in this phase means a **workload tenant** (a team or repo inside one installation, §1.5), not a SaaS customer
@@ -2599,6 +2681,8 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | D53 | Kafka → ClickHouse ingestion | Kafka table engine + MV ★ / Strimzi KafkaConnect + ClickHouse sink / custom Rust consumer | ★ native; the others are compared in K.7 |
 | D54 | Kafka console auth | oauth2-proxy in front of SPA + BFF, roles re-checked in the BFF ★ / in-SPA PKCE | ★ platform precedent; no tokens in the browser; confirmed in K.0 (2026-12-20) |
 | D55 | Lab on/off mechanism | compacted control topic + `SparkApplication` create/delete ★ / scale Deployments with Argo CD `ignoreDifferences` | ★ survives restarts, no `selfHeal` fight, Kafka-native; confirmed in K.0 (2026-12-20) |
+| D56 | ClickHouse lake access | native `s3()` + named collection and `DataLakeCatalog` (Polaris REST) ★ / FUSE-mount the bucket into `user_files` | ★ no privileged pods, no POSIX-on-S3; read-only; ClickHouse ≥ 26.1; decided in C.0, built in C.4 |
+| D57 | People's SQL access to ClickHouse | personal SQL users (password ★ or client cert) via kgateway for DBeaver/`clickhouse-client` + Grafana SSO / JWT SSO (Cloud and Private only) | ★ open-source ClickHouse has no JWT sign-in; Grafana stays the SSO path |
 
 ---
 
@@ -2656,7 +2740,7 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | K.5b | done (2026-12-22) | branches `se3/K.5b-spread-reconcile` (build and verify sessions; workloads; platform = plan + handoff only). A third query of the bars stream: every trade as-of its latest quote (≤ 120 simulated s) and the effective spread in Iceberg `trade_spreads`, over sliding windows (interval join measured at 38–78 s per 20,000 trades near the open, windows 6–12 s). A per-batch ledger on S3 (Spark's counters end with the driver). `bars_batch.py` + `reconcile.py`: which trades were late is computed from the ledger, checked per batch against `numRowsDroppedByWatermark`, and has to explain every differing bar. Console: `spark-reconcile` runs, reports and panel; `spark.max_concurrent` 1 enforced. Local, with the real simulator, sink, Kafka and RustFS: a clean day equal on 21,198 bars; with 10% late events difference 327 = dropped 327, 0 unexplained. Mac: fresh deploy 65 s → verify **153/153** → teardown 106 s, zero leftovers, 143/143 Synced/Healthy; clean window 2,119 bars equal; S1 difference 71 = dropped 71, 0 unexplained; a run from the Lab area in a browser. Found in the verify: a Spark restart slower than Envoy's 15 s route timeout left the stream deleted and unaudited (the BFF now finishes it; 150 s for that route); verify.sh's reconcile helper ignored its filter. Open: the Mac mini sleeps about every 48 s when idle, the likely cause of K.4b's churn, clock and auth issues: set `pmset` before K.6. See [handoffs/K.5b.md](handoffs/K.5b.md). |
 | K.6a | done (2026-12-22) | branches `se3/K.6a-experiments` (build and verify sessions; workloads; platform = plan + handoff only). 29 experiment scripts next to G6 (partitioning, groups, backpressure, delivery, replay, state, admin) on a shared framework (evidence as JSON, claims as predicates over it, every change undone), `run-all.sh`, `LAB.md` with the runs worth keeping. Mac: all 30 held, 17 of them again after a clean redeploy; final commit: fresh deploy 57 s → verify **153/153** → teardown 109 s, zero leftovers, 143/143 Synced/Healthy. Found in the verify: the bars stream died every 5 minutes and recovered unnoticed (Iceberg's token exchange, refused by Keycloak; now `token-exchange-enabled=false`); kindnet's NetworkPolicy doesn't cut established connections and a forced pod delete is a clean stop, so faults are now a network cut from an ephemeral container, then the delete; no sizes in the console for topics with a hyphen; four checks that measured the wrong thing (S2, G5, B6, O3); a race in the scripts' lag sampler. Open: the platform's own Spark defaults probably have the same token problem (untested); K.6b needs a real broker crash, not a pod delete. See [handoffs/K.6a.md](handoffs/K.6a.md). |
 | K.6b – K.7 | not started | detour added 2026-12-20: Kafka streaming lab `examples/11-kafka-markets` (workloads). Runs independently of Phase C except K.7. Planning review 2026-12-20: K.6 split (disruptive work in K.6b), P10 (`KafkaConnect` grant) before K.7b. 2026-12-21: K.5 split into K.5a/K.5b; effort per session in §0 |
-| C.0 – C.3 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7. Planning review 2026-12-20: ClickHouse becomes an ADR 0010 tier (database, app user, network grant) and C.0 sizes it against DESIGN §8's measured headroom. 2026-12-21: C.2 split into C.2a/C.2b; C.3 depends on C.2a |
+| C.0 – C.4 | not started | detour added 2026-12-20: ClickHouse product (platform). Independent of Phase K; C.3 enables K.7. Planning review 2026-12-20: ClickHouse becomes an ADR 0010 tier (database, app user, network grant) and C.0 sizes it against DESIGN §8's measured headroom. 2026-12-21: C.2 split into C.2a/C.2b; C.3 depends on C.2a. 2026-12-22: C.4 added (lake access: `s3()` + Polaris `DataLakeCatalog`; DBeaver/`clickhouse-client` via kgateway; D56, D57) |
 | 1.0 – 12.1 | not started | update as sessions complete. 1.0 (bootstrap coupling ADR) and 11.0 (README v2) added 2026-12-13 |
 | D.0 – D.8 | not started | after the kind MVP (D47) |
 | S.0 – S.7 | not started | SaaS customer tenancy (added 2026-12-13); after Phase D, prod EKS and 11.4 |
