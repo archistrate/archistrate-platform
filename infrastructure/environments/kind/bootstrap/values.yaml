@@ -163,6 +163,10 @@ additionalProjects:
       # Namespace-local copies of platform CAs (e.g. the Strimzi cluster CA), read
       # through a reader RoleBinding the platform grants per namespace (ADR 0010).
       - {group: external-secrets.io, kind: SecretStore}
+      # Kafka Connect in the application's own namespace (ADR 0010). Strimzi ignores both
+      # kinds in a namespace that kafka/values.yaml (watchNamespaces) doesn't list.
+      - {group: kafka.strimzi.io, kind: KafkaConnect}
+      - {group: kafka.strimzi.io, kind: KafkaConnector}
       # Scraped only when labelled release: kube-prometheus-stack.
       - {group: monitoring.coreos.com, kind: PodMonitor}
 

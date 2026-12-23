@@ -61,8 +61,9 @@ workloadResources:
     overrideWatchedNamespaces: true
     data:
       - spark
-      # Application namespaces (ADR 0010); each also needs its prereq/namespaces.yaml entry
-      # and the operator pod's watched-namespaces annotation above.
+      # Application namespaces (ADR 0010); each has to exist before this chart syncs (an entry in
+      # prereq/namespaces.yaml, here or in an earlier tier) and needs the operator pod's
+      # watched-namespaces annotation above.
       - ex-11-kafka-markets
   serviceAccount:
     create: true

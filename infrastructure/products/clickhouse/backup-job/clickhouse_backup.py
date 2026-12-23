@@ -30,6 +30,10 @@ are in the backup, but a copy of one would join the consumer group of the
 original and take its messages. So a restore under another name leaves them out,
 and a restore in place creates them last, after all the data.
 
+KEEPERMAP TABLES keep their rows in Keeper, under a path that is part of the table's
+definition. A copy would share the rows of the original, and ClickHouse refuses to
+restore over them. So a restore under another name leaves these tables out too.
+
 The name of the named collection is a secret (ADR 0009 "As built (C.3)"). It is
 replaced in every log line and error.
 
@@ -64,6 +68,8 @@ STAMP = "%Y%m%dT%H%M%SZ"
 NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 SCRATCH = "restore_drill_"
 STREAMING = {"Kafka", "RabbitMQ", "NATS", "S3Queue", "AzureQueue", "FileLog", "Kinesis"}
+# Their data is in Keeper, at a path that a copy would share with the original.
+SHARED = {"KeeperMap"}
 # A backup without a manifest may still be running; after this it is a failed one.
 ABANDONED = dt.timedelta(hours=24)
 # Every upload buffers its parts in the server's memory: up to backup_threads (server
@@ -423,18 +429,23 @@ class Backups:
             source += f" SETTINGS base_backup = {self.location(database, chain, manifest['base'])}"
         self.log(f"restoring {database} from {backup}{f' as {target}' if target else ''}")
         renamed = f" AS {ident(target)}" if target else ""
-        without = (" EXCEPT TABLES " + ", ".join(f"{ident(database)}.{table_ident(t['name'])}" for t in streaming)
-                   if streaming else "")
+        shared = [t for t in plain if t["engine"] in SHARED] if target else []
+        left_out = sorted(streaming + shared, key=lambda t: t["name"])
+        without = (" EXCEPT TABLES " + ", ".join(f"{ident(database)}.{table_ident(t['name'])}" for t in left_out)
+                   if left_out else "")
         self.run_restore(f"DATABASE {ident(database)}{renamed}{without} ON CLUSTER default {source}")
         if streaming and target:
             self.log("left out (they would take messages from the originals): "
                      + ", ".join(t["name"] for t in streaming))
-        elif streaming:
+        if shared:
+            self.log("left out (they would share the originals' rows in Keeper): "
+                     + ", ".join(t["name"] for t in shared))
+        if streaming and not target:
             # The source tables first, then the views, which start the consumption.
             for t in sorted(streaming, key=lambda t: t["engine"] not in STREAMING):
                 self.run_restore(f"TABLE {ident(database)}.{table_ident(t['name'])} ON CLUSTER default {source}")
             self.log("streaming tables created last: " + ", ".join(t["name"] for t in streaming))
-        self.log(f"restored {len(plain) + (0 if target else len(streaming))} tables")
+        self.log(f"restored {len(plain) - len(shared) + (0 if target else len(streaming))} tables")
         return manifest
 
     def run_restore(self, what):

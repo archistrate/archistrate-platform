@@ -38,7 +38,9 @@ vendored chart with `kind/kafka/values.yaml`:
 deprecated/scripts/argocd/argocd-app-of-apps-sync.sh kind
 ```
 
-The operator runs in `strimzi-system` and watches `kafka`. The chart bundles
+The operator runs in `strimzi-system` and watches `kafka`, plus the application
+namespaces that run their own Kafka Connect ([below](#kafka-connect-in-an-application-namespace)).
+The chart bundles
 Kafka CRDs and cluster RBAC. The namespace-scoped Argo CD controller has its
 per-namespace Role/RoleBindings (both namespaces) in
 `environments/kind/kafka/manifests/prereq/argocd-rbac.yaml`, deployed by the
@@ -140,6 +142,36 @@ scripts/kafka/cruise-control.sh off         # also deletes the topics Cruise Con
 * A `KafkaRebalance` covers every topic unless `excludedTopics` says otherwise, and the leaders it chooses become the
   preferred ones for good. To touch one application's topics only: `excludedTopics: '(?!ex11\.).*'`.
 
+## Kafka Connect in an application namespace
+
+Connect runs next to the application that uses it, not as a shared service
+([ADR 0010](../../docs/adr/0010-data-plane-grants-for-application-namespaces.md), decision 5).
+The first one is the Kafka lab (workloads `examples/11-kafka-markets`, `manifests/connect`).
+
+**The platform's part, one PR:**
+
+1. The namespace in `watchNamespaces` (`environments/<env>/kafka/values.yaml`).
+2. The Namespace itself in `manifests/prereq/namespaces.yaml` here, not in a later tier: the chart
+   renders three RoleBindings into it, and on a fresh cluster this tier would wait for ever. If it
+   already exists in another tier, read ADR 0010, "Consequences", **before** you move it: Argo CD
+   can delete it.
+3. The listener peer and the CA reader, as for any other client (ADR 0010, decision 2).
+
+**The application's part:** `KafkaConnect` and `KafkaConnector` resources, a Keycloak client with a
+`KafkaUser`, and an image with its plugins, built from the same Strimzi Kafka image as the brokers.
+
+* **Authentication:** `type: plain` with the Keycloak client id and secret ("OAuth over PLAIN", as
+  Spark). Strimzi has no `type: oauth` any more.
+* **ACLs:** `Read`, `Write`, `Describe`, `DescribeConfigs` on the worker's three topics, `Read` and
+  `Describe` on its group. Create the topics as `KafkaTopic`s with `cleanup.policy: compact`; then
+  Connect needs no `Create`. By default a sink's consumer group is `connect-<connector>`: set
+  `consumer.override.group.id` to get it under the application's prefix.
+* **Passwords:** mount the Secret and refer to it with Kafka's `DirectoryConfigProvider`.
+* **Operator access:** in a watched namespace the operator may read and write every Secret, and
+  create Roles and pods.
+* **Upgrading Strimzi or Kafka:** rebuild the application's Connect image from the new base in the
+  same change. The operator starts scripts that are inside the image.
+
 ## Kafka's own CLI tools
 
 `scripts/kafka/kafka-cli.sh <tool> [arguments]` runs one of them in a broker pod with the broker's certificate, which makes
@@ -236,5 +268,6 @@ real Kafka client workload needs the same secret). The listener config lives in
 	Argo CD reconciles the chart from `main`.
 
 The operator and kind broker images are mirrored now; Kafka Exporter and Cruise
-Control run from the broker image. Add Connect, Bridge, MirrorMaker, or any other
-workload images to `images.yaml` before introducing their custom resources.
+Control run from the broker image. Applications build their own Connect images
+(above). Add Bridge, MirrorMaker, or any other workload images to `images.yaml`
+before introducing their custom resources.

@@ -16,8 +16,12 @@ leaderElection:
 deploymentStrategy:
   type: Recreate
 
-# Operator runs in the strimzi-system namespace and watches the kafka namespace.
-watchNamespaces: [kafka]
+# Operator runs in the strimzi-system namespace and watches the kafka namespace,
+# plus the application namespaces that run their own KafkaConnect (ADR 0010, platform
+# P10). In each one the chart binds the operator to its namespaced ClusterRole, which
+# includes writing Secrets and Roles, so list only namespaces that need it. The
+# namespace has to exist first: manifests/prereq/namespaces.yaml creates it.
+watchNamespaces: [kafka, ex-11-kafka-markets]
 watchAnyNamespace: false
 
 # The controller image is mirrored through GHCR. These fields form

@@ -133,6 +133,10 @@ clickhouse:
             disableProtocols: "sslv2,sslv3,tlsv1,tlsv1_1"
           client:
             disableProtocols: "sslv2,sslv3,tlsv1,tlsv1_1"
+        # Allows the KeeperMap table engine, a small strongly consistent table inside
+        # Keeper. Each such table lives below this path. Only a role with TABLE ENGINE ON
+        # KeeperMap can create one (README §5).
+        keeper_map_path_prefix: /keeper_map_tables
         # The names of the collections are generated (kafka-integration.yaml,
         # backups/, lake/), and ClickHouse logs them. This masks the server log and
         # system.query_log.

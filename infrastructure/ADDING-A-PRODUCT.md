@@ -177,7 +177,9 @@ alternative.
   provider Role in `kagent`): render the chart with its values to check, and
   if the chart can't skip it, add a value with a chart patch and ship the
   object from the tier that owns that namespace (substrate's Role ships with
-  kagent, whose agents need it) or from `<env>-integrations.yaml`. Keep every app
+  kagent, whose agents need it) or from `<env>-integrations.yaml`. If two tiers
+  render into one application namespace, the earlier one creates it (ADR 0010;
+  moving it to another tier later can delete it). Keep every app
   free of permanent drift too: an app that stays OutOfSync or Progressing never
   finishes its rollout and blocks every later wave.
    For shared operators that manage per-app workloads (e.g. CloudNativePG), ship

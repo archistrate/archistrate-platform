@@ -155,6 +155,17 @@ class Restore(Case):
         self.assertEqual(len(self.restores()), 1)
         self.assertIn("DATABASE `app` AS `copy` EXCEPT TABLES `app`.`mv`, `app`.`queue` ON CLUSTER default", self.restores()[0])
 
+    def test_a_copy_leaves_keepermap_tables_out_and_in_place_keeps_them(self):
+        self.server.dbs["app"] = [table("events"), table("offsets", "KeeperMap")]
+        self.day = 1
+        self.b.backup("app")
+        self.b.restore("app", target="copy")
+        self.server.dbs["app"] = []
+        self.b.restore("app")
+        copy, in_place = self.restores()
+        self.assertIn("AS `copy` EXCEPT TABLES `app`.`offsets` ON CLUSTER", copy)
+        self.assertNotIn("EXCEPT", in_place)
+
     def test_in_place_creates_the_consuming_view_last(self):
         self.server.dbs["app"] = []
         self.b.restore("app")

@@ -37,9 +37,11 @@ Options considered:
 An **application namespace** is a namespace the platform creates for one application and lists, by name, in each
 data tier it uses. On kind, until Phase 1 generates them from tenant claims:
 
-1. **The platform owns the namespace.** It is created by the tier whose chart renders objects into it, so sync order
-   holds (for `ex-11-kafka-markets`: the Spark tier's `prereq/namespaces.yaml`, because the operator chart renders the
-   `spark` ServiceAccount there). It is labelled `platform.archistrate.dev/app-namespace=true`, and
+1. **The platform owns the namespace.** It is created by the **first** tier (lowest ApplicationSet wave) whose chart
+   renders objects into it, so sync order holds. For `ex-11-kafka-markets` that is the Kafka tier (wave 2,
+   `kafka/manifests/prereq/namespaces.yaml`): Strimzi's chart renders RoleBindings there, and Spark's (wave 4) the
+   `spark` ServiceAccount. Until K.7b only Spark did, and owned it. The Namespace carries `Prune=false`: a change in Git
+   must never delete an application. It is labelled `platform.archistrate.dev/app-namespace=true`, and
    `platform.archistrate.dev/trust-bundle=true` when it needs the platform CA. An application without chart-rendered
    objects gets its namespace from the `shared-infra` tier. That tier also grants Argo CD's controller a Role
    (`argocd-appcontroller-platform`) for exactly the namespaced kinds it renders there: the bootstrap ClusterRole
@@ -52,13 +54,14 @@ data tier it uses. On kind, until Phase 1 generates them from tenant claims:
    | Spark | watch the namespace (renders `spark` SA + RoleBinding) | `spark/operator-values.yaml` |
    | Kafka | `internal` listener peer: every pod of the namespace | `kafka/manifests/cluster/kafka-cluster.yaml` |
    | Kafka | cluster-CA reader for `<ns>/external-secrets-kafka-ca` | `kafka/manifests/cluster/kafka-ca-readers.yaml` |
+   | Kafka Connect (optional, added in K.7b) | Strimzi's operator also watches the namespace, so `KafkaConnect` and `KafkaConnector` work there | `kafka/values.yaml` (`watchNamespaces`) |
    | RustFS | S3 network allow-list; web-identity opt-in per ServiceAccount | `rustfs/manifests/networking.yaml`, `rustfs/manifests/prereq/web-identity.yaml` |
    | Polaris | :8181 allow-list | `polaris/manifests/networking.yaml` |
    | ClickHouse (added in C.3) | a database, an owner role and one user per workload | `clickhouse/manifests/access/` |
    | ClickHouse | a Secret per user, readable only by `<ns>/external-secrets-clickhouse` | `clickhouse/manifests/external-secrets.yaml` |
    | ClickHouse | clients on :8443 and :9440: every pod of the namespace | `clickhouse/manifests/networking.yaml` |
    | ClickHouse ← Kafka (optional) | a named collection for the application's topics, and `Read` on them for KafkaUser `clickhouse` | `clickhouse/manifests/kafka-integration.yaml`, `kafka/manifests/cluster/kafka-user.yaml` |
-   | Argo CD | `examples` whitelist: `StatefulSet`, `SecretStore`, `PodMonitor` (once, then `helm upgrade argocd`) | `bootstrap/values.yaml` |
+   | Argo CD | `examples` whitelist: `StatefulSet`, `SecretStore`, `PodMonitor`, and since K.7b `KafkaConnect`, `KafkaConnector` (once, then `helm upgrade argocd`) | `bootstrap/values.yaml` |
    | Monitoring | Prometheus `:9090` for **one named pod** (the application's UI backend), not the whole namespace: Prometheus has no authorization, so this is read access to every cluster metric (added in K.2) | `monitoring/manifests/networking.yaml` |
 
 3. **Network grants admit the whole namespace; authorization is per identity.** (Exception: Prometheus, which has
@@ -72,14 +75,26 @@ data tier it uses. On kind, until Phase 1 generates them from tenant claims:
    `KeycloakOIDCClient`s (applied by its scripts in `kafka` and `keycloak`, the pre-tenancy compromise), the RustFS
    bucket and policies (imperatively with the root keys, because `grants.txt` is additive-only), its Polaris
    principal and Iceberg namespace, and its ClickHouse tables and views (the database and its users are the platform's).
-5. **Product-wide realm roles** that an application's UI checks (`kafka-viewer`, `kafka-admin`) are platform realm
+5. **Kafka Connect runs in the application's namespace** (owner decision, 2026-12-23), not as one central cluster in
+   `kafka`. The application deploys and deletes it, picks the image and the connector's version, uses its own Kafka
+   identity, and can crash it without affecting anyone. A `KafkaConnector` has to live next to its `KafkaConnect`, so a
+   central cluster would hold every application's connectors and database passwords in `kafka`. The price: in that
+   namespace the operator may write Secrets, Roles and pods. The application builds the Connect image; the operator's
+   own build (`spec.build`) would need registry push credentials in the cluster.
+6. **Product-wide realm roles** that an application's UI checks (`kafka-viewer`, `kafka-admin`) are platform realm
    content, like any product's roles. They are in the kind realm now; dev and prod add them with the first Kafka UI
    that runs there.
 
 ## Consequences
 * Each new application namespace is one platform PR touching up to six files (plus three to five for ClickHouse), plus
   `helm upgrade argocd` only when the whitelist changes. Phase 1 replaces the hand-edited lists with generated ones; the shape stays.
-* A Kafka listener peer is a NetworkPolicy change only: Strimzi doesn't roll the brokers for it.
+* A Kafka listener peer is a NetworkPolicy change only: Strimzi doesn't roll the brokers for it. A new watched
+  namespace restarts the operator once, and the brokers don't roll either.
+* **Moving a namespace to another tier is dangerous.** If the old owner's Application syncs first, Argo CD prunes the
+  Namespace, with everything in it (tested in K.7b). Before the change reaches the cluster, protect the live object:
+  `kubectl annotate namespace <ns> argocd.argoproj.io/sync-options=Prune=false`. Then neither order deletes it. If the
+  new owner syncs first, the old one can take the namespace back until it stops listing it. Both Applications then stay
+  OutOfSync, because RollingSync doesn't repair drift: sync the new owner once more (seen in the K.7b verify).
 * The namespace, its trust bundles and the Spark-rendered ServiceAccount stay after an application's teardown, as
   agent namespaces do (ADR 0008). Leftover checks look only at the application's own objects.
 * Any pod in the namespace can open a connection to the shared tiers. A pod without credentials gets nothing more
@@ -99,6 +114,20 @@ sync (9 changes).
   the RustFS bucket and policies were created and removed by the example.
 * Found during the build: the chart's `spark` ServiceAccount was forbidden ("cannot patch resource serviceaccounts")
   until the Spark tier granted Argo CD's controller the `argocd-appcontroller-platform` Role (decision 1).
+
+## Verification (Step K.7b build, 2026-12-23, throwaway local kind cluster)
+With Argo CD, the real bootstrap ClusterRole and the real AppProjects:
+* **A fresh cluster, with the namespace still owned by Spark:** the operator's Application failed with
+  `namespaces "ex-11-kafka-markets" not found` and retried. Spark's tier would never have come, because it waits for
+  Kafka's. With the namespace in the Kafka tier everything synced.
+* **The handover, old owner first:** without the annotation the namespace was deleted, with its contents. With it, the
+  namespace kept its UID and contents, and the Kafka tier took it over.
+* **The new watch list:** one operator restart; broker pods and restart counts unchanged.
+
+**On the Mac (verify, 2026-12-23), new owner first:** Kafka's Application took the namespace, and one second later Spark's,
+still on `main`, took it back. When Spark's moved to the branch, Argo CD wanted to prune the namespace and skipped it
+(`PruneSkipped`), only because of the annotation. One more sync of `kind-kafka-prereq` finished the move: same UID, both
+Applications Synced. The operator restarted once, the brokers didn't.
 
 ## References
 * workloads `examples/11-kafka-markets/DESIGN.md` §2, §4, §9; workloads ADR 0003 (Kafka clients and event contracts)

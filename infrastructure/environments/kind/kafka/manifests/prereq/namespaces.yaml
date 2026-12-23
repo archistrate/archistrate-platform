@@ -6,6 +6,13 @@
 # application-controller namespaced admin in each:
 #   strimzi-system - Strimzi Cluster Operator
 #   kafka          - Kafka custom resources (operator's watched namespace)
+#   ex-11-kafka-markets
+#                  - application namespace (ADR 0010): the workloads example
+#                    11-kafka-markets. Two charts render objects into it: Strimzi's
+#                    (RoleBindings, ../../values.yaml watchNamespaces) and Spark's
+#                    (its `spark` ServiceAccount). This tier comes first (wave 2,
+#                    Spark is wave 4), so it owns the namespace: owned by Spark, a
+#                    fresh cluster would deadlock.
 # Source of truth for the Kafka namespaces + Argo CD RBAC.
 # ---------------------------------------------------------------------------
 apiVersion: v1
@@ -27,3 +34,17 @@ metadata:
     app.kubernetes.io/part-of: kafka-platform
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ex-11-kafka-markets
+  labels:
+    kubernetes.io/metadata.name: ex-11-kafka-markets
+    platform.archistrate.dev/app-namespace: "true"
+    # platform-ca-bundle (RustFS S3 CA, ClickHouse) from trust-manager.
+    platform.archistrate.dev/trust-bundle: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    # Everything of the application is inside: no change in Git may delete it.
+    argocd.argoproj.io/sync-options: Prune=false

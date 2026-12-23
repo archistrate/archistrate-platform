@@ -240,7 +240,8 @@ reads `watchedNamespaces` only at start; the annotation rolls it), copy
 Keycloak client + Polaris principal/roles (polaris config payload).
 
 An **application namespace** (e.g. `ex-11-kafka-markets`, the workloads Kafka
-lab) is the same pattern plus the other data tiers' grants; see
+lab) is the same pattern plus the other data tiers' grants, except that its
+Namespace may belong to an earlier tier that renders into it too (that one: Kafka's); see
 [ADR 0010](../../docs/adr/0010-data-plane-grants-for-application-namespaces.md).
 
 ## 6. Runbooks
