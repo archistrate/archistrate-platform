@@ -39,16 +39,24 @@ ALTER SETTINGS PROFILE admin SETTINGS
 -- system.* isn't included: query_log shows other users' queries.
 CREATE ROLE IF NOT EXISTS clickhouse_reader;
 ALTER ROLE clickhouse_reader SETTINGS PROFILE 'reader';
-GRANT SELECT ON platform_smoke.*
+GRANT SELECT ON platform_smoke.*,
+      -- The data lake (manifests/lake/). Iceberg: name each namespace, with the dot.
+      SELECT ON lakehouse.`platform_smoke.`*,
+      -- s3() on delta/ of the lakehouse bucket. Every table function
+      -- needs CREATE TEMPORARY TABLE. The last two let people look up the rest of the
+      -- collection's name, but no other collection and no key.
+      READ ON S3, CREATE TEMPORARY TABLE ON *.*, NAMED COLLECTION ON lake_*,
+      SHOW NAMED COLLECTIONS ON lake_*, SELECT ON system.named_collections
     TO clickhouse_reader WITH REPLACE OPTION;
 
 -- clickhouse_admin: operators. All data and DDL, but no users or grants (those
--- come from Git), no named collections, no external sources, and never
+-- come from Git), no external source except reading the lake, and never
 -- displaySecretsInShowAndSelect.
 CREATE ROLE IF NOT EXISTS clickhouse_admin;
 ALTER ROLE clickhouse_admin SETTINGS PROFILE 'admin';
 GRANT SHOW, SELECT, INSERT, ALTER, CREATE, DROP, UNDROP TABLE, TRUNCATE, OPTIMIZE,
-      BACKUP, KILL QUERY, SYSTEM, dictGet, INTROSPECTION, CLUSTER ON *.*
+      BACKUP, KILL QUERY, SYSTEM, dictGet, INTROSPECTION, CLUSTER ON *.*,
+      READ ON S3, NAMED COLLECTION ON lake_*, SHOW NAMED COLLECTIONS ON lake_*
     TO clickhouse_admin WITH REPLACE OPTION;
 
 -- Quotas, per user and hour, so that one user can't take the server.

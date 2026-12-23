@@ -10,7 +10,7 @@
         "storageType": "S3",
         "roleArn": "arn:aws:iam::000000000000:role/polaris-lakehouse-catalog",
         "region": "us-east-1",
-        "endpoint": "https://rustfs-svc.rustfs.svc.cluster.local:9000",
+        "endpoint": "https://rustfs-svc.rustfs.svc.cluster.local:9000/",
         "stsEndpoint": "https://rustfs-svc.rustfs.svc.cluster.local:9000",
         "pathStyleAccess": true,
         "kmsUnavailable": true,
@@ -32,6 +32,12 @@
       "name": "service-account-spark",
       "principalRoles": [
         "lakehouse-writer"
+      ]
+    },
+    {
+      "name": "service-account-clickhouse",
+      "principalRoles": [
+        "lakehouse-reader"
       ]
     },
     {

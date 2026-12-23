@@ -67,7 +67,7 @@ Roles provisioned by `modules/platform`:
 | Argo Workflows (workflow pods) | `argo-workflows-system` / `argo-workflows` | S3 read/write/delete on `<prefix>-argo-workflows-artifacts` |
 | Argo Workflows server | `argo-workflows-system` / `argo-workflows-server` | S3 read on `<prefix>-argo-workflows-artifacts` |
 | OpenSearch nodes (`repository-s3`) | `opensearch` / `opensearch` | S3 list/read/write/delete + multipart on `<prefix>-opensearch-snapshots` |
-| ClickHouse servers | `clickhouse` / `clickhouse` | S3 list/read/write/delete + multipart on `<prefix>-clickhouse-backups` |
+| ClickHouse servers | `clickhouse` / `clickhouse` | S3 list/read/write/delete + multipart on `<prefix>-clickhouse-backups`; `sts:AssumeRole` on `<prefix>-clickhouse-lake`, which reads `delta/` of `<prefix>-spark-lakehouse` |
 | ClickHouse backup CronJob | `clickhouse` / `clickhouse-backup` | S3 list/read/write/delete on `<prefix>-clickhouse-backups` |
 
 `modules/platform` also creates the Argo Workflows artifact bucket

@@ -19,6 +19,9 @@ statement runs.
 
 Environment:
   CLICKHOUSE_URL (https://clickhouse.clickhouse.svc.cluster.local:8443)
+      Several addresses, separated by spaces: every statement runs on each of
+      them. For SQL with a secret that would otherwise need ON CLUSTER, which
+      stores the statement in Keeper in plaintext.
   CLICKHOUSE_USER, CLICKHOUSE_PASSWORD
   CA_FILE (/ca/ca.crt)  SQL_DIR (/sql)  SECRETS_DIR (/secrets)
   WAIT_SECONDS (300)  time to wait for the server to accept the login
@@ -35,6 +38,10 @@ import urllib.request
 
 PLACEHOLDER = re.compile(r"\$\{secret:([A-Za-z0-9._-]+)\}")
 CREATED = re.compile(r"^\s*CREATE\s+(USER|ROLE)\s+(?:IF\s+NOT\s+EXISTS\s+)?[`\"]?([\w.-]+)[`\"]?", re.I)
+# Unknown settings profile, user or role; role not granted. Each connection may reach
+# another server, which learns about a new user or role from Keeper a moment later.
+NOT_THERE_YET = re.compile(r"^Code: (180|192|511|512)\.")
+RETRIES = 20
 
 
 class AccessError(Exception):
@@ -167,6 +174,8 @@ def unmanaged(server, statements):
         m = CREATED.match(stmt)
         if m:
             declared[m.group(1).upper()].add(m.group(2))
+    if not any(declared.values()):
+        return []  # these files don't manage users or roles
     found = []
     for kind, table in (("USER", "users"), ("ROLE", "roles")):
         names = server.run(f"SELECT name FROM system.{table} WHERE storage = 'replicated' "
@@ -175,10 +184,20 @@ def unmanaged(server, statements):
     return found
 
 
-def apply(server, statements, secrets):
+def run_when_known(server, sql, delay):
+    for attempt in range(RETRIES + 1):
+        try:
+            return server.run(sql)
+        except AccessError as e:
+            if attempt == RETRIES or not NOT_THERE_YET.match(str(e)):
+                raise
+            time.sleep(delay)
+
+
+def apply(server, statements, secrets, delay=0.5):
     for name, stmt in statements:
         try:
-            server.run(render(stmt, secrets))
+            run_when_known(server, render(stmt, secrets), delay)
         except (AccessError, OSError) as e:
             raise AccessError(f"{name}: {summary(stmt)}\n  {redact(str(e), secrets)}") from None
         log(f"{name}: ok  {summary(stmt)}")
@@ -193,10 +212,12 @@ def main():
     try:
         statements = load_statements(env.get("SQL_DIR", "/sql"))
         secrets = load_secrets(statements, env.get("SECRETS_DIR", "/secrets"))
-        server = ClickHouse(env.get("CLICKHOUSE_URL", "https://clickhouse.clickhouse.svc.cluster.local:8443"),
-                            env["CLICKHOUSE_USER"], env["CLICKHOUSE_PASSWORD"], env.get("CA_FILE", "/ca/ca.crt"))
-        server.wait(int(env.get("WAIT_SECONDS", "300")))
-        apply(server, statements, secrets)
+        for url in env.get("CLICKHOUSE_URL", "https://clickhouse.clickhouse.svc.cluster.local:8443").split():
+            log(f"server {url}")
+            server = ClickHouse(url, env["CLICKHOUSE_USER"], env["CLICKHOUSE_PASSWORD"],
+                                env.get("CA_FILE", "/ca/ca.crt"))
+            server.wait(int(env.get("WAIT_SECONDS", "300")))
+            apply(server, statements, secrets)
     except AccessError as e:
         log(f"FAILED: {e}")
         return 1

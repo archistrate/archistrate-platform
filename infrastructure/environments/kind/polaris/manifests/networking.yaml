@@ -11,8 +11,8 @@
 # In-cluster clients use http://polaris.polaris.svc.cluster.local:8181/api/catalog.
 #
 # NETWORK POLICY: default-deny ingress for the namespace, then:
-#   - polaris :8181  <- spark (jobs, Spark Connect), polaris (config Job),
-#                       kgateway-system (edge route)
+#   - polaris :8181  <- spark (jobs, Spark Connect), clickhouse (servers),
+#                       polaris (config Job), kgateway-system (edge route)
 #   - polaris :8182  <- monitoring (Prometheus scrape of /q/metrics)
 #   - polaris-db :5432 <- polaris server + bootstrap Job, CNPG peers,
 #                         cnpg-system (operator, also :8000 status API)
@@ -106,6 +106,7 @@ spec:
                 operator: In
                 values:
                   - spark
+                  - clickhouse
                   - polaris
                   - kgateway-system
                   # Application namespaces (ADR 0010): Spark drivers call the

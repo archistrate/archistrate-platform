@@ -1,0 +1,109 @@
+# ---------------------------------------------------------------------------
+# ClickHouse for desktop SQL clients (prod / EKS), through the shared kgateway. Both on
+# port 443 (ADR 0009 decision 6). Add both hostnames to DNS, and the first one to the
+# gateway's certificate.
+#
+# | Client            | Address                                    | TLS             |
+# |-------------------|--------------------------------------------|-----------------|
+# | DBeaver, JDBC     | https://clickhouse.example.com             | ends at the     |
+# |                   |                                            | gateway, then a |
+# |                   |                                            | new one to 8443 |
+# | clickhouse-client | clickhouse-native.example.com:443          | passthrough to  |
+# |                   |                                            | 9440: verify it |
+# |                   |                                            | with the        |
+# |                   |                                            | platform CA     |
+#
+# Only the paths `/` (queries) and `/ping` exist: ClickHouse serves /play and
+# /dashboard without a login. There is no redirect from HTTP, because a client that
+# starts with http:// has already sent its password in plaintext.
+#
+# An element of its own at the last wave: the TLSRoute needs the listener
+# `clickhouse-native` (TLS passthrough), which comes with the gateway, not with Argo CD:
+# kind/scripts/archistrate-gateway.yaml shows it.
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: clickhouse
+  namespace: clickhouse
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: archistrate-gateway
+      namespace: kgateway-system
+      sectionName: https
+  hostnames:
+    - clickhouse.example.com
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /
+        - path:
+            type: Exact
+            value: /ping
+      # Above the longest max_execution_time (600 s): Envoy's default is 15 s.
+      timeouts:
+        request: 11m
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: clickhouse
+          port: 8443
+          weight: 1
+---
+# Envoy also cuts a request that sends nothing for 5 minutes, as a long aggregation
+# does. The limit above still applies.
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: clickhouse
+  namespace: clickhouse
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: clickhouse
+  timeouts:
+    streamIdle: 11m
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: clickhouse
+  namespace: clickhouse
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: clickhouse
+      sectionName: https
+  validation:
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: platform-ca-bundle
+    hostname: clickhouse.clickhouse.svc.cluster.local
+---
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TLSRoute
+metadata:
+  name: clickhouse-native
+  namespace: clickhouse
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: archistrate-gateway
+      namespace: kgateway-system
+      sectionName: clickhouse-native
+  hostnames:
+    - clickhouse-native.example.com
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: clickhouse
+          port: 9440
+          weight: 1

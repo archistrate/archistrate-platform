@@ -4,6 +4,7 @@
 # which runs in name order:
 #   10-platform.sql         limits (settings profiles, quotas) and the roles
 #                           clickhouse_admin and clickhouse_reader
+#   15-people.sql           personal users of desktop SQL clients
 #   20-platform-smoke.sql   database, owner role and user of the platform's own
 #                           smoke test, and the TEMPLATE for a consumer
 # A new consumer is one more file here, its password in external-secrets.yaml and
@@ -23,4 +24,5 @@ configMapGenerator:
     behavior: merge
     files:
       - files/10-platform.sql
+      - files/15-people.sql
       - files/20-platform-smoke.sql

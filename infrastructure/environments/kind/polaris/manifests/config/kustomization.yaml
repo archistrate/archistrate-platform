@@ -6,12 +6,20 @@
 #                          shared RustFS (vended, table-scoped STS credentials).
 #                          kmsUnavailable: RustFS has no KMS, and its STS
 #                          rejects the kms:Decrypt key/* statement Polaris adds
-#                          to every read-only session policy otherwise
+#                          to every read-only session policy otherwise.
+#                          The SLASH at the end of `endpoint` is on purpose:
+#                          ClickHouse 26.8 LTS doubles the path of every Iceberg
+#                          file without it, and every read is a 404
+#                          (ClickHouse/ClickHouse#136141). Spark works with and
+#                          without it. Remove it when the servers run a version
+#                          with the fix (26.11, 26.12, or a later 26.8 patch):
+#                          platforms/clickhouse/README.md §8
 #   principal roles        lakehouse-admin / -writer / -reader. Keycloak realm
 #                          roles polaris-<role> (realm-import.yaml) map to
 #                          PRINCIPAL_ROLE:<role> in the token
 #   principals             named after the Keycloak `preferred_username`:
 #                          service-account-spark (Spark jobs + Spark Connect),
+#                          service-account-clickhouse (ClickHouse, read-only),
 #                          platform-admin (kind seeded admin user)
 #   catalog roles          catalog-admin / content-writer / content-reader
 #                          + grants, assigned to the principal roles

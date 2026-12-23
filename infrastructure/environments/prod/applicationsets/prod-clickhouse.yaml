@@ -30,10 +30,11 @@
 #   wave  5  keycloak-client  Keycloak client `clickhouse` (into `keycloak`)
 #   wave  5  kafka     Kafka ingestion: the named collections of every grant
 #                      (Secret clickhouse-kafka-config, optional for the servers)
+#   wave  5  lake      read access to the lakehouse: named collection for s3(), and
+#                      a Job for the database `lakehouse` (Polaris)
+#   wave  5  routes    kgateway routes for DBeaver and clickhouse-client
 # The wave-5 elements are optional integrations: without their tier they degrade
 # only themselves, never the cluster.
-#
-# Still to come (ADR 0009 decision 13): the optional lake element (5).
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
 #   - prod-cert-manager.yaml: ClusterIssuer platform-internal-ca (every
@@ -43,6 +44,7 @@
 #   - prod-monitoring.yaml: Grafana (organization, data source) and Prometheus
 #   - prod-keycloak.yaml: realm roles clickhouse-* (Grafana SSO), wave 5
 #   - prod-kafka.yaml: the wave-5 element kafka only
+#   - prod-polaris.yaml: the wave-5 element lake only
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
 # either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
@@ -235,6 +237,28 @@ spec:
             type: path
             path: infrastructure/environments/prod/clickhouse/manifests
             directoryInclude: kafka-integration.yaml
+          # Kustomize overlay over infrastructure/products/clickhouse/access-job.
+          - name: prod-clickhouse-lake
+            namespace: clickhouse
+            wave: "5"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/clickhouse/manifests/lake
+          - name: prod-clickhouse-routes
+            namespace: clickhouse
+            wave: "5"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: prod
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/prod/clickhouse/manifests
+            directoryInclude: routes.yaml
   template:
     metadata:
       name: prod-clickhouse-placeholder

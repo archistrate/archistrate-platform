@@ -40,7 +40,7 @@ spec:
     # internal Services (interserver traffic).
     - "*.clickhouse-clickhouse-headless.clickhouse.svc.cluster.local"
     - "*.clickhouse.svc.cluster.local"
-    # TLS passthrough through kgateway (Step C.4).
+    # TLS passthrough through kgateway (routes.yaml).
     - clickhouse-native.example.com
     - localhost
   issuerRef:

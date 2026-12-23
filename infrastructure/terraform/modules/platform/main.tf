@@ -34,6 +34,8 @@ locals {
   # opensearch-cluster chart's serviceAccount.name.
   opensearch_snapshots_bucket = "${var.name_prefix}-opensearch-snapshots"
   clickhouse_backups_bucket   = "${var.name_prefix}-clickhouse-backups"
+  clickhouse_server_role_name = "${var.name_prefix}-clickhouse-server"
+  clickhouse_lake_role_name   = "${var.name_prefix}-clickhouse-lake"
   opensearch_namespace        = "opensearch"
   opensearch_service_account  = "opensearch"
 
@@ -670,6 +672,70 @@ data "aws_iam_policy_document" "clickhouse_backups" {
   }
 }
 
+# Lake access: the servers assume a read-only role (named collection `lake`,
+# clickhouse/manifests/lake/external-secrets.yaml). ClickHouse refuses their own
+# identity in a user's query. Only delta/: Iceberg tables are read through Polaris,
+# which vends credentials for one table at a time.
+data "aws_iam_policy_document" "clickhouse_server" {
+  source_policy_documents = [data.aws_iam_policy_document.clickhouse_backups.json]
+  statement {
+    effect    = "Allow"
+    actions   = ["sts:AssumeRole", "sts:TagSession"]
+    resources = ["arn:${local.partition}:iam::${local.account_id}:role/${local.clickhouse_lake_role_name}"]
+  }
+}
+
+data "aws_iam_policy_document" "clickhouse_lake_trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole", "sts:TagSession"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:${local.partition}:iam::${local.account_id}:root"]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:${local.partition}:iam::${local.account_id}:role/${local.clickhouse_server_role_name}"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "clickhouse_lake" {
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:GetBucketLocation"]
+    resources = [aws_s3_bucket.spark_lakehouse.arn]
+  }
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.spark_lakehouse.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["delta/*"]
+    }
+  }
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.spark_lakehouse.arn}/delta/*"]
+  }
+}
+
+resource "aws_iam_role" "clickhouse_lake" {
+  name               = local.clickhouse_lake_role_name
+  assume_role_policy = data.aws_iam_policy_document.clickhouse_lake_trust.json
+  tags               = var.tags
+}
+
+resource "aws_iam_role_policy" "clickhouse_lake" {
+  name   = "lakehouse-delta-ro"
+  role   = aws_iam_role.clickhouse_lake.id
+  policy = data.aws_iam_policy_document.clickhouse_lake.json
+}
+
 # The CronJob lists the backups, writes a manifest for each, and deletes old ones.
 data "aws_iam_policy_document" "clickhouse_backup_job" {
   statement {
@@ -689,10 +755,10 @@ module "clickhouse_server_role" {
   source = "../pod-identity-role"
 
   cluster_name    = module.eks.cluster_name
-  role_name       = "${var.name_prefix}-clickhouse-server"
+  role_name       = local.clickhouse_server_role_name
   namespace       = "clickhouse"
   service_account = "clickhouse"
-  policy_json     = data.aws_iam_policy_document.clickhouse_backups.json
+  policy_json     = data.aws_iam_policy_document.clickhouse_server.json
   tags            = var.tags
 
   depends_on = [module.eks_addons]

@@ -1,0 +1,18 @@
+# ---------------------------------------------------------------------------
+# ClickHouse <- data lake (kind): its OWN ApplicationSet element at the last wave,
+# so a cluster without polaris or rustfs degrades only this element.
+#
+#   external-secrets.yaml  Secret clickhouse-lake-config: the named collection for
+#                          s3(), a file in the servers' conf.d
+#   job/                   Job clickhouse-access-lake: the database `lakehouse`, the
+#                          Iceberg tables of the Polaris catalog
+#
+# Read-only on both paths (ADR 0009 decision 7): Spark owns the lake. Who may read it
+# is in access/files/10-platform.sql. Use: platforms/clickhouse/README.md §13.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: clickhouse
+resources:
+  - external-secrets.yaml
+  - job

@@ -348,10 +348,14 @@ The realm import adds the five roles, the three groups (`opensearch-admins`,
 | --- | --- | --- | --- |
 | `data-prepper` (opensearch tier) | SERVICE_ACCOUNT | — | Kafka principal (`azp`) via OAuth-over-PLAIN on the `internal` listener; secret shared with Data Prepper from `opensearch-local-vault/data-prepper-oidc-client-secret` |
 | `spark` (spark tier) | SERVICE_ACCOUNT | `polaris-lakehouse-writer` | Polaris catalog principal `service-account-spark` + Kafka principal `spark` |
+| `clickhouse` (clickhouse tier) | SERVICE_ACCOUNT | `polaris-lakehouse-reader` | Polaris catalog principal `service-account-clickhouse` + Kafka principal `clickhouse` |
 
 Roles are declared on the product-owned client with the annotation
 `platform.archistrate.dev/service-account-realm-roles` and applied by the realm-sync
-script (next section).
+script (next section). **Run that script again after every change to such a client,
+a rotated secret included:** when the operator updates a client, Keycloak 26.7
+removes the realm roles of its service account (seen with `clickhouse`). Wait until
+Keycloak accepts the new secret, or the operator removes the role again.
 
 The `kagent` client is browser-SSO only (STANDARD). kagent **agents** no longer
 use a Keycloak service account for MCP tools: each agent authenticates with

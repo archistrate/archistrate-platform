@@ -66,7 +66,7 @@ PRINCIPAL_ROLE  ──assigned──▶ catalog role ──grants──▶ catal
 | --- | --- | --- | --- |
 | `lakehouse-admin` | `catalog-admin` | `CATALOG_MANAGE_ACCESS`, `CATALOG_MANAGE_CONTENT` | group `lakehouse-admins` (kind: `platform-admin`) |
 | `lakehouse-writer` | `content-writer` | `CATALOG_MANAGE_CONTENT` | `service-account-spark` (Spark jobs + Spark Connect) |
-| `lakehouse-reader` | `content-reader` | list/read namespaces, tables, views + `TABLE_READ_DATA` | group `spark-users` |
+| `lakehouse-reader` | `content-reader` | list/read namespaces, tables, views + `TABLE_READ_DATA` | group `spark-users`; `service-account-clickhouse` ([ClickHouse](../clickhouse/README.md#13-query-the-data-lake)) |
 
 Realm roles `polaris-lakehouse-{admin,writer,reader}` live in every
 environment's realm import (scope-mapped into `microprofile-jwt`, so clients
@@ -102,6 +102,14 @@ authenticates as the least-privilege IAM user `polaris` (bucket `lakehouse`
 only; keys via ESO). That user is the kind analog of the Polaris pod role. The
 JVM trusts the platform CA through the trust-manager JKS
 (`JAVA_TOOL_OPTIONS`).
+
+**The slash at the end of the catalog's `endpoint` is on purpose** (kind only: dev
+and prod set no endpoint). Polaris passes the address on to every engine, and
+ClickHouse 26.8 LTS builds a doubled path from it when the slash is missing, so
+every Iceberg read ends in a 404
+([ClickHouse/ClickHouse#136141](https://github.com/ClickHouse/ClickHouse/issues/136141)).
+Spark works either way. Remove it, and this note, when the ClickHouse servers run a
+version with the fix (26.11, 26.12, or a later 26.8 patch).
 
 ## 2. Operations
 

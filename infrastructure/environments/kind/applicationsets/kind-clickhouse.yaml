@@ -30,17 +30,20 @@
 #   wave  5  keycloak-client  Keycloak client `clickhouse` (into `keycloak`)
 #   wave  5  kafka     Kafka ingestion: the named collections of every grant
 #                      (Secret clickhouse-kafka-config, optional for the servers)
+#   wave  5  lake      read access to the lakehouse: named collection for s3(), and
+#                      a Job for the database `lakehouse` (Polaris)
+#   wave  5  routes    kgateway routes for DBeaver and clickhouse-client
 # The wave-5 elements are optional integrations: without their tier they degrade
 # only themselves, never the cluster.
-#
-# Still to come (ADR 0009 decision 13): the optional lake element (5).
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
 #   - kind-cert-manager.yaml: ClusterIssuer platform-internal-ca (every
 #     certificate of the tier)
 #   - kind-shared-infra.yaml: External Secrets. The kind vault
 #     clickhouse-local-vault is seeded by scripts/bootstrap/deploy-clickhouse.sh
-#   - kind-rustfs.yaml: bucket clickhouse-backups and its IAM user (backups)
+#   - kind-rustfs.yaml: bucket clickhouse-backups and its IAM user (backups), and the
+#     IAM user clickhouse-lake (the wave-5 element lake)
+#   - kind-polaris.yaml: the wave-5 element lake only
 #   - kind-monitoring.yaml: Grafana (organization, data source) and Prometheus
 #   - kind-keycloak.yaml: realm roles clickhouse-* (Grafana SSO), wave 5
 #   - kind-kafka.yaml: the wave-5 element kafka only
@@ -236,6 +239,28 @@ spec:
             type: path
             path: infrastructure/environments/kind/clickhouse/manifests
             directoryInclude: kafka-integration.yaml
+          # Kustomize overlay over infrastructure/products/clickhouse/access-job.
+          - name: kind-clickhouse-lake
+            namespace: clickhouse
+            wave: "5"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests/lake
+          - name: kind-clickhouse-routes
+            namespace: clickhouse
+            wave: "5"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests
+            directoryInclude: routes.yaml
   template:
     metadata:
       name: kind-clickhouse-placeholder

@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# clickhouse-access-lake (dev / EKS): the access Job's script with one file of SQL.
+#
+# It isn't part of the access Job because CREATE DATABASE calls Polaris: without
+# Polaris, users and roles would fail too.
+#
+# It signs in to each server instead of using ON CLUSTER, which would leave the
+# client secret readable in Keeper (system.zookeeper) for a week. A replica that is
+# added later gets the database from the operator.
+#
+# backoffLimit: it retries for about half an hour, because on a new cluster the
+# Keycloak client (same wave) and the Polaris principal may still be missing.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: clickhouse
+nameSuffix: -lake
+resources:
+  - ../../../../../../products/clickhouse/access-job
+images:
+  - name: python
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/python
+    newTag: "3.13-slim"
+configMapGenerator:
+  - name: clickhouse-access-sql
+    behavior: merge
+    files:
+      - files/lakehouse.sql
+patches:
+  - target: { kind: Job, name: clickhouse-access }
+    patch: |
+      apiVersion: batch/v1
+      kind: Job
+      metadata:
+        name: clickhouse-access
+      spec:
+        backoffLimit: 12
+        template:
+          spec:
+            containers:
+              - name: access
+                env:
+                  - name: CLICKHOUSE_URL
+                    value: >-
+                      https://clickhouse-clickhouse-0-0-0.clickhouse-clickhouse-headless.clickhouse.svc.cluster.local:8443
+                      https://clickhouse-clickhouse-0-1-0.clickhouse-clickhouse-headless.clickhouse.svc.cluster.local:8443
+            volumes:
+              - name: passwords
+                secret: { secretName: clickhouse-lake-job, defaultMode: 0440 }

@@ -161,7 +161,7 @@ alternative.
   | 1 | keycloak | identity for every product |
   | 2 | monitoring, kafka, agentgateway | Prometheus CRDs before any tier that ships monitors (Argo CD renders them only if the CRDs exist and never re-renders); agentgateway CRDs for later tiers |
   | 3 | argo-workflows, substrate, polaris | |
-  | 4 | kagent, spark, clickhouse | kagent needs substrate; spark needs kafka, polaris, argo-workflows; clickhouse needs keycloak, monitoring, kafka, and polaris from Step C.4 on |
+  | 4 | kagent, spark, clickhouse | kagent needs substrate; spark needs kafka, polaris, argo-workflows; clickhouse needs keycloak, monitoring, kafka and polaris |
   | 5 | opensearch | data-prepper needs kafka; RAG resources need kagent |
   | 6 | jaeger, agentregistry | jaeger stores in opensearch; agentregistry needs kagent |
   | 7 | integrations (kind) | cross-tier links that point to a LATER tier than their owner |
@@ -705,6 +705,12 @@ Details: [platforms/clickhouse/README.md](../platforms/clickhouse/README.md), [A
 * **Cloud identity of a shared server:** on EKS, every tenant's query runs with the server's Pod Identity. Find the
   setting that keeps it out of tenants' queries, and pin it. An environment variable with a static key simulates it on
   kind.
+* **Also deploy it once from nothing,** not only as an update. Statements that went to two servers in turn failed on an
+  empty cluster, because the second one didn't know the new user yet.
+* **Lose a replica on purpose,** with everything optional switched on. The operator held a new replica out of service,
+  because it couldn't copy the database of an optional integration.
+* **Look for secrets in a clustered statement.** ClickHouse masks them in its logs, but `ON CLUSTER` stored the whole
+  statement in Keeper, where an administrator could read it.
 * **Healthy isn't working.** The custom resources and Argo CD stayed Healthy while every table refused inserts. Ship the
   alerts with the product, and make each important one fire once.
 
@@ -1045,7 +1051,8 @@ product's own manifests**, delivered by the product's ApplicationSet into the
   realm roles can't be set through the CR. List them in the annotation
   `platform.archistrate.dev/service-account-realm-roles: "role-a, role-b"` on the
   product-owned `KeycloakOIDCClient`, and run
-  `scripts/bootstrap/sync-keycloak-realm.sh <env>` once the client exists (also
+  `scripts/bootstrap/sync-keycloak-realm.sh <env>` once the client exists, and again
+  after every change to it, because an update removes the roles (also
   on fresh clusters): it grants the roles idempotently. Example: kagent → `opensearch-rag-reader`
   ([kagent/manifests/keycloak-client.yaml](environments/kind/kagent/manifests/keycloak-client.yaml)).
 - **Keep [platforms/keycloak/README.md](../platforms/keycloak/README.md) current.**

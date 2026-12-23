@@ -12,8 +12,8 @@
 # In-cluster clients use http://polaris.polaris.svc.cluster.local:8181/api/catalog.
 #
 # NETWORK POLICY: default-deny ingress for the namespace, then:
-#   - polaris :8181  <- spark (jobs, Spark Connect), polaris (config Job),
-#                       kgateway-system (edge route)
+#   - polaris :8181  <- spark (jobs, Spark Connect), clickhouse (servers),
+#                       polaris (config Job), kgateway-system (edge route)
 #   - polaris :8182  <- monitoring + the VPC CIDR 10.30.0.0/16 (the agentless
 #                       AMP scraper's ENIs; pod annotations opt in)
 #   - polaris-db :5432 <- polaris server + bootstrap Job, CNPG peers,
@@ -108,6 +108,7 @@ spec:
                 operator: In
                 values:
                   - spark
+                  - clickhouse
                   - polaris
                   - kgateway-system
       ports:

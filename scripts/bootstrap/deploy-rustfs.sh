@@ -42,7 +42,7 @@ NAMESPACE="rustfs"
 VAULT="rustfs-local-vault"
 # IAM users declared in environments/kind/rustfs/manifests/iam.yaml (grants.txt).
 # Only clients that cannot use web identity (STS) have static users.
-IAM_USERS=(polaris clickhouse-backup)
+IAM_USERS=(polaris clickhouse-backup clickhouse-lake)
 
 if [[ "$ENVIRONMENT" != "kind" ]]; then
   echo "==> rustfs [$ENVIRONMENT]: nothing to seed — rustfs is kind-only (dev/prod use AWS S3)."

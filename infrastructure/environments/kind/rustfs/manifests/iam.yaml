@@ -68,6 +68,9 @@ data:
     # ClickHouse native backups (dev/prod: archistrate-<env>-clickhouse-backups).
     # The servers write and read them; the CronJob lists and expires them.
     user:clickhouse-backup           clickhouse-backups        *  rw
+    # ClickHouse s3() (named collection `lake`). Iceberg tables
+    # aren't here: they are read through Polaris, with vended credentials.
+    user:clickhouse-lake             lakehouse  delta/            ro
   dirs.txt: |
     lakehouse warehouse/ delta/ spark-events/ checkpoints/
   # Console administrators (Keycloak realm role rustfs-admin): the built-in
@@ -184,9 +187,9 @@ spec:
                     user="${principal#user:}"
                     [ -s "/users/$user" ] || { echo "no secret key for IAM user $user (vault rustfs-iam-$user-local-vault)"; exit 1; }
                     policy_json "$bucket" "$prefixes" "$access" > /tmp/policy.json
-                    rc admin policy create root "$user-rw" /tmp/policy.json
+                    rc admin policy create root "$user-$access" /tmp/policy.json
                     rc admin user add root "$user" "$(cat "/users/$user")"
-                    rc admin policy attach root "$user-rw" --user "$user"
+                    rc admin policy attach root "$user-$access" --user "$user"
                     ;;
                   *) echo "bad principal: $principal"; exit 1 ;;
                 esac

@@ -11,7 +11,8 @@
 #                          roles polaris-<role> (realm-import.yaml) map to
 #                          PRINCIPAL_ROLE:<role> in the token
 #   principals             named after the Keycloak `preferred_username`:
-#                          service-account-spark (Spark jobs + Spark Connect);
+#                          service-account-spark (Spark jobs + Spark Connect),
+#                          service-account-clickhouse (ClickHouse, read-only);
 #                          human principals are added here per user
 #   catalog roles          catalog-admin / content-writer / content-reader
 #                          + grants, assigned to the principal roles

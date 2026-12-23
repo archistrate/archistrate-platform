@@ -45,6 +45,7 @@ environments/prod/
 | OpenSearch placement | one node per kind worker | dedicated tainted node group `opensearch` (Terraform), 3 dedicated cluster managers + 3 data nodes across 3 AZs, zone awareness |
 | OpenSearch snapshots | none | **S3** (`archistrate-prod-opensearch-snapshots`) via EKS Pod Identity + SM policy (every 6h, 30d) |
 | ClickHouse backups | **S3** stand-in (RustFS), daily | **S3** (`archistrate-prod-clickhouse-backups`, versioned) via EKS Pod Identity, daily, 5 weekly chains |
+| ClickHouse → lake | static key of RustFS user `clickhouse-lake`; Iceberg with credentials vended by Polaris | role `archistrate-prod-clickhouse-lake`, assumed by the servers; Iceberg the same |
 | OpenSearch ServiceAccount-JWT issuer | in-cluster API server (+ anonymous JWKS binding) | the public **EKS OIDC issuer** (placeholder id — see below) |
 | Platform PKI (cert-manager) | 1 replica each | 2 replicas + PDBs |
 

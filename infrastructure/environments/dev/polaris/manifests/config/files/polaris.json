@@ -29,6 +29,12 @@
       "principalRoles": [
         "lakehouse-writer"
       ]
+    },
+    {
+      "name": "service-account-clickhouse",
+      "principalRoles": [
+        "lakehouse-reader"
+      ]
     }
   ],
   "catalogRoles": [

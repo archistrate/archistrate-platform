@@ -26,6 +26,19 @@ spec:
       certificateRefs:
       - name: archistrate-tls
         namespace: kgateway-system
+  # clickhouse-client: TLS passthrough by SNI, on the same port as `https`
+  # (clickhouse/manifests/routes.yaml). The kind host maps no other port for it.
+  - name: clickhouse-native
+    protocol: TLS
+    port: 443
+    hostname: clickhouse-native.kind.archistrate.dev
+    tls:
+      mode: Passthrough
+    allowedRoutes:
+      kinds:
+        - kind: TLSRoute
+      namespaces:
+        from: All
   - name: postgres
     protocol: TCP
     port: 5432

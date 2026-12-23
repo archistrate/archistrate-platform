@@ -18,7 +18,8 @@
 #   grafana-password           SQL user grafana (Grafana's data source)
 #   ex11-markets-password, ex11-markets-ch-sink-password, ex11-markets-console-password
 #                              SQL users of the Kafka lab (workloads 11-kafka-markets)
-#   oidc-client-secret         Keycloak client `clickhouse` (Kafka ingestion)
+#   user-steve-password        personal SQL user (DBeaver, clickhouse-client)
+#   oidc-client-secret         Keycloak client `clickhouse` (Kafka, Polaris)
 #   interserver-password       replication between the servers
 #   management-password        the operator's own SQL user
 #   cluster-secret             distributed queries between the servers
@@ -26,7 +27,7 @@
 #                              with the identity that wrote it
 #   collection-name-salt       NEVER change it while Kafka tables exist: part of
 #                              the name of every Kafka collection, and of the
-#                              backup collection
+#                              backup and lake collections
 #   named-collections-key      NEVER change it: AES key of the named collections
 #                              in Keeper (32 hex characters)
 #
@@ -80,7 +81,7 @@ seed_if_absent() {  # <key> <value>
 
 echo "==> Ensuring ClickHouse vault keys (generated once)..."
 for key in default-password platform-admin-password platform-smoke-password platform-backup-password grafana-password \
-           oidc-client-secret collection-name-salt \
+           user-steve-password oidc-client-secret collection-name-salt \
            ex11-markets-password ex11-markets-ch-sink-password ex11-markets-console-password \
            interserver-password management-password cluster-secret keeper-identity-password; do
   seed_if_absent "$key" "$(openssl rand -hex 24)"

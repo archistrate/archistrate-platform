@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import unittest
+import urllib.parse
 import urllib.error
 
 HERE = pathlib.Path(__file__).resolve()
@@ -71,6 +72,26 @@ class Applying(unittest.TestCase):
         self.assertEqual(len(fake.sql), 1)
         self.assertIn("${secret:app}", str(ctx.exception))
         self.assertNotIn("s3cr", str(ctx.exception))
+
+    def test_waits_for_a_user_that_the_other_server_does_not_know_yet(self):
+        class Lagging(FakeServer):
+            def __init__(self, lag):
+                super().__init__()
+                self.lag = lag
+
+            def __call__(self, req, timeout):
+                sql = req.data.decode()
+                if sql.startswith("ALTER USER") and self.sql.count(sql) < self.lag:
+                    self.sql.append(sql)
+                    raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(
+                        b"Code: 192. DB::Exception: There is no user `app` in `user directories`. (UNKNOWN_USER)"))
+                return super().__call__(req, timeout)
+        statements = [("20.sql", "ALTER USER app IDENTIFIED BY 'x'")]
+        fake = Lagging(3)
+        ca.apply(client(fake), statements, {}, delay=0)
+        self.assertEqual(fake.sql.count(statements[0][1]), 4)
+        with self.assertRaisesRegex(ca.AccessError, "UNKNOWN_USER"):
+            ca.apply(client(Lagging(1000)), statements, {}, delay=0)
 
     def test_reports_users_and_roles_that_git_does_not_have(self):
         fake = FakeServer(users=["app", "bob"], roles=["app_owner", "old_role"])
@@ -163,6 +184,57 @@ class KafkaGrants(unittest.TestCase):
             self.assertGreater(len(keys), 5, env.name)
             for key, value in keys:
                 self.assertTrue(value.startswith('{ "@overridable": false, "#text": '), f"{env.name}: {key}")
+
+
+class Lake(unittest.TestCase):
+    """Lake access (manifests/lake/), and the allow list that every address has to be in."""
+
+    def each(self):
+        for payload in PAYLOADS:
+            yield payload.parents[3].name, payload.parents[1]
+
+    def test_the_job_has_its_secret_and_runs_on_each_server(self):
+        for env, manifests in self.each():
+            statements = ca.load_statements(manifests / "lake/job/files")
+            used = {k for _, s in statements for k in ca.PLACEHOLDER.findall(s)}
+            block = (manifests / "lake/external-secrets.yaml").read_text().split("name: clickhouse-lake-job", 1)[1]
+            self.assertEqual(used, set(re.findall(r"secretKey: (\S+)", block)), env)
+            for _, stmt in statements:
+                self.assertNotRegex(stmt, r"(?i)ON CLUSTER", f"{env}: leaves the client secret in Keeper")
+                self.assertRegex(stmt, r"catalog_credential = '\w+:\$\{secret:[\w.-]+\}'", env)
+
+    def test_no_collection_key_can_be_overridden(self):
+        for env, manifests in self.each():
+            text = (manifests / "lake/external-secrets.yaml").read_text()
+            keys = re.findall(r"^ {14}(\w+): (.*)$", text, re.M)
+            self.assertGreater(len(keys), 2, env)
+            for key, value in keys:
+                self.assertTrue(value.startswith('{ "@overridable": false, "#text": '), f"{env}: {key}")
+
+    def test_every_collection_has_a_secret_name_that_the_servers_mask(self):
+        for env, manifests in self.each():
+            values = (manifests.parent / "cluster-values.yaml").read_text()
+            mask = re.compile(re.search(r"regexp: '(.+)'", values).group(1))
+            for name in ("lake", "backups", "kafka_platform_smoke"):
+                self.assertTrue(mask.search(f"s3({name}_{'0a' * 16}, 'x')"), f"{env}: {name}")
+            text = (manifests / "lake/external-secrets.yaml").read_text()
+            self.assertIn('lake_{{ printf "%s/lake" .salt | sha256sum | trunc 32 }}:', text, env)
+
+    def test_every_address_is_in_the_allow_list(self):
+        for env, manifests in self.each():
+            values = (manifests.parent / "cluster-values.yaml").read_text().split("remote_url_allow_hosts:", 1)[1]
+            hosts = set(re.findall(r"^ {12}- (\S+)", values, re.M))
+            urls = [u for f in ("lake/external-secrets.yaml", "backups/external-secrets.yaml", "lake/job/files/lakehouse.sql",
+                                "kafka-integration.yaml") for u in
+                    re.findall(r"""(?:"#text": "|')(https?://[^'"]+)['"]""", (manifests / f).read_text())]
+            self.assertEqual(len(urls), 5, urls)
+            for url in urls:
+                u = urllib.parse.urlsplit(url)
+                port = u.port or {"http": 80, "https": 443}[u.scheme]
+                ok = {f"{u.hostname}:{port}", f"{u.netloc}/{u.path.strip('/')}"}
+                self.assertTrue(ok & hosts, f"{env}: {url} isn't in remote_url_allow_hosts")
+            broker = re.search(r'kafka_broker_list: .*"#text": "([^"]+)"', (manifests / "kafka-integration.yaml").read_text())
+            self.assertIn(broker.group(1), hosts, env)
 
 
 if __name__ == "__main__":

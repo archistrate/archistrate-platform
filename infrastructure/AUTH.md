@@ -203,6 +203,8 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **ClickHouse** → Kafka | ClickHouse servers (Kafka engine) → `internal` listener :9096 | **SASL/OAUTHBEARER**; librdkafka gets the token by client credentials from the public Keycloak URL, through kgateway | `clickhouse-kafka-config` (client secret + Strimzi CA, as a server configuration file) and `clickhouse-oidc-client` in `keycloak`, both from the same vault key via ESO | KafkaUser `clickhouse` ACLs (one identity, the sum of all grants) **and** one named collection per grant, with fixed topics (§4.13); `networkPolicyPeers`: the server pods | `clickhouse` (SERVICE_ACCOUNT) |
 | **ClickHouse** internal | servers ↔ servers, servers → Keeper, operator → servers | shared secrets: interserver password (HTTPS), Keeper identity (TLS), cluster secret and operator user (**plaintext** 9001/9002, §7) | `clickhouse-cluster-secrets` via ESO | **NetworkPolicies** `clickhouse-servers`, `clickhouse-keepers`: the servers, the Keepers and the operator's pods in `clickhouse-system` only | — |
 | **ClickHouse** backups | servers → S3 (`BACKUP`/`RESTORE`); CronJob `clickhouse-backup` → S3 (list, manifest, expiry) and ClickHouse :8443 | kind: **static key** of IAM user `clickhouse-backup` (§4.12). dev/prod: EKS Pod Identity, ServiceAccounts `clickhouse` and `clickhouse-backup` | `clickhouse-backup-config` (a file in the servers' `conf.d`), `clickhouse-backup-job`, `clickhouse-backup-user` via ESO | The bucket only. In SQL: user `platform_backup` (can back up, can't read tables) and a named collection (§4.13) | — |
+| **ClickHouse** → data lake | servers → Polaris :8181 (Iceberg catalog), S3 | Polaris: **Keycloak token** (client `clickhouse`, client credentials from the public URL); then S3 credentials that Polaris vends for one table. `s3()`: kind a **static key** of IAM user `clickhouse-lake` (§4.12), dev/prod a role that the servers assume | `clickhouse-lake-config` (a file in the servers' `conf.d`), `clickhouse-lake-job` via ESO | Read-only everywhere: Polaris role `lakehouse-reader`, IAM on `delta/` only. In SQL: grants per Iceberg namespace, and a named collection (§4.13) | — |
+| Desktop SQL clients → **ClickHouse** | DBeaver → `https://clickhouse.<domain>`; `clickhouse-client` → `clickhouse-native.<domain>:443` (TLS passthrough) | personal **SQL user + password**, not SSO | `clickhouse-access-passwords` via ESO | kgateway routes only `/` and `/ping`. `default` is refused. Every other SQL user can sign in this way, so passwords are generated (192 bits) | — |
 | **Grafana → ClickHouse** | Grafana's data source → `clickhouse.clickhouse.svc:9440`, platform CA | SQL user `grafana` + password, **shared** by everyone in the organization | `clickhouse-user-grafana` → `monitoring/clickhouse-grafana-user` via ESO; the Job `clickhouse-grafana` stores it in Grafana | Role `clickhouse_reader`; Grafana's organization `ClickHouse` decides who may use it (§3.8); **NetworkPolicy** `clickhouse-clients` admits only Grafana's pods from `monitoring` | — |
 | **Polaris** admin | config Job / break-glass → management API | **Internal** Polaris token (mixed auth): root principal client credentials, `Polaris-Realm: POLARIS` | `polaris-root-credentials` via ESO (`polaris-local-vault` → AWS SM `archistrate-<env>/polaris`); token-broker RSA pair `polaris-token-broker` | `service_admin` (root) | — |
 | **Polaris** REST (users/engines) | Anyone with a realm token → `polaris.<host>/api/{catalog,management}` | Keycloak JWT (as Spark above); unauthenticated → 401 | Caller's token | Principal must exist in Polaris + realm roles `polaris-lakehouse-{admin,writer,reader}`; **NetworkPolicy** :8181 from `spark`, `polaris`, `kgateway-system` | (caller's client) |
@@ -1020,6 +1022,7 @@ come from changes.
 | --- | --- | --- |
 | CNPG Barman backups (every app-owned DB), Agent Substrate, OpenSearch snapshots, Spark drivers/executors, Spark History Server, Argo Workflows (artifacts, archived logs) | Web identity | Default. (OpenSearch uses repository-s3's own IRSA settings instead of the policy: role in the keystore, token file in `opensearch.yml`.) Argo: workflow pods read/write, `argo-server` read-only, as in dev/prod; a template under another ServiceAccount needs its own opt-in. |
 | ClickHouse backups | **Static key** (`user:clickhouse-backup`) | ClickHouse's S3 client asks for tokens only at AWS's own STS address (ADR 0009), so it can't use RustFS's. dev/prod: Pod Identity. |
+| ClickHouse `s3()` on the lake | **Static key** (`user:clickhouse-lake`, read-only, `delta/` only) | The same reason. dev/prod: the servers' role assumes a read-only role, because ClickHouse refuses the servers' own identity in users' queries. |
 | Polaris (lakehouse catalog) | **Static key** (`user:polaris`) | Polaris vends per-table credentials by calling STS `AssumeRole` with a narrowing session policy. AWS lets a Pod Identity role do that (role chaining); RustFS allows `AssumeRole` only for a **permanent** user (verified), so on kind Polaris needs one. dev/prod: Pod Identity. |
 
 A static key on kind is still least-privilege: one IAM user per consumer, its
@@ -1040,6 +1043,11 @@ applications. The **named collections** in
 
 - **Every key is locked** (`"@overridable": false`), nested ones too. Otherwise a
   user could read another topic, or send the token or secret to a host of their own.
+
+The same client is ClickHouse's identity at **Polaris** (principal
+`service-account-clickhouse`, role `lakehouse-reader`). It may read every Iceberg
+namespace, so ClickHouse's own grants decide who sees which
+([10-platform.sql](environments/kind/clickhouse/manifests/access/files/10-platform.sql)).
 
 ## 5. Platform & infrastructure auth
 

@@ -13,7 +13,7 @@
 #      role is SQL in manifests/access/.
 #   4. TLS 1.2 or newer, also for the servers' own outgoing connections.
 #   5. Named collections with credentials: optional Secrets, one per integration
-#      (kafka-integration.yaml, backups/), in conf.d. ClickHouse merges conf.d like
+#      (kafka-integration.yaml, backups/, lake/), in conf.d. ClickHouse merges conf.d like
 #      config.d, where the operator's own files are; the CRD allows only one extra
 #      mount there. The servers start without the Secrets, and load a new or
 #      changed one within about 2 minutes, without a restart.
@@ -68,6 +68,7 @@ clickhouse:
             sources:
               - secret: { name: clickhouse-kafka-config, optional: true }
               - secret: { name: clickhouse-backup-config, optional: true }
+              - secret: { name: clickhouse-lake-config, optional: true }
     containerTemplate:
       image:
         tag: "26.8.73.10"
@@ -126,13 +127,27 @@ clickhouse:
           client:
             disableProtocols: "sslv2,sslv3,tlsv1,tlsv1_1"
         # The names of the collections are generated (kafka-integration.yaml,
-        # backups/), and ClickHouse logs them. This masks the server log and
-        # system.query_log; C.4 adds `lake`.
+        # backups/, lake/), and ClickHouse logs them. This masks the server log and
+        # system.query_log.
         query_masking_rules:
           rule:
             name: collection names
-            regexp: '\b(backups|kafka_\w+?)_[0-9a-f]{32}\b'
+            regexp: '\b(backups|lake|kafka_\w+?)_[0-9a-f]{32}\b'
             replace: '\1_***'
+        # Where queries and tables may connect to: s3(), url(), remote(), Kafka
+        # tables, the lake catalog. Everything else is refused, for every user.
+        # s3_bucket allows one bucket, and not the rest of its host.
+        remote_url_allow_hosts:
+          host:
+            - iam.dev.example.com:443 # tokens (Kafka, Polaris)
+            - polaris.polaris.svc.cluster.local:8181
+            - kafka-kafka-bootstrap.kafka.svc.cluster.local:9096
+          # Both names of S3: Iceberg tables have s3:// addresses, which ClickHouse
+          # turns into the global one.
+          s3_bucket:
+            - s3.us-east-1.amazonaws.com/archistrate-dev-spark-lakehouse
+            - s3.amazonaws.com/archistrate-dev-spark-lakehouse
+            - s3.us-east-1.amazonaws.com/archistrate-dev-clickhouse-backups
         # Sized for the 4Gi limit; Phase D measures and corrects it.
         max_server_memory_usage_to_ram_ratio: 0.8
         # Default 16: a backup would take the whole memory (backup-job/).
@@ -142,6 +157,11 @@ clickhouse:
         index_mark_cache_size: 134217728
         uncompressed_cache_size: 0
       extraUsersConfig:
+        profiles:
+          default:
+            # For the database `lakehouse` (manifests/lake/). The operator copies it to
+            # a joining replica, and that replica gets no traffic until it succeeds.
+            allow_database_iceberg: 1
         users:
           default:
             networks:

@@ -46,6 +46,8 @@ KIND_HOSTNAMES=(
     "jaeger.$KIND_DOMAIN"
     "rustfs.$KIND_DOMAIN"
     "agentregistry.$KIND_DOMAIN"
+    "clickhouse.$KIND_DOMAIN"
+    "clickhouse-native.$KIND_DOMAIN"
     "kafka.$KIND_DOMAIN"
     "kafka-broker-0.$KIND_DOMAIN"
     "kafka-broker-1.$KIND_DOMAIN"

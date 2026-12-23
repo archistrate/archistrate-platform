@@ -35,8 +35,8 @@ they use real S3 buckets (Terraform `modules/platform`) with EKS Pod Identity.
 >   rejected. No keys exist.
 > - **Static IAM users only where STS cannot work.** Polaris needs `AssumeRole`
 >   to vend table-scoped credentials, and RustFS allows that only for permanent
->   users. ClickHouse's S3 client ignores a custom STS address. These two are the
->   only static users. For the two models explained, see
+>   users. ClickHouse's S3 client ignores a custom STS address (two users: backups,
+>   lake). These are the only static users. For the two models explained, see
 >   [AUTH.md §4.12](../../infrastructure/AUTH.md#412-workloads--object-storage--static-keys-vs-web-identity).
 >   Each gets a least-privilege user, with its key in its own vault Secret
 >   `rustfs-iam-<user>-local-vault`. The consumer's ESO identity may `get`
@@ -75,6 +75,7 @@ they use real S3 buckets (Terraform `modules/platform`) with EKS Pod Identity.
 | `sa:spark:spark-history-server` | `lakehouse` (`spark-events/`, read + delete) | Spark History Server | same, Pod Identity |
 | `user:polaris` | `lakehouse` | Polaris: Iceberg metadata + vended table-scoped credentials (`AssumeRole` + session policy) | Polaris pod role → catalog role |
 | `user:clickhouse-backup` | `clickhouse-backups` | ClickHouse servers (native backups) and the CronJob that expires them ([platforms/clickhouse §10](../clickhouse/README.md#10-backups-and-restore)) | `archistrate-<env>-clickhouse-backups`, Pod Identity |
+| `user:clickhouse-lake` | `lakehouse` (`delta/`, read-only) | ClickHouse `s3()` ([platforms/clickhouse §13](../clickhouse/README.md#13-query-the-data-lake)). Iceberg tables aren't included: they go through Polaris | `archistrate-<env>-spark-lakehouse`, a role that the servers' Pod Identity role assumes |
 | `sa:argo-workflows-system:argo-workflows` | `argo-workflows-artifacts` | Argo Workflows pods (`init`/`wait` executors): artifacts + archived logs | `archistrate-<env>-argo-workflows-artifacts`, Pod Identity (workflow role) |
 | `sa:argo-workflows-system:argo-workflows-server` | `argo-workflows-artifacts` (read-only) | Argo Server: UI artifact + archived-log reads | same, Pod Identity (server role, read-only) |
 | `sa:ex-11-kafka-markets:{lake-sink,spark,kafka-console}` | `ex-11-kafka-markets` | Application namespace ([ADR 0010](../../docs/adr/0010-data-plane-grants-for-application-namespaces.md)): the workloads Kafka lab. The opt-in and allow-list are here; the bucket and policies are created and deleted by the example (`examples/_lib/rustfs.sh`), not `grants.txt` | (examples are kind-only) |
