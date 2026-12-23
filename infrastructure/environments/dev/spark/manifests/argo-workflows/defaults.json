@@ -52,6 +52,7 @@
       "spark.sql.catalog.lakehouse.oauth2-server-uri": "https://iam.dev.example.com/realms/platform/protocol/openid-connect/token",
       "spark.sql.catalog.lakehouse.scope": "microprofile-jwt",
       "spark.sql.catalog.lakehouse.token-refresh-enabled": "true",
+      "spark.sql.catalog.lakehouse.token-exchange-enabled": "false",
       "spark.sql.catalog.lakehouse.rest-metrics-reporting-enabled": "false",
       "spark.redaction.regex": "(?i)secret|password|token|access[.]?key|credential",
       "spark.sql.redaction.options.regex": "(?i)url|jaas|password|secret|token|credential",

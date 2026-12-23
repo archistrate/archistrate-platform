@@ -155,9 +155,17 @@ History Server SSO via oauth2-proxy (`spark-history-viewer`); Spark Connect JWT
 authenticate to Polaris and Kafka as the `spark` service account (secret
 injected from `spark-platform-credentials` via `SPARK_SUBMIT_OPTS`, never in a
 CR); S3 via Pod Identity (Spark, History Server) and Polaris-vended
-credentials (Iceberg); default-deny NetworkPolicies.
+credentials (Iceberg); credentials (Iceberg); default-deny NetworkPolicies.
 
-### Observability
+**Renewing the Polaris token.** Keycloak access tokens live 5 minutes. Iceberg
+renews its token in the background (`token-refresh-enabled`), by default with a
+token exchange (RFC 8693). Keycloak refuses that for the `spark` client, and the
+first commit after the token expired fails with `NotAuthorizedException`. So
+every catalog configuration also sets `token-exchange-enabled: "false"`: Iceberg
+then asks for a new token with the client credentials. Set both properties in
+your own SparkApplications too. `validate-helm.sh` fails if a file under
+`environments/` sets one without the other.
+
 
 - **Spark UI** of every app (running or finished): the History Server.
 - **Grafana** (monitoring tier, sidecar-loaded ConfigMaps, all envs): *Spark / Applications*
@@ -239,6 +247,12 @@ lab) is the same pattern plus the other data tiers' grants; see
 
 - **Smoke test**:
   `argo submit -n argo-workflows-system --from workflowtemplate/spark-platform-smoke --watch`.
+- **Token renewal** (about 25 minutes; after a change to the catalog settings or an
+  upgrade of Spark, Iceberg, Polaris or Keycloak): `scripts/spark/check-token-renewal.sh`.
+  One driver commits to an Iceberg table, and again after 6 and 11 minutes, through
+  `spark-submit` and then through Spark Connect. The smoke test is too short to see
+  a broken renewal. On kind it starts a Spark Connect server for the check and
+  removes it.
 - **Why did a job fail?** The step log prints the state history and the driver
   log tail; `kubectl -n spark get sparkapp <name> -o yaml`
   (`status.previousAttemptSummary` for restarts). Failed drivers are retained
@@ -294,6 +308,10 @@ checksums, class loading, S3A init, Delta + Iceberg end to end against a local
 Polaris). Dev/prod manifests pass server-side dry-run against the live CRD
 schemas; Terraform validates.
 
+**Token renewal** (kind, 2026-12-23, `check-token-renewal.sh`): before the fix the
+second commit failed after 6 minutes, through `spark-submit` and through Spark
+Connect; with it, commits after 6 and 11 minutes succeed from the same driver.
+
 **Not yet verified**: EKS (S3 + Pod Identity + vended credentials, Spot
 decommissioning, AMP scraping) — needs the first dev apply; the shared
 lakehouse on RustFS (S3A web identity, Polaris vending through RustFS STS) —
@@ -313,6 +331,7 @@ infrastructure/
   environments/<env>/applicationsets/<env>-spark.yaml
 scripts/bootstrap/deploy-spark.sh        kind vault seeder (+ /etc/hosts)
 scripts/spark/spark-connect-token.sh     device-flow token for Spark Connect
+scripts/spark/check-token-renewal.sh     long-running commits past the token's lifetime
 ```
 
 ## 9. Deploy (kind)

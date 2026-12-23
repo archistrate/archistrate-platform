@@ -491,7 +491,8 @@ not a single version — always move it as a set:
    per env.
 3. **After deploy**: `argo submit --from workflowtemplate/spark-platform-smoke
    --watch` in each environment (SparkPi + Iceberg/Delta via Polaris); for
-   Kafka, `spark-kafka-to-lakehouse`.
+   Kafka, `spark-kafka-to-lakehouse`. Then `scripts/spark/check-token-renewal.sh`
+   (about 25 minutes): jobs that outlive their Polaris token still commit.
 4. **Kubernetes floor**: the operator chart requires 1.34+ — keep EKS
    (`kubernetes_version`, Terraform) and the kind node image at or above it.
 

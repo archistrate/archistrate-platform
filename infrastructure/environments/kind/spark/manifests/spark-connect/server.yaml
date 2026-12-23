@@ -89,7 +89,11 @@ spec:
     spark.sql.catalog.lakehouse.warehouse: lakehouse
     spark.sql.catalog.lakehouse.oauth2-server-uri: http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/token
     spark.sql.catalog.lakehouse.scope: microprofile-jwt
+    # Renew the 5-minute Keycloak token with the client credentials. Iceberg's default,
+    # a token exchange, is refused for this client: commits then fail once the first
+    # token has expired. Check: scripts/spark/check-token-renewal.sh
     spark.sql.catalog.lakehouse.token-refresh-enabled: "true"
+    spark.sql.catalog.lakehouse.token-exchange-enabled: "false"
     spark.sql.catalog.lakehouse.rest-metrics-reporting-enabled: "false"
     spark.sql.catalog.lakehouse.header.X-Iceberg-Access-Delegation: vended-credentials
     spark.redaction.regex: (?i)secret|password|token|access[.]?key|credential

@@ -9,7 +9,8 @@
 # syntactically valid YAML. The custom resources rendered by operator companion
 # charts (CR_CHARTS) are then checked against the CRDs of the operator chart
 # vendored next to them, with unknown fields rejected (needs kubeconform + jq;
-# skipped with a notice when they are missing, an error in CI).
+# skipped with a notice when they are missing, an error in CI). Last, every Iceberg
+# REST catalog has to renew its token in a way Keycloak accepts.
 #
 # This is the same check the helm-validate GitHub workflow runs, so you can
 # reproduce CI locally.
@@ -151,6 +152,27 @@ else
     rm -rf "$schemas"
   done
 fi
+
+echo
+echo "=== 4) Iceberg REST catalogs: how they renew their token ==="
+# token-refresh-enabled alone renews by token exchange, which Keycloak refuses:
+# jobs die once their first token expires (platforms/spark/README.md). Each catalog
+# that sets it also needs token-exchange-enabled=false, in the same file.
+catalogs_with() { # <property> <value regex> <file>
+  { grep -oE "^[[:space:]]*\"?spark\.sql\.catalog\.[^.\"[:space:]]+\.$1\"?:[[:space:]]*\"?($2)\"?[[:space:],]*(#.*)?$" "$3" || true; } \
+    | sed -E 's/.*spark\.sql\.catalog\.([^.]+)\..*/\1/' | sort -u
+}
+for env in "${environments[@]}"; do
+  while IFS= read -r f; do
+    refresh="$(catalogs_with token-refresh-enabled '.*' "$f")"
+    no_exchange="$(catalogs_with token-exchange-enabled false "$f")"
+    if [[ "$refresh" == "$no_exchange" ]]; then
+      echo "  ok   ${f#$REPO_ROOT/}"
+    else
+      echo "  FAIL ${f#$REPO_ROOT/}: set token-refresh-enabled and token-exchange-enabled=false together"; rc=1
+    fi
+  done < <(grep -rlE '^[^#]*token-(refresh|exchange)-enabled' "$ENVS/$env" | sort)
+done
 
 echo
 if [[ "$rc" -eq 0 ]]; then echo "ALL CHECKS PASSED"; else echo "VALIDATION FAILURES (see above)"; fi
