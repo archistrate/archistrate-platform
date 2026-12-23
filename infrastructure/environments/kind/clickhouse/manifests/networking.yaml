@@ -93,6 +93,7 @@ spec:
                 operator: In
                 values:
                   - kgateway-system
+                  - ex-11-kafka-markets
         # Platform Jobs in this namespace (access Job, checks).
         - podSelector:
             matchLabels:

@@ -6,6 +6,7 @@
 #                           clickhouse_admin and clickhouse_reader
 #   20-platform-smoke.sql   database, owner role and user of the platform's own
 #                           smoke test, and the TEMPLATE for a consumer
+#   30-ex11-markets.sql     the Kafka lab (workloads example 11-kafka-markets)
 # A new consumer is one more file here, its password in external-secrets.yaml and
 # its namespace in networking.yaml (platforms/clickhouse/README.md).
 # ---------------------------------------------------------------------------
@@ -24,3 +25,4 @@ configMapGenerator:
     files:
       - files/10-platform.sql
       - files/20-platform-smoke.sql
+      - files/30-ex11-markets.sql

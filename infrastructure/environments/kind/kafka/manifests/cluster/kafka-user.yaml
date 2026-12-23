@@ -138,6 +138,14 @@ spec:
           - Read
           - Write
           - Describe
+      # The Kafka lab's trades (workloads example 11-kafka-markets, Step K.7).
+      - resource:
+          type: topic
+          name: ex11.markets.trades.v1
+          patternType: literal
+        operations:
+          - Read
+          - Describe
       - resource:
           type: group
           name: clickhouse.
