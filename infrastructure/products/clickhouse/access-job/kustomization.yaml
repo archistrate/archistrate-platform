@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# clickhouse-access: environment-agnostic Kustomize BASE (products/: shared by
+# kind/dev/prod). Each environment overlay
+# (environments/<env>/clickhouse/manifests/access/) supplies its SQL
+# (files/*.sql, configMapGenerator behavior: merge) and pins the mirrored python
+# image. Content-hash suffixes on both ConfigMaps change the Job spec whenever
+# the script or the SQL changes.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: clickhouse
+resources:
+  - job.yaml
+configMapGenerator:
+  - name: clickhouse-access-script
+    files:
+      - clickhouse_access.py
+  - name: clickhouse-access-sql
+    literals: []

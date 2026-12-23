@@ -1,0 +1,79 @@
+# ---------------------------------------------------------------------------
+# clickhouse-access: ClickHouse users, roles, limits and databases as code.
+# Script: clickhouse_access.py (stdlib only; offline tests in tests/). Payload:
+# ConfigMap clickhouse-access-sql, supplied by each environment overlay
+# (environments/<env>/clickhouse/manifests/access/files/*.sql).
+#
+# A TRACKED resource, not a Sync hook, so its result is the element's health:
+# Progressing while it runs, Healthy when complete, Degraded when it fails.
+# Force+Replace re-creates the Job (a re-run) whenever its spec changes; the
+# content-hashed ConfigMap names change it whenever the script or the SQL
+# changes. A changed PASSWORD doesn't: delete the Job, and self-heal re-creates
+# it. Wave 3: after the ClickHouseCluster (wave 2) is Healthy.
+#
+# Signs in as platform_admin over HTTPS and verifies the server against the
+# platform CA. The label clickhouse-client is what networking.yaml admits.
+# ---------------------------------------------------------------------------
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: clickhouse-access
+  labels:
+    app.kubernetes.io/name: clickhouse-access
+    app.kubernetes.io/part-of: clickhouse-platform
+  annotations:
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clickhouse-access
+        app.kubernetes.io/part-of: clickhouse-platform
+        platform.archistrate.dev/clickhouse-client: "true"
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: access
+          image: python:3.13-slim
+          command: ["python3", "/scripts/clickhouse_access.py"]
+          env:
+            - name: CLICKHOUSE_URL
+              value: https://clickhouse.clickhouse.svc.cluster.local:8443
+            - name: CLICKHOUSE_USER
+              valueFrom: { secretKeyRef: { name: clickhouse-platform-admin, key: username } }
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom: { secretKeyRef: { name: clickhouse-platform-admin, key: password } }
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          volumeMounts:
+            - { name: script, mountPath: /scripts, readOnly: true }
+            - { name: sql, mountPath: /sql, readOnly: true }
+            - { name: passwords, mountPath: /secrets, readOnly: true }
+            - { name: ca, mountPath: /ca, readOnly: true }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: script
+          configMap: { name: clickhouse-access-script }
+        - name: sql
+          configMap: { name: clickhouse-access-sql }
+        - name: passwords
+          secret: { secretName: clickhouse-access-passwords, defaultMode: 0440 }
+        - name: ca
+          secret:
+            secretName: clickhouse-server-tls
+            items: [{ key: ca.crt, path: ca.crt }]

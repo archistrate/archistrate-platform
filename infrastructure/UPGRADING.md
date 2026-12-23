@@ -515,9 +515,13 @@ contains the risk, and when to leave for Altinity). Upgrade in this order: **ope
    * Bump `clickhouse-operator` in `images/clickhouse/images.yaml` (`v<chart version>`) and `manager.image.tag` in every
      `operator-values.yaml`.
    * Stay on `v1alpha1` until a release serves `v1alpha2` and documents the migration.
-2. **Keeper, then the servers** (from Step C.2a on). Take a full backup first. Use the newest patch of the LTS line,
-   as the full four-part tag, the same for both images. Never downgrade across a feature release.
-3. **After each step**, run the checks in the product README §4.
+   * Compare the ports in every `clickhouse/manifests/networking.yaml` with `templateNetworkPolicy` in the operator's
+     source: our NetworkPolicies replace the operator's.
+2. **Keeper, then the servers.** Take a full backup first (Step C.2b). Use the newest patch of the LTS line, as the full
+   four-part tag, the same for both images: `images/clickhouse/images.yaml`, then `keeper-values.yaml`, then
+   `cluster-values.yaml`. Never downgrade across a feature release.
+3. **After each step**, run `scripts/clickhouse/check.sh --failover`. It tests every setting that we override, and an
+   operator version can undo one without an error.
 
 ## Special case — Polaris (catalog server + admin tool + metastore schema)
 

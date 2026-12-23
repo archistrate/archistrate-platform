@@ -6,8 +6,9 @@
 # | Image               | Used by                                   | Referenced in              |
 # |---------------------|-------------------------------------------|----------------------------|
 # | clickhouse-operator | operator Deployment (clickhouse-system)   | clickhouse/operator-values |
-# | clickhouse-server   | ClickHouseCluster pods, version-probe Job | cluster values (Step C.2a) |
-# | clickhouse-keeper   | KeeperCluster pods                        | cluster values (Step C.2a) |
+# | clickhouse-server   | ClickHouseCluster pods, version-probe Job | clickhouse/cluster-values  |
+# | clickhouse-keeper   | KeeperCluster pods                        | clickhouse/keeper-values   |
+# | python              | clickhouse-access Job (stdlib only)       | reused (images/opensearch) |
 #
 # VERSIONS (ADR 0009 decisions 1 and 2):
 #   - operator: tag = `v` + the version of BOTH charts in registry.yaml.

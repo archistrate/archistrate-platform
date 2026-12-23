@@ -199,6 +199,8 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Argo Workflows** → Spark | `spark-submit` step (SA `argo-workflows`) → K8s API in `spark` | ServiceAccount token | K8s | `Role argo-workflows-spark-submit` (`sparkapplications` create/get/list/watch/delete, `pods`, `pods/log` get) | — |
 | **Spark operator** → K8s | `spark-system/spark-operator` → watched namespaces | ServiceAccount token | K8s | Chart ClusterRole (pods/services/configmaps/PVCs/HTTPRoutes/…); drivers use the `spark` SA + workload ClusterRole (patched: `deletecollection`) | — |
 | **ClickHouse operator** → K8s | `clickhouse-system/clickhouse-operator-controller-manager` → watched namespaces (`clickhouse`) | ServiceAccount token | K8s | Namespaced Role, Secrets included, in each watched namespace only (chart patch; upstream's choice is a cluster-wide ClusterRole). Its metrics (:8080, HTTPS) need a token with ClusterRole `clickhouse-operator-metrics-reader` | — |
+| **ClickHouse** SQL | Applications, platform Jobs, people → `clickhouse.clickhouse.svc:8443` (HTTPS) / `:9440` (native), platform CA | **SQL user + password** (SHA-256 stored). Open-source ClickHouse can't validate Keycloak tokens; people get SSO through Grafana (Step C.2b) | ESO Secrets in `clickhouse` (`clickhouse-local-vault` → AWS SM `archistrate-<env>/clickhouse`); the access Job sets the passwords | Roles as SQL in Git (`clickhouse/manifests/access/files/`), applied by the `clickhouse-access` Job as `platform_admin`; `default` only inside the pod; **NetworkPolicy** `clickhouse-clients` | — |
+| **ClickHouse** internal | servers ↔ servers, servers → Keeper, operator → servers | shared secrets: interserver password (HTTPS), Keeper identity (TLS), cluster secret and operator user (**plaintext** 9001/9002, §7) | `clickhouse-cluster-secrets` via ESO | **NetworkPolicies** `clickhouse-servers`, `clickhouse-keepers`: the servers, the Keepers and the operator's pods in `clickhouse-system` only | — |
 | **Polaris** admin | config Job / break-glass → management API | **Internal** Polaris token (mixed auth): root principal client credentials, `Polaris-Realm: POLARIS` | `polaris-root-credentials` via ESO (`polaris-local-vault` → AWS SM `archistrate-<env>/polaris`); token-broker RSA pair `polaris-token-broker` | `service_admin` (root) | — |
 | **Polaris** REST (users/engines) | Anyone with a realm token → `polaris.<host>/api/{catalog,management}` | Keycloak JWT (as Spark above); unauthenticated → 401 | Caller's token | Principal must exist in Polaris + realm roles `polaris-lakehouse-{admin,writer,reader}`; **NetworkPolicy** :8181 from `spark`, `polaris`, `kgateway-system` | (caller's client) |
 | **Polaris** → S3 (dev/prod) | Polaris (SA `polaris`) → STS → catalog role | **EKS Pod Identity** → `sts:AssumeRole` of `<prefix>-polaris-lakehouse-catalog` (trusts only the Polaris role) | Terraform | Catalog role rw on the lakehouse bucket; Polaris vends down-scoped session creds per table | — |
@@ -1090,6 +1092,7 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `spark-connect` (`spark`) | Spark Connect :15002 | `kgateway-system` only (the JWT enforcement point) |
 | `spark-kubernetes-operator` (chart, `spark-system`) | operator probes :19091 / metrics :19090 | kubelet / `monitoring` (+ VPC CIDR on EKS) |
 | `default-deny-ingress` + `polaris-server` + `polaris-db` (`polaris`) | Polaris :8181 / :8182, DB :5432 | :8181 from `spark`, `polaris`, `kgateway-system`; :8182 from `monitoring`; DB as §5.2 |
+| `default-deny-ingress` + `clickhouse-clients` + `clickhouse-servers` + `clickhouse-keepers` (`clickhouse`) | ClickHouse :8443 / :9440, internal ports, Keeper | clients: listed namespaces, `kgateway-system`, labelled platform Jobs; :9001/:9009 the servers; :9001/:9002 and Keeper :2281/:9123 the operator's pods in `clickhouse-system`; metrics from Prometheus pods. Replaces the operator's own policies, which admit its label from any namespace |
 | `default-deny-ingress` + `monitoring-intra-namespace` + `grafana` + `grafana-db` (`monitoring`) | Prometheus, Alertmanager, Grafana :3000, DB :5432 | every non-DB pod from `monitoring`; Grafana :3000 also from `kgateway-system`; DB from Grafana, CNPG peers, `cnpg-system` |
 | `prometheus-from-jaeger-query` (`monitoring`, shipped by the jaeger tier) | Prometheus :9090 | jaeger-query pods only (Monitor tab) |
 | `default-deny-ingress` + `jaeger-collector` + `jaeger-query` + `jaeger-oauth2-proxy` (`jaeger`) | OTLP :4317/:4318, UI :16686, proxy :4180, metrics :8888/:8889 | OTLP from `kagent-system`, `kagent`, `ate-system`, `agentgateway`, `kgateway-system`; UI from the proxy only; proxy from `kgateway-system`; metrics from `monitoring` |
@@ -1201,6 +1204,10 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
   any catalog entry. Per-entry/namespace rules need upstream's authorizer hook
   (enterprise) or more CEL on the request path. Its database TLS is not
   verified (sslmode `prefer` over `hostssl`).
+- ClickHouse: the operator's management traffic (:9001, :9002) and distributed
+  queries between the replicas (:9001) are plaintext inside the pod network; the
+  alpha operator can't use TLS there (NetworkPolicy-restricted). SQL users have
+  static passwords, not Keycloak identities.
 - OpenSearch: Keycloak-JWT domain and Dashboards SSO not yet verified on the full
   kind cluster; Dashboards in-cluster hop is HTTP (NetworkPolicy-restricted);
   operator uses basic `admin` (mTLS `operatorClientCert` possible); end-user

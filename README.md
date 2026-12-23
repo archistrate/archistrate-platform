@@ -92,7 +92,7 @@ Where it's going (an event backbone, governance and human-in-the-loop, an agenti
 
 ## Quick start (kind)
 
-Run the whole platform on your own machine (Docker with 29–40 GiB for every tier, less with fewer):
+Run the whole platform on your own machine (Docker with 31–42 GiB for every tier, less with fewer):
 
 ```bash
 kind/scripts/quickstart.sh tiers                 # what each tier costs and needs

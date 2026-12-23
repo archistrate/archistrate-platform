@@ -1,0 +1,94 @@
+# ---------------------------------------------------------------------------
+# clickhouse-cluster chart (kind), KEEPER only: the 3-node ClickHouse Keeper
+# ensemble `clickhouse` (wave 1; ADR 0009 decisions 4, 12 and 13).
+#
+# The same chart renders the servers from cluster-values.yaml one wave later:
+# the operator doesn't make ClickHouse wait for a Keeper quorum, and without one
+# the servers crash.
+#
+# - TLS on both ports that carry data: clients (2281) and Raft (9234). Raft
+#   replicates everything in Keeper, password hashes included, and the operator
+#   leaves it in plaintext (extraConfig below).
+# - Keeper has no users. Who can connect is decided by networking.yaml, and the
+#   servers' nodes are readable only with their identity
+#   (clickhouse-cluster-secrets).
+# - Fields that the operator's webhook would default are written out, so that
+#   Argo CD sees no drift.
+# - Off switch: `replicas: 0`, here only after cluster-values.yaml.
+# ---------------------------------------------------------------------------
+clickhouse:
+  enabled: false
+
+keeper:
+  enabled: true
+  image:
+    repository: ghcr.io/archistrate/images/clickhouse-keeper
+  meta:
+    name: clickhouse
+  spec:
+    clusterDomain: cluster.local
+    replicas: 3
+    # Our own policies replace the operator's (manifests/networking.yaml says why).
+    networkPolicy:
+      policy: Disabled
+    dataVolumeClaimSpec:
+      storageClassName: clickhouse-local-path
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 1Gi
+    podTemplate:
+      # Required anti-affinity: one Keeper per node.
+      nodeHostnameKey: kubernetes.io/hostname
+      volumes:
+        - name: platform-ca
+          secret:
+            secretName: clickhouse-keeper-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
+    containerTemplate:
+      image:
+        tag: "26.8.73.10"
+      imagePullPolicy: IfNotPresent
+      resources:
+        # On arm64 an idle Keeper already holds 175-190 MiB that can't be reclaimed
+        # (115 MiB on amd64): its allocator works with 64 KiB pages there.
+        requests: { cpu: 50m, memory: 256Mi }
+        limits: { cpu: 500m, memory: 384Mi }
+      volumeMounts:
+        - name: platform-ca
+          mountPath: /etc/clickhouse-keeper/platform-ca
+          readOnly: true
+    settings:
+      logger:
+        logToFile: true
+        level: information
+        size: 100M
+        count: 3
+      tls:
+        enabled: true
+        required: true
+        serverCertSecret:
+          name: clickhouse-keeper-tls
+      extraConfig:
+        keeper_server:
+          raft_configuration:
+            secure: true
+          # Keeper keeps recent Raft log entries in memory, by default up to 1 GiB:
+          # more than the container has. At 90 % of its memory limit it refuses
+          # writes, then it is OOM-killed, and a restart loads the same log again
+          # (ADR 0009 "As built", verify). 16 MiB is about 25,000 entries.
+          coordination_settings:
+            latest_logs_cache_size_threshold: 16777216
+            # Read-ahead for a Keeper that catches up, per peer (default 64 MiB).
+            log_readahead_window_bytes: 16777216
+        openSSL:
+          server:
+            disableProtocols: "sslv2,sslv3,tlsv1,tlsv1_1"
+          # For Raft: verify the other Keepers against the platform CA.
+          client:
+            caConfig: /etc/clickhouse-keeper/platform-ca/ca.crt
+            loadDefaultCAFile: false
+            verificationMode: strict
+            disableProtocols: "sslv2,sslv3,tlsv1,tlsv1_1"

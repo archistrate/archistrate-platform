@@ -195,9 +195,12 @@ infrastructure/
           monitoring/         # kind only: PodMonitors + Grafana dashboards
           external-secrets.yaml  keycloak-client.yaml  history-server.yaml
           networking.yaml  argo-workflows-rbac.yaml  kafka-integration.yaml
-      clickhouse/             # ClickHouse operator (clickhouse-system) + shared cluster (clickhouse, from Step C.2a)
+      clickhouse/             # ClickHouse operator (clickhouse-system) + shared cluster (clickhouse)
         operator-values.yaml
+        keeper-values.yaml  cluster-values.yaml   # one chart, rendered twice (Keeper first)
         manifests/
+          certificates.yaml  external-secrets.yaml  networking.yaml
+          access/             # kustomize overlay: files/*.sql (users, roles, limits, databases)
           prereq/             # namespaces, Argo CD RBAC, StorageClass
 ```
 
@@ -357,6 +360,7 @@ Some operators ship **no Helm chart** — only a raw install manifest (CRDs + RB
 
 ```
 products/
+  clickhouse/access-job/    # kustomize BASE: idempotent SQL access Job + script + tests
   keycloak/operator/
   opensearch/config-job/    # kustomize BASE: idempotent REST config Job + script
   polaris/

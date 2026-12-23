@@ -1,0 +1,206 @@
+# ---------------------------------------------------------------------------
+# ClickHouse networking (prod / EKS): the client Service and the NetworkPolicies.
+#
+# Wave 0, before any pod exists: Keeper and the servers are never reachable
+# unprotected, and the access Job (wave 3) needs both the Service and its rule.
+#
+# SERVICE `clickhouse` is what every client uses (8443 HTTPS, 9440 native TLS):
+# never a name the operator generates, so a move to another operator only
+# changes this selector.
+#
+# NETWORK POLICY: default-deny ingress for the namespace, then:
+#
+# | Port             | Traffic                      | From                     |
+# |------------------|------------------------------|--------------------------|
+# | 8443, 9440       | clients (TLS)                | listed namespaces,       |
+# |                  |                              | kgateway, platform Jobs  |
+# | 9009             | interserver (HTTPS)          | the servers              |
+# | 9001             | management, distributed      | the servers, the operator|
+# |                  | queries (PLAINTEXT)          |                          |
+# | 9002             | management (PLAINTEXT)       | the operator             |
+# | 9363             | metrics (PLAINTEXT)          | Prometheus               |
+# | Keeper 2281      | clients (TLS)                | the servers, the operator|
+# | Keeper 9123      | HTTP control (PLAINTEXT)     | the operator             |
+# | Keeper 9234      | Raft (TLS)                   | the Keepers              |
+# | Keeper 9090      | metrics (PLAINTEXT)          | Prometheus               |
+#
+# These replace the operator's own policies (`networkPolicy.policy: Disabled` in
+# keeper-values.yaml and cluster-values.yaml). Its policies admit any pod in ANY
+# namespace that carries the label clickhouse.com/role=operator, and policies are
+# additive, so ours couldn't narrow them. Here the label counts only in
+# `clickhouse-system`. After an operator upgrade, compare the ports with
+# templateNetworkPolicy in its source.
+# Don't put the label `app: clickhouse-*` on these policies: the operator treats
+# a policy with that label as its own.
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clickhouse
+  namespace: clickhouse
+  labels:
+    app.kubernetes.io/part-of: clickhouse-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: clickhouse-clickhouse
+    clickhouse.com/role: clickhouse-server
+  ports:
+    - name: https
+      port: 8443
+      targetPort: 8443
+      protocol: TCP
+      appProtocol: https
+    - name: native-tls
+      port: 9440
+      targetPort: 9440
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: clickhouse
+  labels:
+    app.kubernetes.io/part-of: clickhouse-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# Clients. A new consumer namespace is one more value in the list below
+# (ADR 0010 grant; Step C.3 documents it).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clickhouse-clients
+  namespace: clickhouse
+  labels:
+    app.kubernetes.io/part-of: clickhouse-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: clickhouse-clickhouse
+      clickhouse.com/role: clickhouse-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - kgateway-system
+        # Platform Jobs in this namespace (access Job, checks).
+        - podSelector:
+            matchLabels:
+              platform.archistrate.dev/clickhouse-client: "true"
+      ports:
+        - protocol: TCP
+          port: 8443
+        - protocol: TCP
+          port: 9440
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clickhouse-servers
+  namespace: clickhouse
+  labels:
+    app.kubernetes.io/part-of: clickhouse-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: clickhouse-clickhouse
+      clickhouse.com/role: clickhouse-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: clickhouse-clickhouse
+              clickhouse.com/role: clickhouse-server
+      ports:
+        - protocol: TCP
+          port: 9009
+        - protocol: TCP
+          port: 9001
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: clickhouse-system
+          podSelector:
+            matchLabels:
+              clickhouse.com/role: operator
+      ports:
+        - protocol: TCP
+          port: 9001
+        - protocol: TCP
+          port: 9002
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9363
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clickhouse-keepers
+  namespace: clickhouse
+  labels:
+    app.kubernetes.io/part-of: clickhouse-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: clickhouse-keeper
+      clickhouse.com/role: clickhouse-keeper
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: clickhouse-keeper
+              clickhouse.com/role: clickhouse-keeper
+      ports:
+        - protocol: TCP
+          port: 9234
+    - from:
+        - podSelector:
+            matchLabels:
+              app: clickhouse-clickhouse
+              clickhouse.com/role: clickhouse-server
+      ports:
+        - protocol: TCP
+          port: 2281
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: clickhouse-system
+          podSelector:
+            matchLabels:
+              clickhouse.com/role: operator
+      ports:
+        - protocol: TCP
+          port: 2281
+        - protocol: TCP
+          port: 9123
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9090

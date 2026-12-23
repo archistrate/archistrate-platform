@@ -50,6 +50,7 @@ declare -A CHART_VALUES=(
   ["opensearch-cluster"]="opensearch/cluster-values.yaml"
   ["spark-kubernetes-operator"]="spark/operator-values.yaml"
   ["clickhouse-operator"]="clickhouse/operator-values.yaml"
+  ["clickhouse-cluster"]="clickhouse/keeper-values.yaml clickhouse/cluster-values.yaml"
   ["polaris"]="polaris/polaris-values.yaml"
   ["substrate-podcert"]="substrate/podcert-values.yaml"
   ["substrate-atelet"]="substrate/atelet-values.yaml"

@@ -1,0 +1,129 @@
+# ---------------------------------------------------------------------------
+# clickhouse-cluster chart (prod / EKS), SERVERS only: the platform-shared cluster
+# `clickhouse`, 1 shard x 2 replicas (wave 2; ADR 0009 decisions 3-5 and 12).
+# Keeper comes from keeper-values.yaml one wave earlier.
+#
+# Overrides of what the operator generates. Re-check each one after an operator
+# upgrade (scripts/clickhouse/check.sh):
+#   1. Interserver traffic (9009) over HTTPS. `tls.required` closes 8123 and
+#      9000 only, and replicated parts would cross the network in plaintext.
+#      The liveness probe has to follow.
+#   2. `default` is limited to the pod itself. The operator gives it GRANT ALL.
+#   3. platform_admin, for the access Job and break-glass. Every other user and
+#      role is SQL in manifests/access/.
+#   4. TLS 1.2 or newer, also for the servers' own outgoing connections.
+# 9001 and 9002 (management, plaintext) can't be closed: the operator connects
+# to them. networking.yaml limits them to the servers and the operator.
+#
+# - A password in the environment is read at start only: after a rotation,
+#   restart the pods one at a time (README "Rotate a password").
+# - Fields that the operator's webhook would default are written out, so that
+#   Argo CD sees no drift.
+# - The operator creates a PDB (minAvailable 1).
+# - Off switch: `replicas: 0`; the volumes stay.
+# ---------------------------------------------------------------------------
+keeper:
+  enabled: false
+
+clickhouse:
+  enabled: true
+  image:
+    repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/clickhouse-server
+  meta:
+    name: clickhouse
+  spec:
+    clusterDomain: cluster.local
+    shards: 1
+    replicas: 2
+    keeperClusterRef:
+      name: clickhouse
+    # Ours, so that it outlives the ClickHouseCluster (external-secrets.yaml).
+    externalSecret:
+      name: clickhouse-cluster-secrets
+      policy: Observe
+    # Our own policies replace the operator's (manifests/networking.yaml says why).
+    networkPolicy:
+      policy: Disabled
+    dataVolumeClaimSpec:
+      storageClassName: clickhouse-gp3-retain
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 200Gi
+    podTemplate:
+      # One replica per zone (a spread constraint) and per node (required
+      # anti-affinity).
+      topologyZoneKey: topology.kubernetes.io/zone
+      nodeHostnameKey: kubernetes.io/hostname
+    containerTemplate:
+      image:
+        tag: "26.8.73.10"
+      imagePullPolicy: IfNotPresent
+      resources:
+        requests: { cpu: "2", memory: 16Gi }
+        limits: { cpu: "4", memory: 16Gi }
+      env:
+        - name: PLATFORM_ADMIN_PASSWORD_SHA256
+          valueFrom:
+            secretKeyRef:
+              name: clickhouse-server-users
+              key: platform-admin-password-sha256
+      # The operator's probe, over HTTPS because of override 1.
+      livenessProbe:
+        httpGet:
+          path: /ping
+          port: 9009
+          scheme: HTTPS
+        initialDelaySeconds: 60
+        periodSeconds: 5
+        timeoutSeconds: 10
+        failureThreshold: 10
+        successThreshold: 1
+    settings:
+      enableDatabaseSync: true
+      systemLogsTTLDays: 30
+      logger:
+        logToFile: true
+        level: information
+        size: 100M
+        count: 3
+      defaultUserPassword:
+        passwordType: password
+        secret:
+          name: clickhouse-server-users
+          key: default-password
+      tls:
+        enabled: true
+        required: true
+        serverCertSecret:
+          name: clickhouse-server-tls
+        caBundle:
+          name: clickhouse-server-tls
+          key: ca.crt
+      extraConfig:
+        interserver_http_port: { "@remove": "1" }
+        interserver_https_port: 9009
+        openSSL:
+          server:
+            disableProtocols: "sslv2,sslv3,tlsv1,tlsv1_1"
+          client:
+            disableProtocols: "sslv2,sslv3,tlsv1,tlsv1_1"
+        # Sized for the 16Gi limit; Phase D measures and corrects it.
+        max_server_memory_usage_to_ram_ratio: 0.8
+        mark_cache_size: 2147483648
+        index_mark_cache_size: 536870912
+        uncompressed_cache_size: 0
+      extraUsersConfig:
+        users:
+          default:
+            networks:
+              ip: ["::1", "127.0.0.1"]
+          platform_admin:
+            password_sha256_hex:
+              - "@from_env": PLATFORM_ADMIN_PASSWORD_SHA256
+                "@hide_in_preprocessed": true
+            profile: default
+            quota: default
+            grants:
+              query:
+                - "GRANT ALL ON *.* WITH GRANT OPTION"

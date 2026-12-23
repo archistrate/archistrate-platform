@@ -1,0 +1,76 @@
+# ---------------------------------------------------------------------------
+# ClickHouse certificates (prod / EKS), issued by the ClusterIssuer
+# `platform-internal-ca`. Wave 0: Keeper (wave 1) and the servers (wave 2)
+# mount them, and RollingSync waits until both Certificates are Ready.
+#
+# | Secret                | Used for                                          |
+# |-----------------------|---------------------------------------------------|
+# | clickhouse-server-tls | HTTPS 8443, native 9440, interserver HTTPS 9009   |
+# | clickhouse-keeper-tls | Keeper clients 2281, Raft between the Keepers 9234 |
+#
+# ca.crt in each Secret is the platform CA: it is what the servers and Keepers
+# verify their peers with. Renewal: platforms/clickhouse/README.md.
+# ---------------------------------------------------------------------------
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: clickhouse-server
+  namespace: clickhouse
+spec:
+  secretName: clickhouse-server-tls
+  commonName: clickhouse
+  duration: 2160h # 90d
+  renewBefore: 720h # 30d
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  dnsNames:
+    # Our Service (networking.yaml): the only name clients use.
+    - clickhouse
+    - clickhouse.clickhouse
+    - clickhouse.clickhouse.svc
+    - clickhouse.clickhouse.svc.cluster.local
+    # Per-replica names: headless (one replica, for checks) and the operator's
+    # internal Services (interserver traffic).
+    - "*.clickhouse-clickhouse-headless.clickhouse.svc.cluster.local"
+    - "*.clickhouse.svc.cluster.local"
+    # TLS passthrough through kgateway (Step C.4).
+    - clickhouse-native.example.com
+    - localhost
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: clickhouse-keeper
+  namespace: clickhouse
+spec:
+  secretName: clickhouse-keeper-tls
+  commonName: clickhouse-keeper
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+    - client auth
+  dnsNames:
+    - "*.clickhouse-keeper-headless.clickhouse.svc.cluster.local"
+    - localhost
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca

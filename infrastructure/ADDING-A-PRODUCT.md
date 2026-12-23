@@ -157,7 +157,7 @@ alternative.
   | 1 | keycloak | identity for every product |
   | 2 | monitoring, kafka, agentgateway | Prometheus CRDs before any tier that ships monitors (Argo CD renders them only if the CRDs exist and never re-renders); agentgateway CRDs for later tiers |
   | 3 | argo-workflows, substrate, polaris | |
-  | 4 | kagent, spark, clickhouse | kagent needs substrate; spark needs kafka, polaris, argo-workflows; clickhouse (from Step C.2a on) needs keycloak, monitoring, kafka, polaris |
+  | 4 | kagent, spark, clickhouse | kagent needs substrate; spark needs kafka, polaris, argo-workflows; clickhouse (from Step C.2b on) needs keycloak, monitoring, kafka, polaris |
   | 5 | opensearch | data-prepper needs kafka; RAG resources need kagent |
   | 6 | jaeger, agentregistry | jaeger stores in opensearch; agentregistry needs kagent |
   | 7 | integrations (kind) | cross-tier links that point to a LATER tier than their owner |

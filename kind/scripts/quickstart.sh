@@ -58,7 +58,7 @@ tier_mib() {
     case "$1" in
         kafka) echo 4600 ;; opensearch) echo 4100 ;; monitoring) echo 2000 ;;
         substrate) echo 600 ;; spark) echo 500 ;; polaris) echo 400 ;;
-        argo-workflows | kagent) echo 300 ;; *) echo 100 ;;
+        clickhouse) echo 1100 ;; argo-workflows | kagent) echo 300 ;; *) echo 100 ;;
     esac
 }
 tier_needs() {
@@ -84,7 +84,7 @@ tier_desc() {
         substrate) echo "Agent Substrate (runs kagent agents)" ;;
         kagent) echo "kagent (agents, UI)" ;;
         spark) echo "Spark operator + History Server" ;;
-        clickhouse) echo "ClickHouse operator (alpha); no cluster yet" ;;
+        clickhouse) echo "ClickHouse (analytics SQL; alpha operator)" ;;
         opensearch) echo "OpenSearch + Dashboards (RAG, traces)" ;;
         jaeger) echo "Jaeger tracing UI" ;;
         agentregistry) echo "Agent Registry" ;;

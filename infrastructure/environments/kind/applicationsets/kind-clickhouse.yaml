@@ -11,15 +11,23 @@
 #                      StorageClass clickhouse-local-path
 #   wave  0  operator  clickhouse-operator chart (CRDs ClickHouseCluster and
 #                      KeeperCluster, operator, webhooks, per-namespace RBAC)
+#   wave  0  certificates, secrets, networking (client Service + NetworkPolicies:
+#                      before any pod exists, and the access Job needs both)
+#   wave  1  keeper    KeeperCluster clickhouse, 3 nodes (clickhouse-cluster chart,
+#                      servers off). The servers crash without a quorum
+#   wave  2  cluster   ClickHouseCluster clickhouse, 1 shard x 2 replicas (same
+#                      chart, Keeper off)
+#   wave  3  access    clickhouse-access Job: users, roles, limits, databases
+#                      (kustomize over products/clickhouse/access-job)
 #
-# The operator creates no cluster by itself. Still to come (ADR 0009 decision
-# 13): certificates + secrets (0), Keeper (1), the ClickHouse cluster (2), the
-# access Job (3), networking, backups, monitoring + Grafana (4), and the
-# optional lake and Kafka elements (5).
+# Still to come (ADR 0009 decision 13): backups, monitoring + Grafana (4), and
+# the optional lake and Kafka elements (5).
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
-#   - kind-cert-manager.yaml: ClusterIssuer platform-internal-ca (webhook and
-#     metrics certificates)
+#   - kind-cert-manager.yaml: ClusterIssuer platform-internal-ca (every
+#     certificate of the tier)
+#   - kind-shared-infra.yaml: External Secrets. The kind vault
+#     clickhouse-local-vault is seeded by scripts/bootstrap/deploy-clickhouse.sh
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
 # either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
@@ -49,6 +57,9 @@ spec:
       steps:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
   generators:
     - list:
         elements:
@@ -74,6 +85,74 @@ spec:
             chart: infrastructure/charts/clickhouse-operator
             releaseName: clickhouse-operator
             valuesFile: infrastructure/environments/kind/clickhouse/operator-values.yaml
+          - name: kind-clickhouse-certificates
+            namespace: clickhouse
+            wave: "0"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests
+            directoryInclude: certificates.yaml
+          - name: kind-clickhouse-secrets
+            namespace: clickhouse
+            wave: "0"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests
+            directoryInclude: external-secrets.yaml
+          - name: kind-clickhouse-networking
+            namespace: clickhouse
+            wave: "0"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests
+            directoryInclude: networking.yaml
+          - name: kind-clickhouse-keeper
+            namespace: clickhouse
+            wave: "1"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/clickhouse-cluster
+            releaseName: clickhouse-keeper
+            valuesFile: infrastructure/environments/kind/clickhouse/keeper-values.yaml
+          - name: kind-clickhouse-cluster
+            namespace: clickhouse
+            wave: "2"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/clickhouse-cluster
+            releaseName: clickhouse
+            valuesFile: infrastructure/environments/kind/clickhouse/cluster-values.yaml
+          # Kustomize overlay over infrastructure/products/clickhouse/access-job.
+          - name: kind-clickhouse-access
+            namespace: clickhouse
+            wave: "3"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests/access
   template:
     metadata:
       name: kind-clickhouse-placeholder

@@ -1,0 +1,26 @@
+# ---------------------------------------------------------------------------
+# clickhouse-access (prod overlay): the shared base
+# (infrastructure/products/clickhouse/access-job) + THIS environment's SQL,
+# which runs in name order:
+#   10-platform.sql         limits (settings profiles, quotas) and the roles
+#                           clickhouse_admin and clickhouse_reader
+#   20-platform-smoke.sql   database, owner role and user of the platform's own
+#                           smoke test, and the TEMPLATE for a consumer
+# A new consumer is one more file here, its password in external-secrets.yaml and
+# its namespace in networking.yaml (platforms/clickhouse/README.md).
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: clickhouse
+resources:
+  - ../../../../../products/clickhouse/access-job
+images:
+  - name: python
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/python
+    newTag: "3.13-slim"
+configMapGenerator:
+  - name: clickhouse-access-sql
+    behavior: merge
+    files:
+      - files/10-platform.sql
+      - files/20-platform-smoke.sql
