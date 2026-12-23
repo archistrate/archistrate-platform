@@ -1,0 +1,33 @@
+annotations:
+  artifacthub.io/category: database
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://clickhouse.com/docs/clickhouse-operator/overview
+    - name: support
+      url: https://github.com/ClickHouse/clickhouse-operator/issues
+  artifacthub.io/recommendations: |
+    - url: https://artifacthub.io/packages/helm/clickhouse-operator/clickhouse-operator-helm
+apiVersion: v2
+appVersion: latest
+description: 'Chart that deploys a ClickHouse cluster and a Keeper via the ClickHouse
+  Operator. Install the operator chart first (oci://ghcr.io/clickhouse/clickhouse-operator-helm).
+  This chart only renders ClickHouseCluster + KeeperCluster CRs and relies on the
+  operator''s reconcilers to do the actual provisioning. '
+home: https://github.com/ClickHouse/clickhouse-operator
+icon: https://clickhouse.com/docs/img/clickhouse-operator-logo.svg
+keywords:
+- database
+- clickhouse
+- keeper
+- olap
+- analytics
+kubeVersion: '>= 1.28.0-0'
+maintainers:
+- email: operator@clickhouse.com
+  name: ClickHouse Team
+name: clickhouse-cluster-helm
+sources:
+- https://github.com/ClickHouse/clickhouse-operator
+type: application
+version: 0.0.9

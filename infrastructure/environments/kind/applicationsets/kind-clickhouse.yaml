@@ -1,0 +1,134 @@
+# ---------------------------------------------------------------------------
+# ApplicationSet — clickhouse tier (kind). EXPLICIT / static.
+#
+# Open-source ClickHouse = the ClickHouse Operator (ClickHouse Inc., ALPHA;
+# clickhouse-system, watches only the namespaces listed in its values) + one
+# platform-shared cluster in `clickhouse` (HYBRID model: an application may own
+# a cluster in its namespace from the same chart). Design: docs/adr/0009;
+# operations and the exit path to Altinity: platforms/clickhouse/README.md.
+#
+#   wave -2  prereq    namespaces clickhouse-system + clickhouse, Argo CD RBAC,
+#                      StorageClass clickhouse-local-path
+#   wave  0  operator  clickhouse-operator chart (CRDs ClickHouseCluster and
+#                      KeeperCluster, operator, webhooks, per-namespace RBAC)
+#
+# The operator creates no cluster by itself. Still to come (ADR 0009 decision
+# 13): certificates + secrets (0), Keeper (1), the ClickHouse cluster (2), the
+# access Job (3), networking, backups, monitoring + Grafana (4), and the
+# optional lake and Kafka elements (5).
+#
+# CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
+#   - kind-cert-manager.yaml: ClusterIssuer platform-internal-ca (webhook and
+#     metrics certificates)
+#
+# Branch: each element's `targetRevision` is `main`. To track a pushed branch,
+# either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
+# via ARGOCD_TARGET_REVISION=<branch>.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: kind-clickhouse
+  namespace: argocd
+  annotations:
+    # Tier order (ADDING-A-PRODUCT.md "ApplicationSet waves"): the
+    # <env>-applicationsets app creates this ApplicationSet only after every
+    # lower wave's rollout finished. Wave 4: the cluster's later elements need
+    # rustfs, keycloak, monitoring, kafka and polaris.
+    argocd.argoproj.io/sync-wave: "4"
+  labels:
+    app.kubernetes.io/part-of: argocd-bootstrap
+    argocd.argoproj.io/environment: kind
+    argocd.argoproj.io/tier: clickhouse
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w-2"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
+  generators:
+    - list:
+        elements:
+          - name: kind-clickhouse-prereq
+            namespace: clickhouse
+            wave: "-2"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests/prereq
+          - name: kind-clickhouse-operator
+            namespace: clickhouse-system
+            wave: "0"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/charts/clickhouse-operator
+            releaseName: clickhouse-operator
+            valuesFile: infrastructure/environments/kind/clickhouse/operator-values.yaml
+  template:
+    metadata:
+      name: kind-clickhouse-placeholder
+      labels:
+        argocd.argoproj.io/environment: kind
+        argocd.argoproj.io/tier: clickhouse
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: kind
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        # enabled: true is explicit — Argo CD 3.x defaults automated.enabled to
+        # false when omitted, which silently disables auto-sync/prune/self-heal.
+        automated: { enabled: true, prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry: { limit: 100, backoff: { duration: 5s, factor: 2, maxDuration: 30s } }
+  # Per-element fields (name, wave label, destination namespace, sources). The
+  # sources block is conditional (helm multi-source vs path) — the only place
+  # goTemplate control flow is legal, so it lives in this string patch.
+  templatePatch: |
+    metadata:
+      name: {{ .name }}
+      labels:
+        bootstrap.wave: "w{{ .wave }}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "{{ .wave }}"
+    spec:
+      destination:
+        namespace: {{ .namespace }}
+      sources:
+        {{- if eq .type "helm" }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .chart }}
+          helm:
+            releaseName: {{ .releaseName }}
+            {{- if .valuesFile }}
+            valueFiles:
+              - $values/{{ .valuesFile }}
+            {{- end }}
+        {{- if .valuesFile }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          ref: {{ .valuesRef }}
+        {{- end }}
+        {{- else }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision }}
+          path: {{ .path }}
+          {{- if .directoryInclude }}
+          directory:
+            recurse: false
+            include: {{ .directoryInclude }}
+          {{- end }}
+        {{- end }}

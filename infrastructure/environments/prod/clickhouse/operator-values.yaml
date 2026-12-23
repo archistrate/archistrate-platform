@@ -1,0 +1,60 @@
+# ---------------------------------------------------------------------------
+# clickhouse-operator (prod / EKS) — chart overrides (ADR 0009 decision 1).
+#
+# Control plane of the clickhouse product (namespace clickhouse-system).
+# HYBRID topology with an EXPLICIT watch list: the operator manages the
+# platform-shared cluster in `clickhouse`. An application that needs its own
+# cluster gets its namespace added to watchNamespaces by a platform PR.
+#
+# - rbac.namespaced + chart patch 0001: the manager Role (Secrets included) is
+#   rendered into each watched namespace, and nowhere else.
+# - Every namespace in watchNamespaces must exist before the operator syncs
+#   (prereq/namespaces.yaml), with Argo CD RBAC (prereq/argocd-rbac.yaml).
+# - Version checks are off: versions come from images.yaml, and the operator
+#   doesn't call home.
+# - Image: ECR mirror; pull auth is the node IAM role
+#   (infrastructure/images/clickhouse/images.yaml).
+# ---------------------------------------------------------------------------
+controller:
+  watchNamespaces: [clickhouse]
+
+rbac:
+  namespaced: true
+
+manager:
+  image:
+    repository: "111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-prod/clickhouse-operator"
+    tag: "v0.0.9"
+    pullPolicy: IfNotPresent
+  args:
+    - --leader-elect
+    - --disable-version-update-checks=true
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 128Mi }
+
+# The CRDs are chart templates, so Argo CD upgrades them with the chart (with
+# ServerSideApply: they are too large for the client-side annotation).
+crd:
+  enabled: true
+  keep: true
+
+webhook:
+  enabled: true
+
+# Webhook and metrics serving certificates.
+certManager:
+  enabled: true
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: platform-internal-ca
+
+# HTTPS on :8080; a scraper needs a token that may GET /metrics (ClusterRole
+# clickhouse-operator-metrics-reader). Step C.2b adds the ServiceMonitor and
+# the binding: the chart's own monitor fails where its CRD doesn't exist.
+metrics:
+  enabled: true
+  secure: true
+prometheus:
+  enabled: false

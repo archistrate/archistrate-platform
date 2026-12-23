@@ -131,6 +131,10 @@ locals {
     # spark product (spark is platform-BUILT: push the CI build, not upstream)
     "spark-kubernetes-operator",
     "spark",
+    # clickhouse product (images/clickhouse/images.yaml)
+    "clickhouse-operator",
+    "clickhouse-server",
+    "clickhouse-keeper",
     # polaris product
     "polaris",
     "polaris-admin-tool",

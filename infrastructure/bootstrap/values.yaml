@@ -329,6 +329,48 @@ argo-cd:
         return hs
 
       # -------------------------------------------------------------------
+      # ClickHouse Operator (clickhouse.com/v1alpha1) KeeperCluster and
+      # ClickHouseCluster: no built-in check -> Healthy on creation, and
+      # ClickHouse crashes while Keeper has no quorum. Healthy once the `Ready`
+      # condition is True for the current generation (also when scaled to zero,
+      # the documented off switch); Degraded when the operator rejects the
+      # spec (its webhooks are failurePolicy: Ignore, so a bad one can get in);
+      # Progressing otherwise. Both kinds share the conditions, so the second
+      # key is a YAML alias of the first.
+      # -------------------------------------------------------------------
+      resource.customizations.health.clickhouse.com_KeeperCluster: &clickhouseHealth |
+        hs = {}
+        hs.status = "Progressing"
+        hs.message = "Waiting for the ClickHouse operator"
+        if obj.status == nil or obj.status.conditions == nil then
+          return hs
+        end
+        local ready = nil
+        for i, c in ipairs(obj.status.conditions) do
+          if c.type == "SpecValid" and c.status == "False" then
+            hs.status = "Degraded"
+            hs.message = "Invalid spec: " .. (c.message or "")
+            return hs
+          end
+          if c.type == "Ready" then
+            ready = c
+          end
+        end
+        if ready == nil then
+          return hs
+        end
+        if (ready.observedGeneration or 0) < (obj.metadata.generation or 0) then
+          hs.message = "Waiting for the operator to reconcile the latest spec"
+          return hs
+        end
+        if ready.status == "True" then
+          hs.status = "Healthy"
+        end
+        hs.message = (ready.reason or "") .. ": " .. (ready.message or "")
+        return hs
+      resource.customizations.health.clickhouse.com_ClickHouseCluster: *clickhouseHealth
+
+      # -------------------------------------------------------------------
       # Agent Substrate WorkerPool (ate.dev/v1; kagent tier's runtime element).
       # No built-in check -> Healthy on creation. Degraded when a sandbox
       # class's SandboxConfig does not resolve (Resolved=False); Healthy once

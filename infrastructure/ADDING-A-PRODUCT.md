@@ -157,7 +157,7 @@ alternative.
   | 1 | keycloak | identity for every product |
   | 2 | monitoring, kafka, agentgateway | Prometheus CRDs before any tier that ships monitors (Argo CD renders them only if the CRDs exist and never re-renders); agentgateway CRDs for later tiers |
   | 3 | argo-workflows, substrate, polaris | |
-  | 4 | kagent, spark | kagent needs substrate; spark needs kafka, polaris, argo-workflows |
+  | 4 | kagent, spark, clickhouse | kagent needs substrate; spark needs kafka, polaris, argo-workflows; clickhouse (from Step C.2a on) needs keycloak, monitoring, kafka, polaris |
   | 5 | opensearch | data-prepper needs kafka; RAG resources need kagent |
   | 6 | jaeger, agentregistry | jaeger stores in opensearch; agentregistry needs kagent |
   | 7 | integrations (kind) | cross-tier links that point to a LATER tier than their owner |
@@ -1311,6 +1311,11 @@ scripts/staging/validate-helm.sh kind dev prod     # helm lint + template all ch
 
 Also sanity-check new YAML: `yq -e '.' <file>` and `bash -n <script>`.
 
+If the operator has a companion chart that renders its custom resources, add the
+pair to `CR_CHARTS` in the same script. Its step 3 then checks every render
+against the vendored CRDs and rejects unknown fields (example:
+`clickhouse-cluster` → `clickhouse-operator`).
+
 For each operator product, run these targeted checks too:
 
 ```bash
@@ -1559,6 +1564,7 @@ Legacy app-of-apps path (only if you use it):
 | `no matches for kind ApplicationSet/AppProject` on install | Argo CRDs not present before the CRs | Ensure CRDs ship in `bootstrap/crds/` (installed first); `argo-cd.crds.install: false` |
 | `helm template` fails for the product | Bad values overlay | Fix `<product>/<component>-values.yaml`; never edit the vendored chart |
 | `ImagePullBackOff` | Image not mirrored / wrong tag / node registry auth missing | Run `mirror-images.sh`; align `images.yaml` tag with values; ensure `deploy-kind.sh` set the kubelet `config.json` (GHCR_USER/GHCR_TOKEN exported) |
+| `mirror-images` run fails with `DENIED: requested access to the resource is denied` on a **new** image | GHCR is still creating the package while crane pushes to it in parallel | Re-run the failed job (`gh run rerun <id> --failed`); the copy is idempotent |
 | `exec format error` or `no match for platform in manifest` (arm64 Mac kind) | Image has no arm64 variant | Pick a multi-arch tag (`mirror-images.sh` now rejects single-arch sources); for a built image, keep `build.platforms` at `linux/amd64,linux/arm64` |
 | App `OutOfSync` / forbidden | Namespace-scoped RBAC gap | Prereq `argocd-rbac.yaml` at wave `-2`, or add a cluster kind to `cluster-rbac.yaml`; re-run `deploy-argo-cd.sh` (bootstrap chart) |
 | Healthy resource remains `OutOfSync` after every sync | API/controller defaulted fields omitted from Git | Add only stable defaults to the manifest; do not commit `status` or generated fields |

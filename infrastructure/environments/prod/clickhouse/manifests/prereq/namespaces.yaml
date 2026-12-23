@@ -1,0 +1,31 @@
+# ---------------------------------------------------------------------------
+# ClickHouse — GitOps prerequisite bundle (Argo CD sync-wave "-2"; namespaces
+# "-3").
+#
+# Applied by the `<env>-clickhouse` ApplicationSet's prereq element BEFORE the
+# operator (wave 0), whose chart renders a Role into `clickhouse`:
+#   clickhouse-system - ClickHouse Operator (control plane)
+#   clickhouse        - platform-shared data plane: Keeper, the ClickHouse
+#                       servers and their access, backup and network config
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: clickhouse-system
+  labels:
+    kubernetes.io/metadata.name: clickhouse-system
+    app.kubernetes.io/part-of: clickhouse-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: clickhouse
+  labels:
+    kubernetes.io/metadata.name: clickhouse
+    app.kubernetes.io/part-of: clickhouse-platform
+    # platform-ca-bundle (platform internal CA) from trust-manager.
+    platform.archistrate.dev/trust-bundle: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

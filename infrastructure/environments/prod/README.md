@@ -12,7 +12,7 @@ Every real kind product is present (kind-only test helpers `mock-oauth` and
 
 ```
 environments/prod/
-├── applicationsets/      prod-{shared-infra,cert-manager,postgres,keycloak,kafka,substrate,kagent,agentgateway,argo-workflows,opensearch,polaris,spark}.yaml
+├── applicationsets/      prod-{shared-infra,cert-manager,postgres,keycloak,kafka,substrate,kagent,agentgateway,argo-workflows,opensearch,polaris,spark,clickhouse}.yaml
 ├── bootstrap/values.yaml Argo CD overlay (HA, Keycloak SSO, ECR image, *.example.com)
 ├── external-secrets/     ESO operator + shared AWS Secrets Manager ClusterSecretStore
 ├── cert-manager/         cert-manager + trust-manager + platform internal CA (HA)
@@ -25,6 +25,7 @@ environments/prod/
 ├── argo-workflows/       Workflows + Events + dedicated CNPG archive DB
 ├── polaris/              Iceberg REST catalog (Polaris) + dedicated CNPG DB, bootstrap/config Jobs
 ├── spark/                Spark operator + History Server (SSO) + Spark Connect + Argo spark-submit
+├── clickhouse/           ClickHouse operator (alpha) + gp3 StorageClass; the shared cluster comes with Step C.2a
 └── opensearch/           operator + shared cluster (3 managers + 3 data nodes) + Dashboards,
                           config Job, MCP server, Data Prepper, S3 snapshots
 ```

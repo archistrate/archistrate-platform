@@ -495,6 +495,30 @@ not a single version — always move it as a set:
 4. **Kubernetes floor**: the operator chart requires 1.34+ — keep EKS
    (`kubernetes_version`, Terraform) and the kind node image at or above it.
 
+## Special case — ClickHouse (alpha operator + cluster chart)
+
+The operator is **alpha**: read [platforms/clickhouse/README.md](../platforms/clickhouse/README.md) §1 first (what
+contains the risk, and when to leave for Altinity). Upgrade in this order: **operator, Keeper, servers**.
+
+1. **Operator, one version at a time.** Both charts always move together. In `registry.yaml` set the new version for
+   `clickhouse-operator` **and** `clickhouse-cluster`, then:
+
+   ```bash
+   scripts/staging/mirror-charts.sh clickhouse-operator clickhouse-cluster
+   git diff infrastructure/charts/clickhouse-operator/templates/crd/    # removed or renamed fields? served versions?
+   scripts/staging/validate-helm.sh kind dev prod                       # step 3 checks our CRs against the new CRDs
+   ```
+
+   * If `chart-patches/clickhouse-operator/0001-manager-role-per-watched-namespace.patch` no longer applies, compare
+     the manager Role's rules with upstream before you rebase it. Drop it once upstream renders the Role per watched
+     namespace.
+   * Bump `clickhouse-operator` in `images/clickhouse/images.yaml` (`v<chart version>`) and `manager.image.tag` in every
+     `operator-values.yaml`.
+   * Stay on `v1alpha1` until a release serves `v1alpha2` and documents the migration.
+2. **Keeper, then the servers** (from Step C.2a on). Take a full backup first. Use the newest patch of the LTS line,
+   as the full four-part tag, the same for both images. Never downgrade across a feature release.
+3. **After each step**, run the checks in the product README §4.
+
 ## Special case — Polaris (catalog server + admin tool + metastore schema)
 
 1. Bump the `polaris` chart pin, re-vendor, and diff `values.yaml` /

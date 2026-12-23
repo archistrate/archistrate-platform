@@ -25,7 +25,7 @@ global:
 # applicationsets/; listed explicitly here for reviewability. Remove an entry to
 # hold a product back without deleting its file.
 applicationSets:
-  include: "{prod-shared-infra.yaml,prod-cert-manager.yaml,prod-postgres.yaml,prod-keycloak.yaml,prod-kafka.yaml,prod-substrate.yaml,prod-kagent.yaml,prod-agentgateway.yaml,prod-argo-workflows.yaml,prod-opensearch.yaml,prod-polaris.yaml,prod-spark.yaml,prod-monitoring.yaml,prod-jaeger.yaml,prod-agentregistry.yaml}"
+  include: "{prod-shared-infra.yaml,prod-cert-manager.yaml,prod-postgres.yaml,prod-keycloak.yaml,prod-kafka.yaml,prod-substrate.yaml,prod-kagent.yaml,prod-agentgateway.yaml,prod-argo-workflows.yaml,prod-opensearch.yaml,prod-polaris.yaml,prod-spark.yaml,prod-clickhouse.yaml,prod-monitoring.yaml,prod-jaeger.yaml,prod-agentregistry.yaml}"
   exclude: ""
 
 # AppProject destination namespaces for prod (must include argocd).
@@ -66,6 +66,10 @@ project:
     # argo-workflows-system (both already listed).
     - spark-system
     - spark
+    # clickhouse: operator (clickhouse-system) + platform-shared cluster
+    # (clickhouse).
+    - clickhouse-system
+    - clickhouse
     # monitoring: Prometheus Operator (monitoring-system) + Prometheus,
     # Alertmanager, Grafana and its CNPG database (monitoring). Its Keycloak
     # client lands in the already-listed `keycloak`.

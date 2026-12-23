@@ -11,7 +11,7 @@ infrastructure/
   bootstrap/        # Argo CD bootstrap umbrella chart — the one manual step (PRIMARY GitOps entry)
   charts/           # vendored Helm charts (unpacked, in git)
   chart-patches/    # local fixes re-applied to vendored charts by mirror-charts.sh
-                    #   (kagent, spark-kubernetes-operator, substrate, jaeger)
+                    #   (clickhouse-operator, jaeger, kagent, spark-kubernetes-operator, substrate)
   images/           # per-product image tracking (images.yaml) + Dockerfiles of platform-built images
   products/         # environment-agnostic raw manifests / kustomize bases (operators with no Helm chart, config Jobs)
   environments/     # per-environment config + the static ApplicationSets
@@ -195,6 +195,10 @@ infrastructure/
           monitoring/         # kind only: PodMonitors + Grafana dashboards
           external-secrets.yaml  keycloak-client.yaml  history-server.yaml
           networking.yaml  argo-workflows-rbac.yaml  kafka-integration.yaml
+      clickhouse/             # ClickHouse operator (clickhouse-system) + shared cluster (clickhouse, from Step C.2a)
+        operator-values.yaml
+        manifests/
+          prereq/             # namespaces, Argo CD RBAC, StorageClass
 ```
 
 A product may ship resources into ANOTHER tier's namespace when it owns them:
@@ -226,6 +230,8 @@ charts/
   argo-events/
   argo-workflows/
   cert-manager/
+  clickhouse-cluster/       # per-instance ClickHouseCluster + KeeperCluster chart
+  clickhouse-operator/      # ClickHouse Operator (alpha) + its CRDs
   cloudnative-pg-operator/
   agentregistry/            # Agent Registry server (bundled Postgres disabled)
   cloudnative-pg-cluster/
@@ -271,6 +277,7 @@ images/
   agentregistry/            # Agent Registry server (mirrored)
   argo-workflows/
   cert-manager/
+  clickhouse/               # ClickHouse operator, server and Keeper (mirrored)
   cloudnative-pg-operator/
   cloudnative-pg-cluster/
   external-secrets/

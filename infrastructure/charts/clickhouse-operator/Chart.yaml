@@ -1,0 +1,70 @@
+annotations:
+  artifacthub.io/category: database
+  artifacthub.io/crds: |
+    - kind: ClickHouseCluster
+      version: v1alpha1
+      name: clickhouseclusters.clickhouse.com
+      displayName: ClickHouse Cluster
+      description: A ClickHouse cluster with the requested number of shards and replicas.
+    - kind: KeeperCluster
+      version: v1alpha1
+      name: keeperclusters.clickhouse.com
+      displayName: Keeper Cluster
+      description: A ClickHouse Keeper cluster that ClickHouse uses for coordination.
+  artifacthub.io/crdsExamples: |
+    - apiVersion: clickhouse.com/v1alpha1
+      kind: KeeperCluster
+      metadata:
+        name: sample
+      spec:
+        replicas: 3
+        dataVolumeClaimSpec:
+          resources:
+            requests:
+              storage: 1Gi
+    - apiVersion: clickhouse.com/v1alpha1
+      kind: ClickHouseCluster
+      metadata:
+        name: sample
+      spec:
+        replicas: 2
+        dataVolumeClaimSpec:
+          resources:
+            requests:
+              storage: 1Gi
+        keeperClusterRef:
+          name: sample
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://clickhouse.com/docs/clickhouse-operator/overview
+    - name: support
+      url: https://github.com/ClickHouse/clickhouse-operator/issues
+  artifacthub.io/operator: "true"
+  artifacthub.io/operatorCapabilities: Full Lifecycle
+  artifacthub.io/recommendations: |
+    - url: https://artifacthub.io/packages/helm/clickhouse-cluster-helm/clickhouse-cluster-helm
+apiVersion: v2
+appVersion: v0.0.9
+description: 'The ClickHouse Operator is a Kubernetes operator that automates the
+  deployment, configuration, and management of ClickHouse clusters and ClickHouse
+  Keeper clusters on Kubernetes. It provides declarative cluster management through
+  custom resources, enabling users to easily create highly-available ClickHouse deployments. '
+home: https://github.com/ClickHouse/clickhouse-operator
+icon: https://clickhouse.com/docs/img/clickhouse-operator-logo.svg
+keywords:
+- database
+- clickhouse
+- keeper
+- operator
+- olap
+- analytics
+kubeVersion: '>= 1.28.0-0'
+maintainers:
+- email: operator@clickhouse.com
+  name: ClickHouse Team
+name: clickhouse-operator-helm
+sources:
+- https://github.com/ClickHouse/clickhouse-operator
+type: application
+version: 0.0.9

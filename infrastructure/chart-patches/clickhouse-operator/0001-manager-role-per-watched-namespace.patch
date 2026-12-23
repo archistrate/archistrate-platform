@@ -1,0 +1,89 @@
+# Least privilege for the operator: its RBAC follows its watch list.
+#
+# Upstream has two choices. `rbac.namespaced: false` binds a ClusterRole that
+# reads and writes Secrets in EVERY namespace. `rbac.namespaced: true` renders
+# one Role, only in the release namespace, so an operator that watches another
+# namespace (controller.watchNamespaces) can't reconcile anything there.
+# This patch renders the same Role + RoleBinding into each watched namespace,
+# and nothing into the release namespace unless it is watched: leader election
+# has its own Role there, and the certificates are mounted as volumes. With an
+# empty watch list, or `namespaced: false`, the output is upstream's
+# (ADR 0009 decision 1; the same rule as ADR 0008 for kagent).
+#
+# The namespaces must exist first (the tier's prereq element creates them).
+# Drop once upstream renders the manager Role per watched namespace (v0.0.9
+# and `main` on 2026-12-22 don't).
+--- a/templates/rbac/manager-role.yaml
++++ b/templates/rbac/manager-role.yaml
+@@ -1,3 +1,13 @@
++{{- $namespaces := list .Release.Namespace }}
++{{- if and .Values.rbac.namespaced .Values.controller.watchNamespaces }}
++{{- $namespaces = list }}
++{{- range .Values.controller.watchNamespaces }}
++{{- $namespaces = append $namespaces (tpl . $) }}
++{{- end }}
++{{- end }}
++{{- range $namespace := uniq $namespaces }}
++{{- with $ }}
++---
+ apiVersion: rbac.authorization.k8s.io/v1
+ {{- if .Values.rbac.namespaced }}
+ kind: Role
+@@ -6,7 +16,7 @@
+ {{- end }}
+ metadata:
+ {{- if .Values.rbac.namespaced }}
+-  namespace: {{ .Release.Namespace }}
++  namespace: {{ $namespace }}
+ {{- end }}
+   name: {{ include "clickhouse-operator.resourceName" (dict "suffix" "manager-role" "context" $) }}
+ rules:
+@@ -118,3 +128,5 @@
+   - list
+   - update
+   - watch
++{{- end }}
++{{- end }}
+--- a/templates/rbac/manager-rolebinding.yaml
++++ b/templates/rbac/manager-rolebinding.yaml
+@@ -1,3 +1,13 @@
++{{- $namespaces := list .Release.Namespace }}
++{{- if and .Values.rbac.namespaced .Values.controller.watchNamespaces }}
++{{- $namespaces = list }}
++{{- range .Values.controller.watchNamespaces }}
++{{- $namespaces = append $namespaces (tpl . $) }}
++{{- end }}
++{{- end }}
++{{- range $namespace := uniq $namespaces }}
++{{- with $ }}
++---
+ apiVersion: rbac.authorization.k8s.io/v1
+ {{- if .Values.rbac.namespaced }}
+ kind: RoleBinding
+@@ -6,7 +16,7 @@
+ {{- end }}
+ metadata:
+ {{- if .Values.rbac.namespaced }}
+-  namespace: {{ .Release.Namespace }}
++  namespace: {{ $namespace }}
+ {{- end }}
+   labels:
+     app.kubernetes.io/managed-by: {{ .Release.Service }}
+@@ -26,3 +36,5 @@
+ - kind: ServiceAccount
+   name: {{ include "clickhouse-operator.serviceAccountName" . }}
+   namespace: {{ .Release.Namespace }}
++{{- end }}
++{{- end }}
+--- a/values.yaml
++++ b/values.yaml
+@@ -177,7 +177,8 @@
+ rbac:
+   ## RBAC resource scope
+   ## - false (default): ClusterRole/ClusterRoleBinding (all namespaces)
+-  ## - true: Role/RoleBinding (release namespace only)
++  ## - true: Role/RoleBinding in each controller.watchNamespaces entry
++  ##   (platform patch; release namespace only when that list is empty)
+   ##
+   namespaced: false
+ 

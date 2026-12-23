@@ -36,6 +36,8 @@ Apache-2.0 §4(b) requires ([ADR 0005](docs/adr/0005-vendored-charts-and-patch-p
 | `opensearch-operator` | 3.0.14 | [opensearch-project/opensearch-k8s-operator](https://github.com/opensearch-project/opensearch-k8s-operator) | Apache-2.0 |  |
 | `opensearch-cluster` | 3.3.5 | [opensearch-project/opensearch-k8s-operator](https://github.com/opensearch-project/opensearch-k8s-operator) | Apache-2.0 |  |
 | `spark-kubernetes-operator` | 1.8.0 | [apache/spark-kubernetes-operator](https://github.com/apache/spark-kubernetes-operator) | Apache-2.0 | patched: `0001-workload-deletecollection.patch` |
+| `clickhouse-operator` | 0.0.9 | [ClickHouse/clickhouse-operator](https://github.com/ClickHouse/clickhouse-operator) | Apache-2.0 | upstream chart `clickhouse-operator-helm`; patched: `0001-manager-role-per-watched-namespace.patch` |
+| `clickhouse-cluster` | 0.0.9 | [ClickHouse/clickhouse-operator](https://github.com/ClickHouse/clickhouse-operator) | Apache-2.0 | upstream chart `clickhouse-cluster-helm` |
 | `polaris` | 1.8.0 | [apache/polaris](https://github.com/apache/polaris) | Apache-2.0 |  |
 | `kube-prometheus-stack` | 93.4.0 | [prometheus-community/helm-charts](https://github.com/prometheus-community/helm-charts) | Apache-2.0 | subcharts grafana (grafana/helm-charts), kube-state-metrics, prometheus-node-exporter, prometheus-windows-exporter, crds; all Apache-2.0 |
 | `jaeger` | 4.20.1 | [jaegertracing/helm-charts](https://github.com/jaegertracing/helm-charts) | Apache-2.0 | subchart common (Bitnami, Apache-2.0); patched: `0001-release-scoped-configmaps.patch` |
@@ -58,8 +60,8 @@ PodMonitor (Apache-2.0).
 [scripts/staging/mirror-images.sh](scripts/staging/mirror-images.sh) copies these upstream images **unmodified**
 (all architectures) to `ghcr.io/archistrate/`. The lists live in `infrastructure/images/*/images.yaml`. Each image
 carries its upstream licenses. For the copyleft components, the corresponding source is the upstream source at the
-same tag: [grafana/grafana](https://github.com/grafana/grafana) for Grafana (AGPL-3.0), and the Alpine, BusyBox and
-Debian source archives for the base OS layers. If a copyleft component is ever patched or rebuilt here, its source
+same tag: [grafana/grafana](https://github.com/grafana/grafana) for Grafana (AGPL-3.0), and the Alpine, BusyBox,
+Debian and Ubuntu source archives for the base OS layers. If a copyleft component is ever patched or rebuilt here, its source
 must be published with it. Images that contain proprietary software (marked below) are mirrored for the owner's
 cluster only and their GHCR packages stay private.
 
@@ -71,6 +73,8 @@ cluster only and their GHCR packages stay private.
 | `docker.io/apache/polaris-admin-tool` | Apache-2.0 |
 | `docker.io/apache/spark` | Apache-2.0 |
 | `docker.io/apache/spark-kubernetes-operator` | Apache-2.0 |
+| `docker.io/clickhouse/clickhouse-keeper` | Apache-2.0; Alpine base (MIT), BusyBox GPL-2.0, glibc LGPL-2.1 |
+| `docker.io/clickhouse/clickhouse-server` | Apache-2.0; Ubuntu packages (mixed, incl. GPL) |
 | `docker.io/grafana/grafana` | **AGPL-3.0** |
 | `docker.io/jaegertracing/jaeger` | Apache-2.0 |
 | `docker.io/library/alpine` | MIT (Alpine); BusyBox GPL-2.0 |
@@ -86,6 +90,7 @@ cluster only and their GHCR packages stay private.
 | `docker.io/rustfs/rc` | Apache-2.0 |
 | `docker.io/rustfs/rustfs` | Apache-2.0 |
 | `ghcr.io/agentregistry-dev/agentregistry/server` | Apache-2.0 |
+| `ghcr.io/clickhouse/clickhouse-operator` | Apache-2.0 |
 | `ghcr.io/cloudnative-pg/cloudnative-pg` | Apache-2.0 |
 | `ghcr.io/cloudnative-pg/plugin-barman-cloud` | Apache-2.0 |
 | `ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar` | Apache-2.0 |

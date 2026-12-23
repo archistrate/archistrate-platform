@@ -1,0 +1,21 @@
+# ---------------------------------------------------------------------------
+# ClickHouse prod (EKS) storage (cluster-scoped, wave -2; ADR 0009 decision 11).
+#
+# EBS gp3 volumes, provisioned dynamically by the AWS EBS CSI addon (Terraform
+# eks-addons) for the ClickHouse servers and Keepers. Retain: data survives PVC
+# deletion. WaitForFirstConsumer creates each volume in the AZ of its pod.
+# ---------------------------------------------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: clickhouse-gp3-retain
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    storageclass.kubernetes.io/description: "Retained gp3 storage for the ClickHouse servers and Keepers"
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+  encrypted: "true"

@@ -52,7 +52,7 @@ usage() { sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 # element stalls the later ApplicationSet waves).
 CORE_TIERS="shared-infra cert-manager postgres rustfs keycloak"
 CORE_MIB=9400 # the core tiers + kube-system, Argo CD and kgateway
-OPTIONAL_TIERS="agentgateway kafka monitoring argo-workflows polaris substrate kagent spark opensearch jaeger agentregistry integrations"
+OPTIONAL_TIERS="agentgateway kafka monitoring argo-workflows polaris substrate kagent spark clickhouse opensearch jaeger agentregistry integrations"
 
 tier_mib() {
     case "$1" in
@@ -84,6 +84,7 @@ tier_desc() {
         substrate) echo "Agent Substrate (runs kagent agents)" ;;
         kagent) echo "kagent (agents, UI)" ;;
         spark) echo "Spark operator + History Server" ;;
+        clickhouse) echo "ClickHouse operator (alpha); no cluster yet" ;;
         opensearch) echo "OpenSearch + Dashboards (RAG, traces)" ;;
         jaeger) echo "Jaeger tracing UI" ;;
         agentregistry) echo "Agent Registry" ;;

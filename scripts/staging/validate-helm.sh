@@ -6,7 +6,10 @@
 #   - helm lint  <chart> -f <env values>
 #   - helm template <chart> -f <env values>   (render must succeed)
 # and validates that every *-values.yaml under infrastructure/environments/ is
-# syntactically valid YAML.
+# syntactically valid YAML. The custom resources rendered by operator companion
+# charts (CR_CHARTS) are then checked against the CRDs of the operator chart
+# vendored next to them, with unknown fields rejected (needs kubeconform + jq;
+# skipped with a notice when they are missing, an error in CI).
 #
 # This is the same check the helm-validate GitHub workflow runs, so you can
 # reproduce CI locally.
@@ -46,6 +49,7 @@ declare -A CHART_VALUES=(
   ["opensearch-operator"]="opensearch/operator-values.yaml"
   ["opensearch-cluster"]="opensearch/cluster-values.yaml"
   ["spark-kubernetes-operator"]="spark/operator-values.yaml"
+  ["clickhouse-operator"]="clickhouse/operator-values.yaml"
   ["polaris"]="polaris/polaris-values.yaml"
   ["substrate-podcert"]="substrate/podcert-values.yaml"
   ["substrate-atelet"]="substrate/atelet-values.yaml"
@@ -54,6 +58,13 @@ declare -A CHART_VALUES=(
   ["jaeger"]="jaeger/collector-values.yaml jaeger/query-values.yaml"
   ["rustfs"]="rustfs/rustfs-values.yaml"
   ["agentregistry"]="agentregistry/agentregistry-values.yaml"
+)
+
+# Companion chart that renders only custom resources -> the operator chart with
+# their CRDs. Values come from CHART_VALUES; until an environment has values,
+# the chart's own defaults are checked (they catch charts of two versions).
+declare -A CR_CHARTS=(
+  ["clickhouse-cluster"]="clickhouse-operator"
 )
 
 rc=0
@@ -92,6 +103,53 @@ for chart in "${!CHART_VALUES[@]}"; do
     done
   done
 done
+
+echo
+echo "=== 3) custom resources vs the vendored CRD schemas ==="
+# A CRD prunes or rejects unknown fields only on a cluster; closing every object
+# (additionalProperties: false) finds a misspelled field offline.
+crd_schemas() { # <operator chart dir> <out dir>
+  local crds name schema
+  crds="$(helm template rel "$1" --include-crds | yq -o=json -I=0 'select(.kind == "CustomResourceDefinition")')"
+  while IFS=$'\t' read -r name schema; do
+    printf '%s' "$schema" >"$2/$name.json"
+  done < <(jq -r '
+    .spec as $s | $s.versions[]
+    | [($s.group + "_" + ($s.names.kind | ascii_downcase) + "_" + .name),
+       (.schema.openAPIV3Schema
+        | walk(if type == "object" and (.properties | type) == "object"
+                  and (has("additionalProperties") | not)
+                  and .["x-kubernetes-preserve-unknown-fields"] != true
+               then .additionalProperties = false else . end)
+        | tojson)]
+    | join("\t")' <<<"$crds")
+}
+if ! command -v kubeconform >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+  if [[ -n "${CI:-}" ]]; then echo "  FAIL kubeconform and jq are required in CI"; rc=1
+  else echo "  skip (install kubeconform and jq to run this check)"; fi
+else
+  for chart in "${!CR_CHARTS[@]}"; do
+    schemas="$(mktemp -d)"
+    crd_schemas "$CHARTS/${CR_CHARTS[$chart]}" "$schemas"
+    for env in "${environments[@]}"; do
+      vfiles=()
+      for vrel in ${CHART_VALUES[$chart]:-}; do
+        [[ -f "$ENVS/$env/$vrel" ]] && vfiles+=("$ENVS/$env/$vrel")
+      done
+      [[ ${#vfiles[@]} -gt 0 ]] || vfiles=("$CHARTS/$chart/values.yaml")
+      for vfile in "${vfiles[@]}"; do
+        if out="$(helm template rel "$CHARTS/$chart" -f "$vfile" \
+            | kubeconform -strict -summary -schema-location \
+              "$schemas/{{.Group}}_{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" 2>&1)"; then
+          echo "  ok   $chart [$env] (${vfile#$REPO_ROOT/infrastructure/})"
+        else
+          echo "  FAIL $chart [$env] (${vfile#$REPO_ROOT/infrastructure/})"; sed 's/^/    /' <<<"$out"; rc=1
+        fi
+      done
+    done
+    rm -rf "$schemas"
+  done
+fi
 
 echo
 if [[ "$rc" -eq 0 ]]; then echo "ALL CHECKS PASSED"; else echo "VALIDATION FAILURES (see above)"; fi

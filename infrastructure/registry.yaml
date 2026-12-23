@@ -199,6 +199,20 @@ charts:
     upstreamRepo: "oci://ghcr.io/agentregistry-dev/agentregistry/charts"
     upstreamName: "agentregistry"
     version: "0.4.0"
+  # clickhouse product — the ClickHouse Operator (ClickHouse Inc., ALPHA; CRDs
+  # ClickHouseCluster + KeeperCluster, clickhouse-system) and its companion
+  # chart, which templates one ClickHouseCluster and/or KeeperCluster CR per
+  # instance. ALWAYS the same version for both: the cluster chart is generated
+  # from the operator's CRD schemas (validate-helm.sh checks it). Decisions,
+  # alpha risk and the exit path to Altinity: docs/adr/0009.
+  - name: clickhouse-operator
+    upstreamRepo: "oci://ghcr.io/clickhouse"
+    upstreamName: "clickhouse-operator-helm"
+    version: "0.0.9"
+  - name: clickhouse-cluster
+    upstreamRepo: "oci://ghcr.io/clickhouse"
+    upstreamName: "clickhouse-cluster-helm"
+    version: "0.0.9"
 
 # ---------------------------------------------------------------------------
 # NOTE — Keycloak has NO Helm chart. The Keycloak Operator ships as a single

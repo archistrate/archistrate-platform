@@ -1,0 +1,33 @@
+# ---------------------------------------------------------------------------
+# Image mirror tracking — clickhouse product (ClickHouse Operator + the
+# ClickHouse and Keeper servers it runs).
+#
+# Image inventory (ADDING-A-PRODUCT step 3):
+# | Image               | Used by                                   | Referenced in              |
+# |---------------------|-------------------------------------------|----------------------------|
+# | clickhouse-operator | operator Deployment (clickhouse-system)   | clickhouse/operator-values |
+# | clickhouse-server   | ClickHouseCluster pods, version-probe Job | cluster values (Step C.2a) |
+# | clickhouse-keeper   | KeeperCluster pods                        | cluster values (Step C.2a) |
+#
+# VERSIONS (ADR 0009 decisions 1 and 2):
+#   - operator: tag = `v` + the version of BOTH charts in registry.yaml.
+#   - server + Keeper: the same 26.8 LTS build, always the full four-part tag
+#     (never `26.8`, which moves). One patch a month, sooner for a security fix.
+#     Upgrade order: operator, Keeper, servers (UPGRADING.md).
+# ---------------------------------------------------------------------------
+images:
+  - name: clickhouse-operator
+    role: operator
+    source: "ghcr.io/clickhouse/clickhouse-operator"
+    tag: "v0.0.9"
+    digest: "sha256:4328397866ca951e114fc12c2840024315158bf08df4c52f1edb2936bf2fae0b"
+  - name: clickhouse-server
+    role: server
+    source: "docker.io/clickhouse/clickhouse-server"
+    tag: "26.8.73.10"
+    digest: "sha256:561b5a6c558dd63670dfcba1bdc4d5994400676fe042231004d1f113f7715272"
+  - name: clickhouse-keeper
+    role: keeper
+    source: "docker.io/clickhouse/clickhouse-keeper"
+    tag: "26.8.73.10"
+    digest: "sha256:ce0ec72c7405cc0c113483b23df24615622694075cbc2aa7d0bece4c5df89a89"
