@@ -101,3 +101,39 @@ spec:
         operations:
           - Read
           - Describe
+---
+# ClickHouse Kafka engine (clickhouse tier). Principal = Keycloak client
+# `clickhouse` (azp), OAUTHBEARER on the `internal` listener; its
+# networkPolicyPeers admit the server pods. ONE identity for every ingestion
+# grant: an application gets its topic through a named collection
+# (clickhouse/manifests/kafka-integration.yaml), never through this user.
+# A new grant adds its topic here with Read + Describe. Every consumer group is
+# prefixed `clickhouse.`.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: clickhouse
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  authorization:
+    type: simple
+    acls:
+      # Write: the smoke test produces its own events.
+      - resource:
+          type: topic
+          name: clickhouse.smoke
+          patternType: literal
+        operations:
+          - Read
+          - Write
+          - Describe
+      - resource:
+          type: group
+          name: clickhouse.
+          patternType: prefix
+        operations:
+          - Read
+          - Describe

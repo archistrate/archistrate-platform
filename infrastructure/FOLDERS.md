@@ -200,6 +200,7 @@ infrastructure/
         keeper-values.yaml  cluster-values.yaml   # one chart, rendered twice (Keeper first)
         manifests/
           certificates.yaml  external-secrets.yaml  networking.yaml
+          keycloak-client.yaml  kafka-integration.yaml   # Kafka ingestion (optional, last wave)
           access/             # kustomize overlay: files/*.sql (users, roles, limits, databases)
           prereq/             # namespaces, Argo CD RBAC, StorageClass
 ```

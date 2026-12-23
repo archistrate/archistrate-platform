@@ -54,6 +54,10 @@ data tier it uses. On kind, until Phase 1 generates them from tenant claims:
    | Kafka | cluster-CA reader for `<ns>/external-secrets-kafka-ca` | `kafka/manifests/cluster/kafka-ca-readers.yaml` |
    | RustFS | S3 network allow-list; web-identity opt-in per ServiceAccount | `rustfs/manifests/networking.yaml`, `rustfs/manifests/prereq/web-identity.yaml` |
    | Polaris | :8181 allow-list | `polaris/manifests/networking.yaml` |
+   | ClickHouse (added in C.3) | a database, an owner role and one user per workload | `clickhouse/manifests/access/` |
+   | ClickHouse | a Secret per user, readable only by `<ns>/external-secrets-clickhouse` | `clickhouse/manifests/external-secrets.yaml` |
+   | ClickHouse | clients on :8443 and :9440: every pod of the namespace | `clickhouse/manifests/networking.yaml` |
+   | ClickHouse ← Kafka (optional) | a named collection for the application's topics, and `Read` on them for KafkaUser `clickhouse` | `clickhouse/manifests/kafka-integration.yaml`, `kafka/manifests/cluster/kafka-user.yaml` |
    | Argo CD | `examples` whitelist: `StatefulSet`, `SecretStore`, `PodMonitor` (once, then `helm upgrade argocd`) | `bootstrap/values.yaml` |
    | Monitoring | Prometheus `:9090` for **one named pod** (the application's UI backend), not the whole namespace: Prometheus has no authorization, so this is read access to every cluster metric (added in K.2) | `monitoring/manifests/networking.yaml` |
 
@@ -61,18 +65,20 @@ data tier it uses. On kind, until Phase 1 generates them from tenant claims:
    no identities, admits one named pod.) Every pod of the namespace may
    reach the listener, the S3 API or the catalog. What it may do there is decided by its own identity: a `KafkaUser`
    with literal or prefixed ACLs on the application's topic scope (workloads ADR 0003), a RustFS policy named after its
-   ServiceAccount, a Polaris principal role on its own Iceberg namespace.
+   ServiceAccount, a Polaris principal role on its own Iceberg namespace, a ClickHouse user whose role covers only its
+   own database. ClickHouse reads Kafka for every application with one identity, so there the named collection separates
+   them: its topics are fixed, and its name is known only to the application (ADR 0009 "As built (C.3)").
 4. **The application owns its data objects and deletes them on teardown:** `KafkaTopic`s, `KafkaUser`s and
    `KeycloakOIDCClient`s (applied by its scripts in `kafka` and `keycloak`, the pre-tenancy compromise), the RustFS
-   bucket and policies (imperatively with the root keys, because `grants.txt` is additive-only), and its Polaris
-   principal and Iceberg namespace.
+   bucket and policies (imperatively with the root keys, because `grants.txt` is additive-only), its Polaris
+   principal and Iceberg namespace, and its ClickHouse tables and views (the database and its users are the platform's).
 5. **Product-wide realm roles** that an application's UI checks (`kafka-viewer`, `kafka-admin`) are platform realm
    content, like any product's roles. They are in the kind realm now; dev and prod add them with the first Kafka UI
    that runs there.
 
 ## Consequences
-* Each new application namespace is one platform PR touching up to six files, plus `helm upgrade argocd` only when the
-  whitelist changes. Phase 1 replaces the hand-edited lists with generated ones; the shape stays.
+* Each new application namespace is one platform PR touching up to six files (plus three to five for ClickHouse), plus
+  `helm upgrade argocd` only when the whitelist changes. Phase 1 replaces the hand-edited lists with generated ones; the shape stays.
 * A Kafka listener peer is a NetworkPolicy change only: Strimzi doesn't roll the brokers for it.
 * The namespace, its trust bundles and the Spark-rendered ServiceAccount stay after an application's teardown, as
   agent namespaces do (ADR 0008). Leftover checks look only at the application's own objects.

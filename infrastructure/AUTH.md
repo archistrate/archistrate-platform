@@ -200,6 +200,7 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Spark operator** → K8s | `spark-system/spark-operator` → watched namespaces | ServiceAccount token | K8s | Chart ClusterRole (pods/services/configmaps/PVCs/HTTPRoutes/…); drivers use the `spark` SA + workload ClusterRole (patched: `deletecollection`) | — |
 | **ClickHouse operator** → K8s | `clickhouse-system/clickhouse-operator-controller-manager` → watched namespaces (`clickhouse`) | ServiceAccount token | K8s | Namespaced Role, Secrets included, in each watched namespace only (chart patch; upstream's choice is a cluster-wide ClusterRole). Its metrics (:8080, HTTPS) need a token with ClusterRole `clickhouse-operator-metrics-reader` | — |
 | **ClickHouse** SQL | Applications, platform Jobs, people → `clickhouse.clickhouse.svc:8443` (HTTPS) / `:9440` (native), platform CA | **SQL user + password** (SHA-256 stored). Open-source ClickHouse can't validate Keycloak tokens; people get SSO through Grafana (Step C.2b) | ESO Secrets in `clickhouse` (`clickhouse-local-vault` → AWS SM `archistrate-<env>/clickhouse`); the access Job sets the passwords | Roles as SQL in Git (`clickhouse/manifests/access/files/`), applied by the `clickhouse-access` Job as `platform_admin`; `default` only inside the pod; **NetworkPolicy** `clickhouse-clients` | — |
+| **ClickHouse** → Kafka | ClickHouse servers (Kafka engine) → `internal` listener :9096 | **SASL/OAUTHBEARER**; librdkafka gets the token by client credentials from the public Keycloak URL, through kgateway | `clickhouse-kafka-config` (client secret + Strimzi CA, as a server configuration file) and `clickhouse-oidc-client` in `keycloak`, both from the same vault key via ESO | KafkaUser `clickhouse` ACLs (one identity, the sum of all grants) **and** one named collection per grant, with fixed topics (§4.13); `networkPolicyPeers`: the server pods | `clickhouse` (SERVICE_ACCOUNT) |
 | **ClickHouse** internal | servers ↔ servers, servers → Keeper, operator → servers | shared secrets: interserver password (HTTPS), Keeper identity (TLS), cluster secret and operator user (**plaintext** 9001/9002, §7) | `clickhouse-cluster-secrets` via ESO | **NetworkPolicies** `clickhouse-servers`, `clickhouse-keepers`: the servers, the Keepers and the operator's pods in `clickhouse-system` only | — |
 | **Polaris** admin | config Job / break-glass → management API | **Internal** Polaris token (mixed auth): root principal client credentials, `Polaris-Realm: POLARIS` | `polaris-root-credentials` via ESO (`polaris-local-vault` → AWS SM `archistrate-<env>/polaris`); token-broker RSA pair `polaris-token-broker` | `service_admin` (root) | — |
 | **Polaris** REST (users/engines) | Anyone with a realm token → `polaris.<host>/api/{catalog,management}` | Keycloak JWT (as Spark above); unauthenticated → 401 | Caller's token | Principal must exist in Polaris + realm roles `polaris-lakehouse-{admin,writer,reader}`; **NetworkPolicy** :8181 from `spark`, `polaris`, `kgateway-system` | (caller's client) |
@@ -998,6 +999,20 @@ own bucket only. The key lives in its own vault Secret
 (`rustfs-iam-<user>-local-vault`), and only that consumer's ESO identity may
 read it ([consumer-access.yaml](environments/kind/rustfs/manifests/consumer-access.yaml)).
 
+### 4.13 ClickHouse → Kafka — one identity, one named collection per grant
+
+The ClickHouse **servers** read Kafka with one Keycloak client, `clickhouse`
+([keycloak-client.yaml](environments/kind/clickhouse/manifests/keycloak-client.yaml)).
+Applications have SQL users and never see its secret. The broker gets a 5-minute
+token, not the secret (unlike OAuth-over-PLAIN, §4.7), and librdkafka renews it.
+
+Because every Kafka table uses the same principal, the ACLs can't separate the
+applications. The **named collections** in
+[kafka-integration.yaml](environments/kind/clickhouse/manifests/kafka-integration.yaml) do:
+
+- **Every key is locked** (`"@overridable": false`), nested ones too. Otherwise a
+  user could read another topic, or send the token or secret to a host of their own.
+
 ## 5. Platform & infrastructure auth
 
 ### 5.1 Keycloak operator ↔ Keycloak
@@ -1086,7 +1101,7 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `default-deny-ingress` + `opensearch-nodes` (`opensearch`) | OpenSearch :9200 / :9300 | :9200 from `opensearch`, `opensearch-system`, `agentgateway`, `jaeger`; :9300 from OpenSearch pods only |
 | `opensearch-dashboards` (`opensearch`) | Dashboards :5601 | `kgateway-system` only |
 | `opensearch-mcp-server` (`opensearch`) | MCP server :9900 | `agentgateway` only |
-| `kafka-network-policy-kafka` (Strimzi-generated, `kafka`) | Kafka brokers | :9090/:9091 Strimzi components only; :9095 `kgateway-system` only; :9096 Data Prepper pods in `opensearch` and Spark driver/executor pods in `spark` (`networkPolicyPeers`) |
+| `kafka-network-policy-kafka` (Strimzi-generated, `kafka`) | Kafka brokers | :9090/:9091 Strimzi components only; :9095 `kgateway-system` only; :9096 Data Prepper pods in `opensearch` Spark driver/executor pods in `spark` and the server pods in `clickhouse` (`networkPolicyPeers`) |
 | `default-deny-ingress` + `spark-workloads` (`spark`) | Spark drivers/executors | each other (any port); driver :4040 from `monitoring` (+ VPC CIDR on EKS for AMP) |
 | `spark-history-server` / `spark-history-oauth2-proxy` (`spark`) | History Server :18080 / proxy :4180 | proxy only / `kgateway-system` only |
 | `spark-connect` (`spark`) | Spark Connect :15002 | `kgateway-system` only (the JWT enforcement point) |

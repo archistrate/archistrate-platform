@@ -11,7 +11,7 @@ project owner. It runs on macOS (Docker Desktop) and Linux, on arm64 and amd64.
   | Tiers | In use | Docker memory (minimum / recommended) | CPUs |
   | --- | --- | --- | --- |
   | all (default) | ~24 GiB | 31 / 42 GiB | 12+ |
-  | `--without kafka,opensearch` | ~14 GiB | 19 / 26 GiB | 8+ |
+  | `--without kafka,opensearch` | ~13 GiB | 17 / 24 GiB | 8+ |
 
   Plus 200+ GB of free disk for images and data (less with fewer tiers). On Docker Desktop: *Settings → Resources*.
 * The CLIs `kind`, `kubectl`, `helm`, [`yq` v4 (mikefarah)](https://github.com/mikefarah/yq), `jq`, `openssl`,
@@ -40,7 +40,7 @@ every tier that needs the ones you removed, and the script tells you which:
 
 ```bash
 kind/scripts/quickstart.sh tiers                          # list tiers, memory, dependencies
-kind/scripts/quickstart.sh up --without kafka,opensearch  # also drops spark, jaeger and integrations
+kind/scripts/quickstart.sh up --without kafka,opensearch  # also drops spark, clickhouse, jaeger and integrations
 kind/scripts/quickstart.sh up --without monitoring        # leaves only the core
 ```
 
@@ -55,7 +55,7 @@ kind/scripts/quickstart.sh up --without monitoring        # leaves only the core
 | `substrate` | Agent Substrate, which runs kagent's agents | monitoring, agentgateway |
 | `kagent` | kagent: agents and UI | substrate, agentgateway |
 | `spark` | Spark operator and History Server | polaris, argo-workflows, kafka |
-| `clickhouse` | ClickHouse: a shared 2-replica analytics database (alpha operator) | |
+| `clickhouse` | ClickHouse: a shared 2-replica analytics database (alpha operator) | kafka |
 | `opensearch` | OpenSearch and Dashboards (RAG, traces) | kafka, kagent, agentgateway, substrate |
 | `jaeger` | Jaeger tracing UI | opensearch, agentgateway |
 | `agentregistry` | Agent Registry | kagent, agentgateway, substrate |

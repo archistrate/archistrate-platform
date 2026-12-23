@@ -14,11 +14,14 @@
 #   default-password           built-in user `default` (inside the pods only)
 #   platform-admin-password    access Job and break-glass user platform_admin
 #   platform-smoke-password    SQL user platform_smoke (scripts/clickhouse/check.sh)
+#   oidc-client-secret         Keycloak client `clickhouse` (Kafka ingestion)
 #   interserver-password       replication between the servers
 #   management-password        the operator's own SQL user
 #   cluster-secret             distributed queries between the servers
 #   keeper-identity-password   NEVER change it: Keeper's data is readable only
 #                              with the identity that wrote it
+#   collection-name-salt       NEVER change it while Kafka tables exist: part of
+#                              the name of every Kafka collection
 #   named-collections-key      NEVER change it: AES key of the named collections
 #                              in Keeper (32 hex characters)
 #
@@ -71,7 +74,7 @@ seed_if_absent() {  # <key> <value>
 }
 
 echo "==> Ensuring ClickHouse vault keys (generated once)..."
-for key in default-password platform-admin-password platform-smoke-password \
+for key in default-password platform-admin-password platform-smoke-password oidc-client-secret collection-name-salt \
            interserver-password management-password cluster-secret keeper-identity-password; do
   seed_if_absent "$key" "$(openssl rand -hex 24)"
 done

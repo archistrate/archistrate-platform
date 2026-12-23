@@ -520,8 +520,8 @@ contains the risk, and when to leave for Altinity). Upgrade in this order: **ope
 2. **Keeper, then the servers.** Take a full backup first (Step C.2b). Use the newest patch of the LTS line, as the full
    four-part tag, the same for both images: `images/clickhouse/images.yaml`, then `keeper-values.yaml`, then
    `cluster-values.yaml`. Never downgrade across a feature release.
-3. **After each step**, run `scripts/clickhouse/check.sh --failover`. It tests every setting that we override, and an
-   operator version can undo one without an error.
+3. **After each step**, run `scripts/clickhouse/check.sh --failover --kafka --grant`. It tests every setting that we
+   override, and an operator version can undo one without an error.
 
 ## Special case — Polaris (catalog server + admin tool + metastore schema)
 

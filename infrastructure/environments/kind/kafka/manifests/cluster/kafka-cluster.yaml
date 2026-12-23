@@ -120,6 +120,12 @@ spec:
                 - key: spark-role
                   operator: In
                   values: [driver, executor]
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: clickhouse
+            podSelector:
+              matchLabels:
+                clickhouse.com/role: clickhouse-server
           # Application namespaces (ADR 0010): every pod; the KafkaUser ACLs
           # (prefixed on the application's topic scope) do the authorization.
           - namespaceSelector:

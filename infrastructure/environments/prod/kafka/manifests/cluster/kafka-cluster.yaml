@@ -103,6 +103,12 @@ spec:
                 - key: spark-role
                   operator: In
                   values: [driver, executor]
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: clickhouse
+            podSelector:
+              matchLabels:
+                clickhouse.com/role: clickhouse-server
         authentication:
           type: custom
           sasl: true

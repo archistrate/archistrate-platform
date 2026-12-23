@@ -12,7 +12,11 @@ CREATE DATABASE IF NOT EXISTS platform_smoke ON CLUSTER default ENGINE = Replica
 CREATE ROLE IF NOT EXISTS platform_smoke_owner;
 ALTER ROLE platform_smoke_owner SETTINGS PROFILE 'application';
 GRANT SELECT, INSERT, ALTER TABLE, ALTER VIEW, CREATE TABLE, CREATE VIEW, CREATE DICTIONARY,
-      DROP TABLE, DROP VIEW, DROP DICTIONARY, TRUNCATE, OPTIMIZE, dictGet ON platform_smoke.*
+      DROP TABLE, DROP VIEW, DROP DICTIONARY, TRUNCATE, OPTIMIZE, dictGet ON platform_smoke.*,
+      -- Kafka ingestion: leave both out if the application doesn't need it. The
+      -- collection holds the topic and the credentials, and the rest of its name
+      -- is secret (kafka-integration.yaml).
+      NAMED COLLECTION ON kafka_platform_smoke_*, TABLE ENGINE ON Kafka
     TO platform_smoke_owner WITH REPLACE OPTION;
 
 CREATE USER IF NOT EXISTS platform_smoke IDENTIFIED WITH sha256_password BY '${secret:platform-smoke}';

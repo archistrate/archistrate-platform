@@ -124,5 +124,46 @@ class Payloads(unittest.TestCase):
             self.assertEqual(used, set(re.findall(r"secretKey: (\S+)", block)), payload)
 
 
+class KafkaGrants(unittest.TestCase):
+    """A Kafka grant is spread over three files; a mismatch shows up only at run time."""
+
+    GRANT = re.compile(r'\(dict "collection" "(\w+)" "topics" "([^"]+)" "group" "([^"]+)"\)')
+
+    def each(self):
+        for payload in PAYLOADS:
+            env = payload.parents[3]
+            text = (payload.parents[1] / "kafka-integration.yaml").read_text()
+            grants = self.GRANT.findall(text)
+            self.assertTrue(grants, env.name)
+            yield env, payload, text, grants
+
+    def test_collections_and_sql_grants_match(self):
+        for env, payload, _, grants in self.each():
+            sql = {name for _, s in ca.load_statements(payload)
+                   for name in re.findall(r"NAMED COLLECTION ON (\w+)_\*", s)}
+            self.assertEqual(sql, {collection for collection, _, _ in grants}, env.name)
+
+    def test_topics_and_groups_are_in_the_kafka_user(self):
+        for env, _, _, grants in self.each():
+            users = (env / "kafka/manifests/cluster/kafka-user.yaml").read_text().split("\n---")
+            user = next(u for u in users if re.search(r"^  name: clickhouse$", u, re.M))
+            acls = re.findall(r"type: (topic|group)\s+name: (\S+)\s+patternType: (literal|prefix)", user)
+
+            def allowed(kind, name):
+                return any(k == kind and (name == n if pattern == "literal" else name.startswith(n))
+                           for k, n, pattern in acls)
+            for _, topics, group in grants:
+                self.assertTrue(allowed("group", group), f"{env.name}: group {group}")
+                for topic in topics.split(","):
+                    self.assertTrue(allowed("topic", topic), f"{env.name}: topic {topic}")
+
+    def test_no_collection_key_can_be_overridden(self):
+        for env, _, text, _ in self.each():
+            keys = re.findall(r"^ +((?:kafka|sasl|ssl)_\w+): (.*)$", text, re.M)
+            self.assertGreater(len(keys), 5, env.name)
+            for key, value in keys:
+                self.assertTrue(value.startswith('{ "@overridable": false, "#text": '), f"{env.name}: {key}")
+
+
 if __name__ == "__main__":
     unittest.main()

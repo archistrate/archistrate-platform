@@ -12,6 +12,10 @@
 #   3. platform_admin, for the access Job and break-glass. Every other user and
 #      role is SQL in manifests/access/.
 #   4. TLS 1.2 or newer, also for the servers' own outgoing connections.
+#   5. Kafka ingestion (optional; manifests/kafka-integration.yaml): the Secret
+#      clickhouse-kafka-config joins config.d. The operator merges the mount
+#      into its own volume. Without the Secret the servers start without Kafka,
+#      and a new or changed one is loaded within about 2 minutes, no restart.
 # 9001 and 9002 (management, plaintext) can't be closed: the operator connects
 # to them. networking.yaml limits them to the servers and the operator.
 #
@@ -55,6 +59,11 @@ clickhouse:
       # anti-affinity).
       topologyZoneKey: topology.kubernetes.io/zone
       nodeHostnameKey: kubernetes.io/hostname
+      volumes:
+        - name: kafka-config
+          secret:
+            secretName: clickhouse-kafka-config
+            optional: true
     containerTemplate:
       image:
         tag: "26.8.73.10"
@@ -68,6 +77,10 @@ clickhouse:
             secretKeyRef:
               name: clickhouse-server-users
               key: platform-admin-password-sha256
+      volumeMounts:
+        - name: kafka-config
+          mountPath: /etc/clickhouse-server/config.d
+          readOnly: true
       # The operator's probe, over HTTPS because of override 1.
       livenessProbe:
         httpGet:

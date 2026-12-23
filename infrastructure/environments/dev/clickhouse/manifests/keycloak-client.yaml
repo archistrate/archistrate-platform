@@ -1,0 +1,59 @@
+# ---------------------------------------------------------------------------
+# clickhouse-owned Keycloak client `clickhouse` (dev / EKS; + its ESO-sourced secret).
+#
+# The identity of the ClickHouse SERVERS towards other platform services, not of
+# people or applications: they have SQL users. The clickhouse ApplicationSet
+# delivers it (dev-clickhouse-keycloak-client) into the `keycloak` namespace,
+# the only place where the Keycloak operator reconciles clients.
+#
+#   Kafka    the token's `azp` = `clickhouse` is the principal of KafkaUser
+#            `clickhouse` (kafka tier)
+#   Polaris  Step C.4: principal service-account-clickhouse; its realm role comes
+#            from an annotation, as for `spark`
+#
+# The secret is the key that kafka-integration.yaml reads too: `oidc-client-secret`
+# in the AWS Secrets Manager entry archistrate-dev/clickhouse.
+# ---------------------------------------------------------------------------
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: clickhouse-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: clickhouse-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: archistrate-dev/clickhouse
+        property: oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (= the Kafka principal via `azp`).
+  name: clickhouse
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: ClickHouse servers (Kafka ingestion)
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: clickhouse-oidc-client
+        key: client-secret
+    loginFlows:
+      - SERVICE_ACCOUNT

@@ -20,14 +20,21 @@
 #   wave  3  access    clickhouse-access Job: users, roles, limits, databases
 #                      (kustomize over products/clickhouse/access-job)
 #
+#   wave  5  keycloak-client  Keycloak client `clickhouse` (into `keycloak`)
+#   wave  5  kafka     Kafka ingestion: the named collections of every grant
+#                      (Secret clickhouse-kafka-config, optional for the servers)
+# The wave-5 elements are optional integrations: without their tier they degrade
+# only themselves, never the cluster.
+#
 # Still to come (ADR 0009 decision 13): backups, monitoring + Grafana (4), and
-# the optional lake and Kafka elements (5).
+# the optional lake element (5).
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
 #   - kind-cert-manager.yaml: ClusterIssuer platform-internal-ca (every
 #     certificate of the tier)
 #   - kind-shared-infra.yaml: External Secrets. The kind vault
 #     clickhouse-local-vault is seeded by scripts/bootstrap/deploy-clickhouse.sh
+#   - kind-keycloak.yaml, kind-kafka.yaml: the wave-5 elements only
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
 # either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
@@ -60,6 +67,7 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w5"] }]
   generators:
     - list:
         elements:
@@ -153,6 +161,29 @@ spec:
             valuesRef: values
             type: path
             path: infrastructure/environments/kind/clickhouse/manifests/access
+          # clickhouse OWNS its Keycloak client (delivered into `keycloak`).
+          - name: kind-clickhouse-keycloak-client
+            namespace: keycloak
+            wave: "5"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests
+            directoryInclude: keycloak-client.yaml
+          - name: kind-clickhouse-kafka
+            namespace: clickhouse
+            wave: "5"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests
+            directoryInclude: kafka-integration.yaml
   template:
     metadata:
       name: kind-clickhouse-placeholder

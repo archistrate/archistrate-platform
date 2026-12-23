@@ -1,0 +1,85 @@
+# ---------------------------------------------------------------------------
+# clickhouse-owned Keycloak client `clickhouse` (+ its ESO-sourced secret).
+#
+# The identity of the ClickHouse SERVERS towards other platform services, not of
+# people or applications: they have SQL users. The clickhouse ApplicationSet
+# delivers it (kind-clickhouse-keycloak-client) into the `keycloak` namespace,
+# the only place where the Keycloak operator reconciles clients.
+#
+#   Kafka    the token's `azp` = `clickhouse` is the principal of KafkaUser
+#            `clickhouse` (kafka tier)
+#   Polaris  Step C.4: principal service-account-clickhouse; its realm role comes
+#            from an annotation, as for `spark`
+#
+# The secret is the vault key that kafka-integration.yaml reads too
+# (clickhouse/clickhouse-local-vault, `oidc-client-secret`; read granted to the
+# ServiceAccount below in external-secrets.yaml).
+# ---------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets-clickhouse-keycloak
+  namespace: keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: clickhouse-keycloak-local
+  namespace: keycloak
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: clickhouse
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: external-secrets-clickhouse-keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: clickhouse-oidc-client
+  namespace: keycloak
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: clickhouse-keycloak-local
+    kind: SecretStore
+  target:
+    name: clickhouse-oidc-client
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: clickhouse-local-vault
+        property: oidc-client-secret
+---
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  # metadata.name is the Keycloak clientId (= the Kafka principal via `azp`).
+  name: clickhouse
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: platform
+  client:
+    displayName: ClickHouse servers (Kafka ingestion)
+    enabled: true
+    auth:
+      method: client-secret
+      secretRef:
+        name: clickhouse-oidc-client
+        key: client-secret
+    loginFlows:
+      - SERVICE_ACCOUNT

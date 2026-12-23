@@ -67,6 +67,7 @@ tier_needs() {
         substrate) echo "monitoring agentgateway" ;;
         kagent) echo "substrate agentgateway" ;;
         spark) echo "polaris argo-workflows kafka" ;;
+        clickhouse) echo "kafka" ;;
         opensearch) echo "kafka kagent agentgateway substrate" ;;
         jaeger) echo "opensearch agentgateway" ;;
         agentregistry) echo "kagent agentgateway substrate" ;;
@@ -142,7 +143,7 @@ list_tiers() {
             "$(tier_needs "$t" | sed 's/^$/-/')" "$(tier_desc "$t")"
     done
     echo
-    echo "Opt out with: $0 up --without <tier>[,<tier>...]  (e.g. --without kafka,opensearch saves ~9 GiB)"
+    echo "Opt out with: $0 up --without <tier>[,<tier>...]  (e.g. --without kafka,opensearch saves ~10 GiB)"
 }
 
 # --- Checks ------------------------------------------------------------------

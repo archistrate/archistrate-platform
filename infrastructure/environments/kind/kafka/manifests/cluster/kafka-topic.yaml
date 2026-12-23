@@ -35,4 +35,21 @@ spec:
   config:
     min.insync.replicas: 2
     retention.ms: 604800000
-
+---
+# Smoke test of the ClickHouse Kafka engine (scripts/clickhouse/check.sh --kafka):
+# ClickHouse writes it and reads it back. 4 partitions, so that both replicas
+# consume. Convention: topics ClickHouse PRODUCES are prefixed `clickhouse.`.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: clickhouse.smoke
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  partitions: 4
+  replicas: 3
+  config:
+    min.insync.replicas: 2
+    retention.ms: 86400000

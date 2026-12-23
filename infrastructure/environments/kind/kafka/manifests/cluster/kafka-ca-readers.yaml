@@ -6,6 +6,8 @@
 #   opensearch/manifests/data-prepper/external-secrets.yaml)
 #   spark/external-secrets-kafka-ca      -> Spark drivers/executors (spark tier,
 #   spark/manifests/kafka-integration.yaml)
+#   clickhouse/external-secrets-kafka-ca -> ClickHouse servers (clickhouse tier,
+#   clickhouse/manifests/kafka-integration.yaml)
 #   ex-11-kafka-markets/external-secrets-kafka-ca -> application namespace
 #   (ADR 0010; the workloads example 11-kafka-markets syncs the SA, SecretStore
 #   and ExternalSecret itself)
@@ -41,6 +43,9 @@ subjects:
   - kind: ServiceAccount
     name: external-secrets-kafka-ca
     namespace: spark
+  - kind: ServiceAccount
+    name: external-secrets-kafka-ca
+    namespace: clickhouse
   - kind: ServiceAccount
     name: external-secrets-kafka-ca
     namespace: ex-11-kafka-markets
