@@ -1,0 +1,11 @@
+# Cruise Control for the kind Kafka cluster: a runtime switch, OFF by default
+# (platform P9). Nothing in Git lists this component; the switch
+#   scripts/kafka/cruise-control.sh on|off|status
+# adds it to (or removes it from) the Argo CD Application kind-kafka-cluster.
+# Either way Strimzi rolls the three brokers once: it adds or removes the
+# Cruise Control metrics reporter in their configuration.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: kafka-cruise-control.yaml
+    target: {group: kafka.strimzi.io, kind: Kafka, name: kafka}

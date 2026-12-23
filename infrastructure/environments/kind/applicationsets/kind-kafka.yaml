@@ -42,6 +42,14 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w0"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
+  # scripts/kafka/cruise-control.sh (platform P9) switches Cruise Control on by
+  # listing a kustomize component on the generated Application. Keep it when the
+  # ApplicationSet regenerates that Application. (A change to the element's own
+  # source, e.g. targetRevision, still replaces the whole list: back to off.)
+  ignoreApplicationDifferences:
+    - name: kind-kafka-cluster
+      jsonPointers:
+        - /spec/sources/0/kustomize
   generators:
     - list:
         elements:

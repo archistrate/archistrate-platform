@@ -12,7 +12,8 @@ images:
     tag: "1.1.0"
     # Mirrored to: <registry.target>/images/strimzi-kafka-operator:<tag>
     digest: "sha256:0b18356206d5b98888bb1bca6acd389bbb302ecdcb5f7ea697ddfefbe1a653e6"
-  # The KRaft KafkaNodePool uses this broker image for Kafka 4.3.0.
+  # The KRaft KafkaNodePool uses this broker image for Kafka 4.3.0; Kafka Exporter
+  # and Cruise Control run from it too (kafkaExporter.image, cruiseControl.image).
   - name: strimzi-kafka
     role: broker
     source: "quay.io/strimzi/kafka"

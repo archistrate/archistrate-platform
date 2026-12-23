@@ -14,6 +14,7 @@ infrastructure/
 │   ├── values.yaml                                    # Helm values for the Strimzi operator
 │   └── manifests/
 │       ├── cluster/                                   # kind KRaft cluster/topic/user + retained PVs
+│       │   └── components/cruise-control/             # Cruise Control, off unless switched on (P9)
 │       ├── monitoring/                                # Grafana dashboards (→ products/kafka/monitoring)
 │       └── keycloak-client.yaml                       # kafka-owned KeycloakOIDCClient (→ keycloak ns)
 ├── products/kafka/monitoring/                         # Strimzi dashboards + PodMonitor chart (P8)
@@ -110,6 +111,46 @@ Two last-wave elements of `kind-kafka` deliver the rest, and both degrade to not
 * Prometheus answers PromQL only to the pods its NetworkPolicy admits; an application UI that queries it is one entry
   in `prometheus-from-app-namespaces` (monitoring tier, [ADR 0010](../../docs/adr/0010-data-plane-grants-for-application-namespaces.md)).
 
+## Cruise Control: a runtime switch, off by default (kind)
+
+Cruise Control measures the load of every partition and moves replicas or leaderships accordingly, on request, through
+`KafkaRebalance` resources. The kind cluster needs that only for experiments, so it is off, and an administrator
+switches it on and off at runtime:
+
+```bash
+scripts/kafka/cruise-control.sh status      # on | off | changing
+scripts/kafka/cruise-control.sh on          # asks first; --yes doesn't
+scripts/kafka/cruise-control.sh off         # also deletes the topics Cruise Control created
+```
+
+* **Both directions roll all three brokers once**: Strimzi adds or removes Cruise Control's metrics reporter in their
+  configuration. Topics with RF 3 stay available, but every client reconnects and leaderships move. About 2 minutes
+  each way on the Mac.
+* **How it works.** Strimzi configures Cruise Control inside the `Kafka` CR, so it can't be an Application of its own.
+  The script lists the kustomize component `manifests/cluster/components/cruise-control` in
+  `spec.sources[0].kustomize` of the generated Application `kind-kafka-cluster`, and the ApplicationSet ignores that
+  field (`ignoreApplicationDifferences`). The `Kafka` CR still comes from Git.
+* **The script starts the sync itself.** RollingSync syncs an Application when its Git revision changes, not when its spec
+  does (argoproj/argo-cd#30556): on Argo CD v3.5.2 the changed Application was still `OutOfSync` after
+  several minutes. `cnpg-backups.sh` does the same for the same reason.
+* **It isn't persisted.** A rebuilt cluster starts with it off, and pointing the Application at another `targetRevision`
+  drops it: Argo CD then replaces the whole `sources` list. New commits on the same revision keep it.
+* It runs from the mirrored Kafka image (`cruiseControl.image` in the operator values) and uses about 200 MiB. Its
+  one-minute metric windows give a first proposal about 5 minutes after the switch.
+* A `KafkaRebalance` covers every topic unless `excludedTopics` says otherwise, and the leaders it chooses become the
+  preferred ones for good. To touch one application's topics only: `excludedTopics: '(?!ex11\.).*'`.
+
+## Kafka's own CLI tools
+
+`scripts/kafka/kafka-cli.sh <tool> [arguments]` runs one of them in a broker pod with the broker's certificate, which makes
+it a super user. For administrators, for what no client principal may do:
+
+```bash
+scripts/kafka/kafka-cli.sh kafka-leader-election --election-type preferred --all-topic-partitions
+scripts/kafka/kafka-cli.sh kafka-consumer-groups --describe --all-groups --state
+scripts/kafka/kafka-cli.sh kafka-metadata-quorum describe --status
+```
+
 ## External kind access (kgateway, TLSRoute + SNI)
 
 Kafka is an opaque TLS stream, not HTTP, so kgateway does **TLS passthrough** and
@@ -194,6 +235,6 @@ real Kafka client workload needs the same secret). The listener config lives in
 5. Push/merge; `mirror-images.yml` mirrors the controller image to GHCR and
 	Argo CD reconciles the chart from `main`.
 
-The operator and kind broker images are mirrored now. Add Connect, Bridge,
-MirrorMaker, Cruise Control, or any other workload images to `images.yaml`
-before introducing their custom resources.
+The operator and kind broker images are mirrored now; Kafka Exporter and Cruise
+Control run from the broker image. Add Connect, Bridge, MirrorMaker, or any other
+workload images to `images.yaml` before introducing their custom resources.

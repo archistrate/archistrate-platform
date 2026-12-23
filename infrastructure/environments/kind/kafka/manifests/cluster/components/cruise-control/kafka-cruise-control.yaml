@@ -1,0 +1,26 @@
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: kafka
+spec:
+  cruiseControl:
+    # Measured with this cluster's ~100 partitions: about 180 MiB.
+    resources:
+      requests: {cpu: 100m, memory: 320Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    jvmOptions: {"-Xms": 128m, "-Xmx": 256m}
+    # What Cruise Control assumes a broker can take. The brokers share one VM and
+    # have no limits, so these only scale the percentages in its proposals.
+    brokerCapacity:
+      cpu: "2"
+      inboundNetwork: 50MiB/s
+      outboundNetwork: 50MiB/s
+    # The default windows (5 minutes) suit a cluster that keeps running with it.
+    # Here it is switched on for one rebalance: one-minute windows give a first
+    # proposal after about five minutes.
+    config:
+      metric.sampling.interval.ms: 60000
+      partition.metrics.window.ms: 60000
+      num.partition.metrics.windows: 3
+      broker.metrics.window.ms: 60000
+      num.broker.metrics.windows: 5

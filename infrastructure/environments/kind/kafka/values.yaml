@@ -64,6 +64,15 @@ kafkaExporter:
     name: "strimzi-kafka"
     tagPrefix: "1.1.0"
 
+# Cruise Control (platform P9, off unless scripts/kafka/cruise-control.sh turns it
+# on) runs from the same Kafka image too.
+cruiseControl:
+  image:
+    registry: "ghcr.io"
+    repository: "archistrate/images"
+    name: "strimzi-kafka"
+    tagPrefix: "1.1.0"
+
 # Conservative resource footprint for single-node kind.
 resources:
   requests:
