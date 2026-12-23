@@ -1,0 +1,14 @@
+# ---------------------------------------------------------------------------
+# clickhouse-backup: environment-agnostic Kustomize BASE. Each environment
+# overlay (environments/<env>/clickhouse/manifests/backups/) adds the bucket,
+# the credentials, the retention and the Secrets.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: clickhouse
+resources:
+  - cronjob.yaml
+configMapGenerator:
+  - name: clickhouse-backup-script
+    files:
+      - clickhouse_backup.py

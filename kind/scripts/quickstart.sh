@@ -67,7 +67,7 @@ tier_needs() {
         substrate) echo "monitoring agentgateway" ;;
         kagent) echo "substrate agentgateway" ;;
         spark) echo "polaris argo-workflows kafka" ;;
-        clickhouse) echo "kafka" ;;
+        clickhouse) echo "kafka monitoring" ;;
         opensearch) echo "kafka kagent agentgateway substrate" ;;
         jaeger) echo "opensearch agentgateway" ;;
         agentregistry) echo "kagent agentgateway substrate" ;;

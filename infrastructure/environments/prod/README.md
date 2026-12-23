@@ -25,7 +25,7 @@ environments/prod/
 ├── argo-workflows/       Workflows + Events + dedicated CNPG archive DB
 ├── polaris/              Iceberg REST catalog (Polaris) + dedicated CNPG DB, bootstrap/config Jobs
 ├── spark/                Spark operator + History Server (SSO) + Spark Connect + Argo spark-submit
-├── clickhouse/           ClickHouse operator (alpha) + gp3 StorageClass; the shared cluster comes with Step C.2a
+├── clickhouse/           ClickHouse operator (alpha), the shared cluster, backups to S3, Grafana organization
 └── opensearch/           operator + shared cluster (3 managers + 3 data nodes) + Dashboards,
                           config Job, MCP server, Data Prepper, S3 snapshots
 ```
@@ -44,6 +44,7 @@ environments/prod/
 | Argo Workflows artifacts | none | **S3** (`archistrate-prod-argo-workflows-artifacts`) via EKS Pod Identity |
 | OpenSearch placement | one node per kind worker | dedicated tainted node group `opensearch` (Terraform), 3 dedicated cluster managers + 3 data nodes across 3 AZs, zone awareness |
 | OpenSearch snapshots | none | **S3** (`archistrate-prod-opensearch-snapshots`) via EKS Pod Identity + SM policy (every 6h, 30d) |
+| ClickHouse backups | **S3** stand-in (RustFS), daily | **S3** (`archistrate-prod-clickhouse-backups`, versioned) via EKS Pod Identity, daily, 5 weekly chains |
 | OpenSearch ServiceAccount-JWT issuer | in-cluster API server (+ anonymous JWKS binding) | the public **EKS OIDC issuer** (placeholder id — see below) |
 | Platform PKI (cert-manager) | 1 replica each | 2 replicas + PDBs |
 

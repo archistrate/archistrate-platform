@@ -138,6 +138,7 @@ locals {
     "clickhouse-operator",
     "clickhouse-server",
     "clickhouse-keeper",
+    "grafana-clickhouse-datasource", # platform-BUILT: push the CI build
     # polaris product
     "polaris",
     "polaris-admin-tool",
@@ -197,6 +198,7 @@ module "platform" {
   secrets_manager_prefix = local.name_prefix
 
   opensearch_snapshots_force_destroy = true
+  clickhouse_backups_force_destroy   = true
   substrate_snapshots_force_destroy  = true
   spark_lakehouse_force_destroy      = true
 

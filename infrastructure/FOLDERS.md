@@ -281,7 +281,7 @@ images/
   agentregistry/            # Agent Registry server (mirrored)
   argo-workflows/
   cert-manager/
-  clickhouse/               # ClickHouse operator, server and Keeper (mirrored)
+  clickhouse/               # ClickHouse operator, server, Keeper (mirrored); Grafana plugin (built)
   cloudnative-pg-operator/
   cloudnative-pg-cluster/
   external-secrets/
@@ -362,6 +362,9 @@ Some operators ship **no Helm chart** — only a raw install manifest (CRDs + RB
 ```
 products/
   clickhouse/access-job/    # kustomize BASE: idempotent SQL access Job + script + tests
+  clickhouse/backup-job/    # kustomize BASE: backup CronJob (also restores and drills) + script + tests
+  clickhouse/grafana-job/   # kustomize BASE: Grafana's organization ClickHouse + data source + tests
+  clickhouse/monitoring/    # dashboard ConfigMap; monitors/ = PodMonitors + alerts chart (needs the CRDs)
   keycloak/operator/
   opensearch/config-job/    # kustomize BASE: idempotent REST config Job + script
   polaris/

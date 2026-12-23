@@ -446,9 +446,15 @@ maps the realm roles in `groups`, re-evaluated at every login:
 | `grafana-admin` (`grafana-admins`) | GrafanaAdmin: server admin + org Admin |
 | `grafana-editor` (`grafana-editors`) | Editor: create/edit dashboards and alert rules |
 | `grafana-viewer` (`grafana-viewers`) | Viewer: read-only |
+| `clickhouse-admin` (`clickhouse-admins`) | Admin of the organization `ClickHouse` only |
+| `clickhouse-user` (`clickhouse-users`) | Editor in the organization `ClickHouse` only: read-only SQL through its data source |
 | none of them | login refused (`role_attribute_strict`) |
 
-The realm import adds the three roles, groups and `scopeMappings`; kind also
+The `clickhouse-*` roles are the clickhouse tier's
+([AUTH.md §3.8](../../infrastructure/AUTH.md#38-native-oidc-with-realm-roles--grafana)
+explains the separate organization). They grant nothing in ClickHouse itself.
+
+The realm import adds the roles, groups and `scopeMappings`; kind also
 adds the seeded `platform-admin` to `grafana-admins`. Logout ends the Keycloak
 session too (`signout_redirect_url` with `id_token_hint`); the CRD has no
 post-logout field, so `https://grafana.<host>/login` is listed in

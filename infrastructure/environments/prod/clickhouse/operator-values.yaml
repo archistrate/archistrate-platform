@@ -51,8 +51,9 @@ certManager:
     name: platform-internal-ca
 
 # HTTPS on :8080; a scraper needs a token that may GET /metrics (ClusterRole
-# clickhouse-operator-metrics-reader). Step C.2b adds the ServiceMonitor and
-# the binding: the chart's own monitor fails where its CRD doesn't exist.
+# clickhouse-operator-metrics-reader). The ServiceMonitor and the binding are in
+# products/clickhouse/monitoring/monitors: the chart's own monitor fails where its
+# CRD doesn't exist.
 metrics:
   enabled: true
   secure: true

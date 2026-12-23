@@ -19,6 +19,13 @@
 #                      chart, Keeper off)
 #   wave  3  access    clickhouse-access Job: users, roles, limits, databases
 #                      (kustomize over products/clickhouse/access-job)
+#   wave  4  backups   CronJob clickhouse-backup, its Secrets, and the servers'
+#                      named collection for the bucket
+#   wave  4  monitors  PodMonitors, ServiceMonitor, alerts (a chart that renders
+#                      only when the Prometheus Operator's CRDs exist)
+#   wave  4  monitoring  Grafana dashboard ConfigMap (Prometheus metrics)
+#   wave  4  grafana   Job: Grafana's organization `ClickHouse` + data source
+#                      (into `monitoring`)
 #
 #   wave  5  keycloak-client  Keycloak client `clickhouse` (into `keycloak`)
 #   wave  5  kafka     Kafka ingestion: the named collections of every grant
@@ -26,15 +33,17 @@
 # The wave-5 elements are optional integrations: without their tier they degrade
 # only themselves, never the cluster.
 #
-# Still to come (ADR 0009 decision 13): backups, monitoring + Grafana (4), and
-# the optional lake element (5).
+# Still to come (ADR 0009 decision 13): the optional lake element (5).
 #
 # CROSS-TIER PREREQUISITES (keep these files in applicationSets.include):
 #   - kind-cert-manager.yaml: ClusterIssuer platform-internal-ca (every
 #     certificate of the tier)
 #   - kind-shared-infra.yaml: External Secrets. The kind vault
 #     clickhouse-local-vault is seeded by scripts/bootstrap/deploy-clickhouse.sh
-#   - kind-keycloak.yaml, kind-kafka.yaml: the wave-5 elements only
+#   - kind-rustfs.yaml: bucket clickhouse-backups and its IAM user (backups)
+#   - kind-monitoring.yaml: Grafana (organization, data source) and Prometheus
+#   - kind-keycloak.yaml: realm roles clickhouse-* (Grafana SSO), wave 5
+#   - kind-kafka.yaml: the wave-5 element kafka only
 #
 # Branch: each element's `targetRevision` is `main`. To track a pushed branch,
 # either edit them or let scripts/argocd/deploy-applicationsets.sh rewrite them
@@ -67,6 +76,7 @@ spec:
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w1"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w2"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w3"] }]
+        - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w4"] }]
         - matchExpressions: [{ key: bootstrap.wave, operator: In, values: ["w5"] }]
   generators:
     - list:
@@ -161,6 +171,48 @@ spec:
             valuesRef: values
             type: path
             path: infrastructure/environments/kind/clickhouse/manifests/access
+          # Kustomize overlays over infrastructure/products/clickhouse/{backup-job,monitoring,grafana-job}.
+          - name: kind-clickhouse-backups
+            namespace: clickhouse
+            wave: "4"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests/backups
+          - name: kind-clickhouse-monitors
+            namespace: clickhouse
+            wave: "4"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: helm
+            chart: infrastructure/products/clickhouse/monitoring/monitors
+            releaseName: clickhouse-monitors
+          - name: kind-clickhouse-monitoring
+            namespace: clickhouse
+            wave: "4"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests/monitoring
+          - name: kind-clickhouse-grafana
+            namespace: monitoring
+            wave: "4"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/clickhouse/manifests/grafana
           # clickhouse OWNS its Keycloak client (delivered into `keycloak`).
           - name: kind-clickhouse-keycloak-client
             namespace: keycloak

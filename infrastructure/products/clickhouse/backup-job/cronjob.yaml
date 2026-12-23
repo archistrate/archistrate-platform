@@ -1,0 +1,93 @@
+# ---------------------------------------------------------------------------
+# clickhouse-backup: daily backups of every `Replicated` database to S3, and the
+# template for restores by hand (scripts/clickhouse/restore.sh makes a Job from
+# it). Script: clickhouse_backup.py (stdlib only; offline tests in tests/).
+#
+# - A full backup every 7 days, differential ones in between. Whole weeks expire
+#   (KEEP_CHAINS). The first run is the next scheduled one.
+# - Signs in as platform_backup, which can back up but not read data or restore.
+#   A restore uses platform_admin instead (restore.sh).
+# - The pod uses S3 only to list, record and delete backups. ClickHouse itself
+#   writes them, with the named collection whose generated name is in the Secret
+#   clickhouse-backup-job.
+# - S3_URL and the credentials differ per environment (overlay).
+# ---------------------------------------------------------------------------
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: clickhouse-backup
+  labels:
+    app.kubernetes.io/name: clickhouse-backup
+    app.kubernetes.io/part-of: clickhouse-platform
+spec:
+  schedule: "30 2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  # A cluster that slept through the schedule (kind) catches up when it wakes.
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  suspend: false
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clickhouse-backup
+        app.kubernetes.io/part-of: clickhouse-platform
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 21600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: clickhouse-backup
+            app.kubernetes.io/part-of: clickhouse-platform
+            platform.archistrate.dev/clickhouse-client: "true"
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            fsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: python:3.13-slim
+              command: ["python3", "/scripts/clickhouse_backup.py"]
+              args: ["backup"]
+              env:
+                - name: CLICKHOUSE_URL
+                  value: https://clickhouse.clickhouse.svc.cluster.local:8443
+                - name: CLICKHOUSE_USER
+                  valueFrom: { secretKeyRef: { name: clickhouse-backup-user, key: username } }
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom: { secretKeyRef: { name: clickhouse-backup-user, key: password } }
+                - name: CA_FILE
+                  value: /ca/ca.crt
+                - name: BACKUP_COLLECTION
+                  valueFrom: { secretKeyRef: { name: clickhouse-backup-job, key: collection } }
+                - name: FULL_EVERY_DAYS
+                  value: "7"
+                - name: KEEP_CHAINS
+                  value: "2"
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+              volumeMounts:
+                - { name: script, mountPath: /scripts, readOnly: true }
+                - { name: ca, mountPath: /ca, readOnly: true }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { cpu: 200m, memory: 256Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+          volumes:
+            - name: script
+              configMap: { name: clickhouse-backup-script }
+            - name: ca
+              secret:
+                secretName: clickhouse-server-tls
+                items: [{ key: ca.crt, path: ca.crt }]

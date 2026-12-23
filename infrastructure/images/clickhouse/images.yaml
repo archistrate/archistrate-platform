@@ -8,13 +8,17 @@
 # | clickhouse-operator | operator Deployment (clickhouse-system)   | clickhouse/operator-values |
 # | clickhouse-server   | ClickHouseCluster pods, version-probe Job | clickhouse/cluster-values  |
 # | clickhouse-keeper   | KeeperCluster pods                        | clickhouse/keeper-values   |
-# | python              | clickhouse-access Job (stdlib only)       | reused (images/opensearch) |
+# | python              | access, backup and Grafana Jobs (stdlib)  | reused (images/opensearch) |
+# | grafana-clickhouse- | init container of the Grafana pod         | monitoring/stack-values    |
+# |   datasource        | (BUILT: grafana-datasource/Dockerfile)    |                            |
 #
 # VERSIONS (ADR 0009 decisions 1 and 2):
 #   - operator: tag = `v` + the version of BOTH charts in registry.yaml.
 #   - server + Keeper: the same 26.8 LTS build, always the full four-part tag
 #     (never `26.8`, which moves). One patch a month, sooner for a security fix.
 #     Upgrade order: operator, Keeper, servers (UPGRADING.md).
+#   - grafana-clickhouse-datasource: tag = the plugin version. Each version has
+#     two checksums, one per architecture.
 # ---------------------------------------------------------------------------
 images:
   - name: clickhouse-operator
@@ -32,3 +36,16 @@ images:
     source: "docker.io/clickhouse/clickhouse-keeper"
     tag: "26.8.73.10"
     digest: "sha256:ce0ec72c7405cc0c113483b23df24615622694075cbc2aa7d0bece4c5df89a89"
+  - name: grafana-clickhouse-datasource
+    role: grafana-plugin
+    source: "docker.io/library/busybox"
+    tag: "4.26.0"
+    build:
+      context: infrastructure/images/clickhouse/grafana-datasource
+      dockerfile: Dockerfile
+      platforms: "linux/amd64,linux/arm64"
+      args:
+        PLUGIN_VERSION: "4.26.0"
+        SHA256_AMD64: "664b63f865010ae24fd7cc619b9338021ab0cc9e94ccfd538c4d96a18895784f"
+        SHA256_ARM64: "088dc5cbf0f95dcf6715b63da7b7c52e96bc1fb4f1fd67f0a082ac5a0e4ffcf4"
+    digest: ""

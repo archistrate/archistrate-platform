@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# clickhouse-grafana: environment-agnostic Kustomize BASE. The overlays
+# (environments/<env>/clickhouse/manifests/grafana/) add the password and the
+# mirrored python image. The dashboards here are for Grafana's organization
+# `ClickHouse` and query ClickHouse; the Prometheus dashboards for operators are
+# in ../monitoring.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - job.yaml
+configMapGenerator:
+  - name: clickhouse-grafana-script
+    files:
+      - grafana_org.py
+  - name: clickhouse-grafana-dashboards
+    files:
+      - dashboards/databases.json

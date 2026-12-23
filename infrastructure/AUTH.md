@@ -199,9 +199,11 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Argo Workflows** → Spark | `spark-submit` step (SA `argo-workflows`) → K8s API in `spark` | ServiceAccount token | K8s | `Role argo-workflows-spark-submit` (`sparkapplications` create/get/list/watch/delete, `pods`, `pods/log` get) | — |
 | **Spark operator** → K8s | `spark-system/spark-operator` → watched namespaces | ServiceAccount token | K8s | Chart ClusterRole (pods/services/configmaps/PVCs/HTTPRoutes/…); drivers use the `spark` SA + workload ClusterRole (patched: `deletecollection`) | — |
 | **ClickHouse operator** → K8s | `clickhouse-system/clickhouse-operator-controller-manager` → watched namespaces (`clickhouse`) | ServiceAccount token | K8s | Namespaced Role, Secrets included, in each watched namespace only (chart patch; upstream's choice is a cluster-wide ClusterRole). Its metrics (:8080, HTTPS) need a token with ClusterRole `clickhouse-operator-metrics-reader` | — |
-| **ClickHouse** SQL | Applications, platform Jobs, people → `clickhouse.clickhouse.svc:8443` (HTTPS) / `:9440` (native), platform CA | **SQL user + password** (SHA-256 stored). Open-source ClickHouse can't validate Keycloak tokens; people get SSO through Grafana (Step C.2b) | ESO Secrets in `clickhouse` (`clickhouse-local-vault` → AWS SM `archistrate-<env>/clickhouse`); the access Job sets the passwords | Roles as SQL in Git (`clickhouse/manifests/access/files/`), applied by the `clickhouse-access` Job as `platform_admin`; `default` only inside the pod; **NetworkPolicy** `clickhouse-clients` | — |
+| **ClickHouse** SQL | Applications, platform Jobs, people → `clickhouse.clickhouse.svc:8443` (HTTPS) / `:9440` (native), platform CA | **SQL user + password** (SHA-256 stored). Open-source ClickHouse can't validate Keycloak tokens; people get SSO through Grafana (§3.8) | ESO Secrets in `clickhouse` (`clickhouse-local-vault` → AWS SM `archistrate-<env>/clickhouse`); the access Job sets the passwords | Roles as SQL in Git (`clickhouse/manifests/access/files/`), applied by the `clickhouse-access` Job as `platform_admin`; `default` only inside the pod; **NetworkPolicy** `clickhouse-clients` | — |
 | **ClickHouse** → Kafka | ClickHouse servers (Kafka engine) → `internal` listener :9096 | **SASL/OAUTHBEARER**; librdkafka gets the token by client credentials from the public Keycloak URL, through kgateway | `clickhouse-kafka-config` (client secret + Strimzi CA, as a server configuration file) and `clickhouse-oidc-client` in `keycloak`, both from the same vault key via ESO | KafkaUser `clickhouse` ACLs (one identity, the sum of all grants) **and** one named collection per grant, with fixed topics (§4.13); `networkPolicyPeers`: the server pods | `clickhouse` (SERVICE_ACCOUNT) |
 | **ClickHouse** internal | servers ↔ servers, servers → Keeper, operator → servers | shared secrets: interserver password (HTTPS), Keeper identity (TLS), cluster secret and operator user (**plaintext** 9001/9002, §7) | `clickhouse-cluster-secrets` via ESO | **NetworkPolicies** `clickhouse-servers`, `clickhouse-keepers`: the servers, the Keepers and the operator's pods in `clickhouse-system` only | — |
+| **ClickHouse** backups | servers → S3 (`BACKUP`/`RESTORE`); CronJob `clickhouse-backup` → S3 (list, manifest, expiry) and ClickHouse :8443 | kind: **static key** of IAM user `clickhouse-backup` (§4.12). dev/prod: EKS Pod Identity, ServiceAccounts `clickhouse` and `clickhouse-backup` | `clickhouse-backup-config` (a file in the servers' `conf.d`), `clickhouse-backup-job`, `clickhouse-backup-user` via ESO | The bucket only. In SQL: user `platform_backup` (can back up, can't read tables) and a named collection (§4.13) | — |
+| **Grafana → ClickHouse** | Grafana's data source → `clickhouse.clickhouse.svc:9440`, platform CA | SQL user `grafana` + password, **shared** by everyone in the organization | `clickhouse-user-grafana` → `monitoring/clickhouse-grafana-user` via ESO; the Job `clickhouse-grafana` stores it in Grafana | Role `clickhouse_reader`; Grafana's organization `ClickHouse` decides who may use it (§3.8); **NetworkPolicy** `clickhouse-clients` admits only Grafana's pods from `monitoring` | — |
 | **Polaris** admin | config Job / break-glass → management API | **Internal** Polaris token (mixed auth): root principal client credentials, `Polaris-Realm: POLARIS` | `polaris-root-credentials` via ESO (`polaris-local-vault` → AWS SM `archistrate-<env>/polaris`); token-broker RSA pair `polaris-token-broker` | `service_admin` (root) | — |
 | **Polaris** REST (users/engines) | Anyone with a realm token → `polaris.<host>/api/{catalog,management}` | Keycloak JWT (as Spark above); unauthenticated → 401 | Caller's token | Principal must exist in Polaris + realm roles `polaris-lakehouse-{admin,writer,reader}`; **NetworkPolicy** :8181 from `spark`, `polaris`, `kgateway-system` | (caller's client) |
 | **Polaris** → S3 (dev/prod) | Polaris (SA `polaris`) → STS → catalog role | **EKS Pod Identity** → `sts:AssumeRole` of `<prefix>-polaris-lakehouse-catalog` (trusts only the Polaris role) | Terraform | Catalog role rw on the lakehouse bucket; Polaris vends down-scoped session creds per table | — |
@@ -550,6 +552,7 @@ sequenceDiagram
   G->>K: code + client secret + PKCE verifier (in-cluster via CoreDNS rewrite)
   K-->>G: ID/access/refresh tokens, groups = realm roles
   G->>G: role_attribute_path - grafana-admin: GrafanaAdmin, grafana-editor: Editor, grafana-viewer: Viewer, else denied
+  G->>G: org_mapping - grafana-*: Main Org., clickhouse-*: organization ClickHouse
   G->>DB: upsert user + org role, session (verify-full)
   U->>G: /logout
   G-->>U: 302 Keycloak end-session (id_token_hint) - single sign-out
@@ -559,6 +562,7 @@ sequenceDiagram
 | --- | --- | --- |
 | AuthN | `auth.generic_oauth` (`auto_login`, `use_pkce`, `use_refresh_token`, scopes incl. `microprofile-jwt`), `signout_redirect_url` | [kind/monitoring/stack-values.yaml](environments/kind/monitoring/stack-values.yaml) |
 | AuthZ | `role_attribute_path` on `groups`, `role_attribute_strict: true`, `allow_assign_grafana_admin: true` | same |
+| Organization | `org_attribute_path: groups`, `org_mapping`: the `grafana-*` roles → Main Org., `clickhouse-admin`/`clickhouse-user` → organization `ClickHouse` | same |
 | Client | `grafana` (STANDARD); secret from ESO, same vault key as Grafana | [kind/monitoring/manifests/keycloak-client.yaml](environments/kind/monitoring/manifests/keycloak-client.yaml) |
 | Realm | roles `grafana-admin`/`-editor`/`-viewer`, groups `grafana-admins`/`-editors`/`-viewers`, `scopeMappings` | realm-import.yaml |
 | Break-glass | local `admin` (`grafana-admin-credentials`), `/login?disableAutoLogin=true` | [kind/monitoring/manifests/external-secrets.yaml](environments/kind/monitoring/manifests/external-secrets.yaml) |
@@ -568,6 +572,29 @@ Verified against Keycloak 26.7.3 + Grafana 13.3.1 (scripted browser login):
 `grafana-viewers` → Viewer, other/no roles → refused; a group change applies at
 the next login. Prometheus and Alertmanager UIs are not published (no SSO of
 their own) — see [platforms/monitoring](../platforms/monitoring/README.md).
+
+**A data source for some people only: its own organization.** In Grafana OSS every
+member of an organization can query all of its data sources, whatever their role.
+ClickHouse data must not be open to every Grafana viewer, so its data source is in
+an organization of its own, `ClickHouse`:
+
+| Realm roles of the user | Main Org. | Organization `ClickHouse` |
+| --- | --- | --- |
+| `grafana-viewer` | Viewer | not a member, query refused |
+| `clickhouse-user` | not a member | Editor (a Viewer can't use Explore) |
+| both | Viewer | Editor |
+| `platform-admin` (every admin group) | Admin | Admin |
+| none | login refused | login refused |
+
+- As soon as one role matches `org_mapping`, the user gets **only** the mapped
+  organizations. So the `grafana-*` roles are listed there too.
+- Grafana resolves the organization's name about once a minute. While it doesn't
+  exist, Grafana ignores the whole mapping: `grafana-*` keep working, and
+  `clickhouse-*` alone can't sign in. No restart is needed.
+- A Grafana **server** admin can join any organization, so `grafana-admin` includes
+  access to ClickHouse.
+- To ClickHouse everyone is the SQL user `grafana`: read-only, with one shared
+  quota. `query_log` doesn't show who asked.
 
 ### 3.9 oauth2-proxy in front of the app — Jaeger
 
@@ -992,6 +1019,7 @@ come from changes.
 | Consumer | Model | Why |
 | --- | --- | --- |
 | CNPG Barman backups (every app-owned DB), Agent Substrate, OpenSearch snapshots, Spark drivers/executors, Spark History Server, Argo Workflows (artifacts, archived logs) | Web identity | Default. (OpenSearch uses repository-s3's own IRSA settings instead of the policy: role in the keystore, token file in `opensearch.yml`.) Argo: workflow pods read/write, `argo-server` read-only, as in dev/prod; a template under another ServiceAccount needs its own opt-in. |
+| ClickHouse backups | **Static key** (`user:clickhouse-backup`) | ClickHouse's S3 client asks for tokens only at AWS's own STS address (ADR 0009), so it can't use RustFS's. dev/prod: Pod Identity. |
 | Polaris (lakehouse catalog) | **Static key** (`user:polaris`) | Polaris vends per-table credentials by calling STS `AssumeRole` with a narrowing session policy. AWS lets a Pod Identity role do that (role chaining); RustFS allows `AssumeRole` only for a **permanent** user (verified), so on kind Polaris needs one. dev/prod: Pod Identity. |
 
 A static key on kind is still least-privilege: one IAM user per consumer, its
@@ -1107,7 +1135,7 @@ endpoint is sensitive, a NetworkPolicy limits who can connect:
 | `spark-connect` (`spark`) | Spark Connect :15002 | `kgateway-system` only (the JWT enforcement point) |
 | `spark-kubernetes-operator` (chart, `spark-system`) | operator probes :19091 / metrics :19090 | kubelet / `monitoring` (+ VPC CIDR on EKS) |
 | `default-deny-ingress` + `polaris-server` + `polaris-db` (`polaris`) | Polaris :8181 / :8182, DB :5432 | :8181 from `spark`, `polaris`, `kgateway-system`; :8182 from `monitoring`; DB as §5.2 |
-| `default-deny-ingress` + `clickhouse-clients` + `clickhouse-servers` + `clickhouse-keepers` (`clickhouse`) | ClickHouse :8443 / :9440, internal ports, Keeper | clients: listed namespaces, `kgateway-system`, labelled platform Jobs; :9001/:9009 the servers; :9001/:9002 and Keeper :2281/:9123 the operator's pods in `clickhouse-system`; metrics from Prometheus pods. Replaces the operator's own policies, which admit its label from any namespace |
+| `default-deny-ingress` + `clickhouse-clients` + `clickhouse-servers` + `clickhouse-keepers` (`clickhouse`) | ClickHouse :8443 / :9440, internal ports, Keeper | clients: listed namespaces, `kgateway-system`, Grafana's pods, labelled platform Jobs; :9001/:9009 the servers; :9001/:9002 and Keeper :2281/:9123 the operator's pods in `clickhouse-system`; metrics from Prometheus pods. Replaces the operator's own policies, which admit its label from any namespace |
 | `default-deny-ingress` + `monitoring-intra-namespace` + `grafana` + `grafana-db` (`monitoring`) | Prometheus, Alertmanager, Grafana :3000, DB :5432 | every non-DB pod from `monitoring`; Grafana :3000 also from `kgateway-system`; DB from Grafana, CNPG peers, `cnpg-system` |
 | `prometheus-from-jaeger-query` (`monitoring`, shipped by the jaeger tier) | Prometheus :9090 | jaeger-query pods only (Monitor tab) |
 | `default-deny-ingress` + `jaeger-collector` + `jaeger-query` + `jaeger-oauth2-proxy` (`jaeger`) | OTLP :4317/:4318, UI :16686, proxy :4180, metrics :8888/:8889 | OTLP from `kagent-system`, `kagent`, `ate-system`, `agentgateway`, `kgateway-system`; UI from the proxy only; proxy from `kgateway-system`; metrics from `monitoring` |
@@ -1223,6 +1251,7 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
   queries between the replicas (:9001) are plaintext inside the pod network; the
   alpha operator can't use TLS there (NetworkPolicy-restricted). SQL users have
   static passwords, not Keycloak identities.
+- ClickHouse in Grafana: one shared SQL user, so no per-person audit or quota.
 - OpenSearch: Keycloak-JWT domain and Dashboards SSO not yet verified on the full
   kind cluster; Dashboards in-cluster hop is HTTP (NetworkPolicy-restricted);
   operator uses basic `admin` (mTLS `operatorClientCert` possible); end-user

@@ -140,7 +140,7 @@ class KafkaGrants(unittest.TestCase):
     def test_collections_and_sql_grants_match(self):
         for env, payload, _, grants in self.each():
             sql = {name for _, s in ca.load_statements(payload)
-                   for name in re.findall(r"NAMED COLLECTION ON (\w+)_\*", s)}
+                   for name in re.findall(r"NAMED COLLECTION ON (kafka_\w+)_\*", s)}
             self.assertEqual(sql, {collection for collection, _, _ in grants}, env.name)
 
     def test_topics_and_groups_are_in_the_kafka_user(self):

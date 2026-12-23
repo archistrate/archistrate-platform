@@ -1,0 +1,42 @@
+# Prometheus selector label of the monitoring tier (stack-values.yaml).
+releaseLabel: kube-prometheus-stack
+interval: 30s
+operatorNamespace: clickhouse-system
+# Prometheus's ServiceAccount: may GET /metrics of the operator.
+prometheus:
+  namespace: monitoring
+  serviceAccount: kube-prometheus-stack-prometheus
+# Hours without a successful daily backup before an alert.
+backupMaxAgeHours: 36
+# A server exports about 3,600 series, most of them counters that nobody looks at.
+# Of ClickHouseProfileEvents_*, only these are kept.
+profileEvents:
+  - Query
+  - SelectQuery
+  - InsertQuery
+  - FailedQuery
+  - FailedInsertQuery
+  - InsertedRows
+  - InsertedBytes
+  - SelectedRows
+  - SelectedBytes
+  - DelayedInserts
+  - RejectedInserts
+  - MergedRows
+  - ReplicatedPartFetches
+  - ReplicatedPartFailedFetches
+  - ReplicatedDataLoss
+  - ZooKeeperHardwareExceptions
+  - ZooKeeperTransactions
+  - ZooKeeperWaitMicroseconds
+  - KafkaMessagesRead
+  - KafkaMessagesFailed
+  - KafkaRowsRead
+  - KafkaCommits
+  - KafkaCommitFailures
+  - BackupsOpenedForWrite
+  - QueryTimeMicroseconds
+  - OSCPUVirtualTimeMicroseconds
+  - KeeperRequestRejectedDueToSoftMemoryLimitCount
+  - S3PutObject
+  - S3GetObject

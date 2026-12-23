@@ -12,10 +12,11 @@
 #   3. platform_admin, for the access Job and break-glass. Every other user and
 #      role is SQL in manifests/access/.
 #   4. TLS 1.2 or newer, also for the servers' own outgoing connections.
-#   5. Kafka ingestion (optional; manifests/kafka-integration.yaml): the Secret
-#      clickhouse-kafka-config joins config.d. The operator merges the mount
-#      into its own volume. Without the Secret the servers start without Kafka,
-#      and a new or changed one is loaded within about 2 minutes, no restart.
+#   5. Named collections with credentials: optional Secrets, one per integration
+#      (kafka-integration.yaml, backups/), in conf.d. ClickHouse merges conf.d like
+#      config.d, where the operator's own files are; the CRD allows only one extra
+#      mount there. The servers start without the Secrets, and load a new or
+#      changed one within about 2 minutes, without a restart.
 # 9001 and 9002 (management, plaintext) can't be closed: the operator connects
 # to them. networking.yaml limits them to the servers and the operator.
 #
@@ -58,10 +59,11 @@ clickhouse:
       # Required anti-affinity: one replica per node.
       nodeHostnameKey: kubernetes.io/hostname
       volumes:
-        - name: kafka-config
-          secret:
-            secretName: clickhouse-kafka-config
-            optional: true
+        - name: collections
+          projected:
+            sources:
+              - secret: { name: clickhouse-kafka-config, optional: true }
+              - secret: { name: clickhouse-backup-config, optional: true }
         - name: gateway-ca
           configMap:
             name: kind-gateway-ca
@@ -84,8 +86,8 @@ clickhouse:
         - name: SSL_CERT_FILE
           value: /etc/clickhouse-server/gateway-ca/ca.crt
       volumeMounts:
-        - name: kafka-config
-          mountPath: /etc/clickhouse-server/config.d
+        - name: collections
+          mountPath: /etc/clickhouse-server/conf.d
           readOnly: true
         - name: gateway-ca
           mountPath: /etc/clickhouse-server/gateway-ca
@@ -130,8 +132,19 @@ clickhouse:
             disableProtocols: "sslv2,sslv3,tlsv1,tlsv1_1"
           client:
             disableProtocols: "sslv2,sslv3,tlsv1,tlsv1_1"
+        # The names of the collections are generated (kafka-integration.yaml,
+        # backups/), and ClickHouse logs them. This masks the server log and
+        # system.query_log; C.4 adds `lake`.
+        query_masking_rules:
+          rule:
+            name: collection names
+            regexp: '\b(backups|kafka_\w+?)_[0-9a-f]{32}\b'
+            replace: '\1_***'
         # Sized for the 1.5 GiB limit (ADR 0009 decision 12).
         max_server_memory_usage_to_ram_ratio: 0.8
+        # Default 16: a backup would take the whole memory (backup-job/).
+        backup_threads: 2
+        restore_threads: 2
         mark_cache_size: 134217728
         index_mark_cache_size: 33554432
         uncompressed_cache_size: 0

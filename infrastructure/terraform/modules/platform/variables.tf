@@ -99,6 +99,13 @@ variable "opensearch_snapshots_force_destroy" {
   default     = false
 }
 
+# --- ClickHouse ----------------------------------------------------------------
+variable "clickhouse_backups_force_destroy" {
+  description = "Allow destroying the ClickHouse backup bucket while it still holds backups (dev convenience; keep false in prod)."
+  type        = bool
+  default     = false
+}
+
 # --- Agent Substrate -----------------------------------------------------------
 variable "substrate_snapshots_force_destroy" {
   description = "Allow destroying the Agent Substrate snapshot (and mirrored sandbox assets) buckets while they still hold objects (dev convenience; keep false in prod)."

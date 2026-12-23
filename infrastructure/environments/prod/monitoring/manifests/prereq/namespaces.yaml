@@ -26,5 +26,7 @@ metadata:
   labels:
     kubernetes.io/metadata.name: monitoring
     app.kubernetes.io/part-of: monitoring-platform
+    # platform-ca-bundle: the Job clickhouse-grafana gives it to the data source.
+    platform.archistrate.dev/trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"

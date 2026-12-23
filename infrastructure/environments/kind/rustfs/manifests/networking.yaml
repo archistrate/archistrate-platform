@@ -129,6 +129,7 @@ spec:
                   - argo-workflows-system
                   - opensearch
                   - spark
+                  - clickhouse
                   # Application namespaces (ADR 0010): bucket + policies are
                   # the application's (workloads _lib/rustfs.sh), not grants.txt.
                   - ex-11-kafka-markets

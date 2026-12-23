@@ -1,0 +1,15 @@
+# ---------------------------------------------------------------------------
+# Grafana's organization `ClickHouse` (kind overlay, wave 4, into `monitoring`):
+# the shared Job (infrastructure/products/clickhouse/grafana-job) + the password
+# of the SQL user `grafana`. platforms/clickhouse/README.md §11.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - ../../../../../products/clickhouse/grafana-job
+  - external-secrets.yaml
+images:
+  - name: python
+    newName: ghcr.io/archistrate/images/python
+    newTag: "3.13-slim"

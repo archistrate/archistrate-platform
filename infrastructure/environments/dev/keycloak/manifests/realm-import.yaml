@@ -4,7 +4,7 @@
 # Creates the `platform` realm with the bootstrap `argocd` OIDC client and the
 # realm-level identity products authorize on: groups `argocd-admins`,
 # `argo-workflows-admins`, `agentgateway-ui-users`, `kagent-users`,
-# `grafana-admins`/`-editors`/`-viewers`, `jaeger-users`,
+# `grafana-admins`/`-editors`/`-viewers`, `clickhouse-admins`/`-users`, `jaeger-users`,
 # `agentregistry-users`/`-admins` and their
 # realm roles (exposed via the microprofile-jwt `groups` claim). Product OIDC
 # clients are NOT here — each product ships its own KeycloakOIDCClient.
@@ -110,6 +110,12 @@ spec:
           description: Grafana Editor (create/edit dashboards and alert rules).
         - name: grafana-viewer
           description: Grafana Viewer (read-only dashboards).
+        # ClickHouse (clickhouse tier): Grafana's organization `ClickHouse`
+        # (org_mapping). These aren't SQL users.
+        - name: clickhouse-admin
+          description: Admin of Grafana's ClickHouse organization (dashboards; read-only SQL).
+        - name: clickhouse-user
+          description: Queries ClickHouse in Grafana (read-only SQL).
         # Jaeger (jaeger tier): oauth2-proxy allowed-groups in front of the Jaeger
         # UI. Jaeger has no per-trace RBAC, so this role sees EVERY trace.
         - name: jaeger-viewer
@@ -170,6 +176,12 @@ spec:
       - name: grafana-viewers
         realmRoles:
           - grafana-viewer
+      - name: clickhouse-admins
+        realmRoles:
+          - clickhouse-admin
+      - name: clickhouse-users
+        realmRoles:
+          - clickhouse-user
       - name: jaeger-users
         realmRoles:
           - jaeger-viewer
@@ -202,6 +214,8 @@ spec:
           - grafana-admin
           - grafana-editor
           - grafana-viewer
+          - clickhouse-admin
+          - clickhouse-user
           - jaeger-viewer
           - agentregistry-user
           - agentregistry-publisher

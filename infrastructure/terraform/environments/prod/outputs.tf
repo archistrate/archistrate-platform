@@ -43,6 +43,11 @@ output "opensearch_snapshots_bucket" {
   value       = module.platform.opensearch_snapshots_bucket
 }
 
+output "clickhouse_backups_bucket" {
+  description = "S3 bucket of the ClickHouse backups."
+  value       = module.platform.clickhouse_backups_bucket
+}
+
 output "oidc_provider_arn" {
   description = "IRSA OIDC provider ARN (fallback to Pod Identity)."
   value       = module.platform.oidc_provider_arn

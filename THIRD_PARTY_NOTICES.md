@@ -142,6 +142,7 @@ cluster only and their GHCR packages stay private.
 
 | Image | Base and contents | Licenses of the base and contents |
 |---|---|---|
+| `grafana-clickhouse-datasource` | `busybox` + Grafana's ClickHouse data source plugin (unmodified, signed) | GPL-2.0; Apache-2.0 |
 | `opensearch` | `opensearchproject/opensearch` + plugins | Apache-2.0 |
 | `opensearch-mcp-server` | `python:slim` + `opensearch-mcp-server-py` (PyPI) | PSF-2.0, Debian packages; Apache-2.0 |
 | `spark` | `apache/spark` + Maven Central jars | Apache-2.0 |

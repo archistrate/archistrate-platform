@@ -72,6 +72,10 @@ exact file, a template, and the gotchas.
   like `products/spark/monitoring/podmonitors`), never as raw manifests that
   fail to sync without the monitoring tier.
 
+- `clickhouse` — a **hybrid** product on an **alpha operator**: explicit watch list, overrides of its generated
+  configuration with a check script that proves them after every upgrade, access control as SQL in Git, native
+  **backups with a restore drill**, a Grafana **organization** for SSO, and grants for application namespaces
+  (ADR 0010). See [platforms/clickhouse/README.md](../platforms/clickhouse/README.md).
 - `jaeger` — **distributed tracing**, a service with no operator (single
   `jaeger` namespace) whose **one chart is rendered twice** (collector +
   query; a chart patch makes the ConfigMap names release-scoped), storing in the
@@ -157,7 +161,7 @@ alternative.
   | 1 | keycloak | identity for every product |
   | 2 | monitoring, kafka, agentgateway | Prometheus CRDs before any tier that ships monitors (Argo CD renders them only if the CRDs exist and never re-renders); agentgateway CRDs for later tiers |
   | 3 | argo-workflows, substrate, polaris | |
-  | 4 | kagent, spark, clickhouse | kagent needs substrate; spark needs kafka, polaris, argo-workflows; clickhouse (from Step C.2b on) needs keycloak, monitoring, kafka, polaris |
+  | 4 | kagent, spark, clickhouse | kagent needs substrate; spark needs kafka, polaris, argo-workflows; clickhouse needs keycloak, monitoring, kafka, and polaris from Step C.4 on |
   | 5 | opensearch | data-prepper needs kafka; RAG resources need kagent |
   | 6 | jaeger, agentregistry | jaeger stores in opensearch; agentregistry needs kagent |
   | 7 | integrations (kind) | cross-tier links that point to a LATER tier than their owner |
@@ -340,6 +344,7 @@ deliberately and record it in the product README:
 | **Central** | Kafka (Strimzi) | `strimzi-system` | ONE platform cluster in `kafka`; topics/users managed **centrally** in the kafka tier | PR to the kafka tier (`KafkaTopic`/`KafkaUser`) |
 | **Shared operator, app-owned instances** | PostgreSQL (CloudNativePG) | `cnpg-system` (cluster-wide) | each app owns its `Cluster` in its **own** namespace (cluster chart + own values) | app ships the cluster chart from its own ApplicationSet |
 | **Hybrid** | OpenSearch | `opensearch-system` (cluster-wide) | one **platform-shared** cluster (`opensearch`) for common use **plus** optional app-owned clusters via the same chart | shared: identity-driven access (Keycloak role / SA / cert mapped in the product's securityconfig); isolated: app-owned cluster chart |
+| **Hybrid** | ClickHouse | `clickhouse-system` (watches **listed** namespaces only, so it can't read Secrets elsewhere) | one platform-shared cluster in `clickhouse`; an app can own one from the same chart (5 pods: each cluster needs its own Keeper) | shared: a platform PR with a database, an owner role and user, network access and a Kafka collection (ADR 0010); isolated: add the namespace to the watch list |
 | **Hybrid (job runtime)** | Spark | `spark-system` (cluster-wide CRDs, watches listed namespaces) | ephemeral SparkApplications in the platform `spark` namespace (Argo-submitted) + long-running ones (Spark Connect); teams may get their own watched namespace | shared: submit through `spark-submit` (platform defaults, `spark` identity); isolated: add the namespace to `workloadResources.namespaces.data` + its own Keycloak client/Polaris principal |
 | **Central (service)** | Polaris | none (no operator) | ONE catalog server + app-owned DB in `polaris`; catalogs/principals/grants managed **centrally** in the polaris tier | PR to `polaris/manifests/config/files/polaris.json` + a Keycloak realm role |
 
@@ -673,6 +678,40 @@ RBAC exists for a feature that targets APIs the cluster doesn't serve
 `api.kagent.dev/v1alpha3`), disable the RBAC and the ServiceAccount token
 rather than granting it cluster-wide, check the binary only builds a client
 when the feature is configured, and record the follow-up.
+
+## Patterns from the ClickHouse onboarding
+
+Details: [platforms/clickhouse/README.md](../platforms/clickhouse/README.md), [ADR 0009](../docs/adr/0009-clickhouse-product-design.md).
+
+**Before you start:**
+
+* **Read what a new operator generates, not only its options.** `tls.required: true` still left three plaintext ports, a
+  `default` user without a password, and NetworkPolicies that admit any pod with the right label. Check the open ports
+  from inside a pod, the user list, and the policies.
+* **Check who owns a generated Secret.** One that is deleted with the custom resource can make the retained volumes
+  unreadable. Supply it from ESO.
+* **Check that the client's SDK honours a custom STS address** before you plan web identity on kind. If it doesn't, use
+  the static-key onboarding of RustFS.
+* **Check the ports that the kind host maps** (`kind/kind-config.yaml`) before you choose one for clients. A
+  TLS-passthrough listener can share 443 by SNI.
+
+**While you build:**
+
+* **Storage:** `rancher.io/local-path` with `Retain` is enough for a tier that restores from RustFS. It needs no
+  `extraMounts`, so no kind rebuild.
+* **Prove a backup by restoring it.** Ship the drill as a command, compare counts on every replica, and run it with a
+  few GiB of data under load: only that showed that a backup with default settings took all of the server's memory.
+* **What does a restored copy *do*?** A copy of a table that consumes from Kafka joins the original's consumer group.
+* **Cloud identity of a shared server:** on EKS, every tenant's query runs with the server's Pod Identity. Find the
+  setting that keeps it out of tenants' queries, and pin it. An environment variable with a static key simulates it on
+  kind.
+* **Healthy isn't working.** The custom resources and Argo CD stayed Healthy while every table refused inserts. Ship the
+  alerts with the product, and make each important one fire once.
+
+**Grafana, for a data source that only some people may use:** Grafana OSS separates data sources by **organization**
+only. Create the organization with a Job through the API (file provisioning fails while it doesn't exist), and map realm
+roles with `org_mapping`. List the existing roles there too, because a user with any match gets only the matches.
+Plugins come from a platform-built image and an init container, never a runtime download.
 
 ## Platform-built images (`build:` in images.yaml)
 

@@ -1,0 +1,78 @@
+# ---------------------------------------------------------------------------
+# clickhouse-grafana: Grafana's organization `ClickHouse`, its data source and a
+# dashboard, through Grafana's API. Script: grafana_org.py (stdlib only; offline
+# tests in tests/).
+#
+# Runs in `monitoring`, next to Grafana, whose NetworkPolicy admits the namespace.
+# The ClickHouse password comes from ESO (overlay).
+#
+# A TRACKED resource, not a Sync hook, like clickhouse-access: its result is the
+# element's health. It runs again when the script or a dashboard changes. After a
+# changed password, or when Grafana's database was restored, delete the Job, and
+# self-heal re-creates it.
+# ---------------------------------------------------------------------------
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: clickhouse-grafana
+  labels:
+    app.kubernetes.io/name: clickhouse-grafana
+    app.kubernetes.io/part-of: clickhouse-platform
+  annotations:
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clickhouse-grafana
+        app.kubernetes.io/part-of: clickhouse-platform
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: grafana
+          image: python:3.13-slim
+          command: ["python3", "/scripts/grafana_org.py"]
+          env:
+            - name: GRAFANA_URL
+              value: http://kube-prometheus-stack-grafana.monitoring.svc.cluster.local
+            - name: GRAFANA_USER
+              valueFrom: { secretKeyRef: { name: grafana-admin-credentials, key: admin-user } }
+            - name: GRAFANA_PASSWORD
+              valueFrom: { secretKeyRef: { name: grafana-admin-credentials, key: admin-password } }
+            - name: CLICKHOUSE_HOST
+              value: clickhouse.clickhouse.svc.cluster.local
+            - name: CLICKHOUSE_USER
+              valueFrom: { secretKeyRef: { name: clickhouse-grafana-user, key: username } }
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom: { secretKeyRef: { name: clickhouse-grafana-user, key: password } }
+            - name: CA_FILE
+              value: /ca/ca.crt
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          volumeMounts:
+            - { name: script, mountPath: /scripts, readOnly: true }
+            - { name: dashboards, mountPath: /dashboards, readOnly: true }
+            - { name: ca, mountPath: /ca, readOnly: true }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: script
+          configMap: { name: clickhouse-grafana-script }
+        - name: dashboards
+          configMap: { name: clickhouse-grafana-dashboards }
+        - name: ca
+          configMap: { name: platform-ca-bundle }

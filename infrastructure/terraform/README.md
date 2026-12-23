@@ -67,6 +67,8 @@ Roles provisioned by `modules/platform`:
 | Argo Workflows (workflow pods) | `argo-workflows-system` / `argo-workflows` | S3 read/write/delete on `<prefix>-argo-workflows-artifacts` |
 | Argo Workflows server | `argo-workflows-system` / `argo-workflows-server` | S3 read on `<prefix>-argo-workflows-artifacts` |
 | OpenSearch nodes (`repository-s3`) | `opensearch` / `opensearch` | S3 list/read/write/delete + multipart on `<prefix>-opensearch-snapshots` |
+| ClickHouse servers | `clickhouse` / `clickhouse` | S3 list/read/write/delete + multipart on `<prefix>-clickhouse-backups` |
+| ClickHouse backup CronJob | `clickhouse` / `clickhouse-backup` | S3 list/read/write/delete on `<prefix>-clickhouse-backups` |
 
 `modules/platform` also creates the Argo Workflows artifact bucket
 `<prefix>-argo-workflows-artifacts` (SSE-S3, public access blocked; output
@@ -80,6 +82,12 @@ policy owns retention; output `opensearch_snapshots_bucket`). Its name must matc
 `general.snapshotRepositories[platform-s3].settings.bucket` in
 `environments/<env>/opensearch/cluster-values.yaml`; `opensearch_snapshots_force_destroy`
 is `true` in dev only.
+
+The ClickHouse backup bucket `<prefix>-clickhouse-backups` has the same settings, plus
+versioning: overwritten and deleted objects stay for 14 days, and neither role may delete
+a version. The CronJob `clickhouse-backup` owns retention (output
+`clickhouse_backups_bucket`). Its name must match both files in
+`environments/<env>/clickhouse/manifests/backups/`.
 
 ## Node groups — general + dedicated OpenSearch
 

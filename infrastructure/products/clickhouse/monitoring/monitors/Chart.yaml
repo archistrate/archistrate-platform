@@ -1,0 +1,9 @@
+apiVersion: v2
+name: clickhouse-monitors
+description: >-
+  Prometheus integration for the clickhouse tier: scrapes of the servers, Keeper
+  and the operator, and the alert rules. Renders NOTHING when the cluster lacks
+  the Prometheus Operator's CRDs, so the clickhouse tier works with or without
+  the monitoring tier.
+type: application
+version: 0.1.0

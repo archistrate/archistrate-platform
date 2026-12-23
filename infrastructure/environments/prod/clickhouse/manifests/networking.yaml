@@ -13,7 +13,8 @@
 # | Port             | Traffic                      | From                     |
 # |------------------|------------------------------|--------------------------|
 # | 8443, 9440       | clients (TLS)                | listed namespaces,       |
-# |                  |                              | kgateway, platform Jobs  |
+# |                  |                              | kgateway, Grafana,       |
+# |                  |                              | platform Jobs            |
 # | 9009             | interserver (HTTPS)          | the servers              |
 # | 9001             | management, distributed      | the servers, the operator|
 # |                  | queries (PLAINTEXT)          |                          |
@@ -93,7 +94,14 @@ spec:
                 operator: In
                 values:
                   - kgateway-system
-        # Platform Jobs in this namespace (access Job, checks).
+        # Grafana's ClickHouse data source.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+        # Platform Jobs in this namespace (access and backup Jobs, checks).
         - podSelector:
             matchLabels:
               platform.archistrate.dev/clickhouse-client: "true"

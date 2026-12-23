@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# clickhouse-monitoring: environment-agnostic Kustomize BASE: the dashboard for
+# operators (Prometheus metrics), as a ConfigMap that the Grafana sidecar loads
+# into Main Org. (label grafana_dashboard: "1"). Harmless without the monitoring
+# tier. The scrapes and alerts are the chart in monitors/, a separate element.
+# The dashboard that queries ClickHouse itself is in ../grafana-job.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: clickhouse-grafana-dashboard
+    namespace: clickhouse
+    files:
+      - dashboards/clickhouse.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+        app.kubernetes.io/part-of: clickhouse-platform

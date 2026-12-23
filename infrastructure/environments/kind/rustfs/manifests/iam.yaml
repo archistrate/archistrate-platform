@@ -17,7 +17,8 @@
 #       Static least-privilege IAM user (secret key from vault Secret
 #       rustfs-iam-<name>-local-vault) — ONLY for clients that cannot use web
 #       identity: Polaris (RustFS lets only permanent users call AssumeRole,
-#       which Polaris needs to vend table-scoped credentials).
+#       which Polaris needs to vend table-scoped credentials) and ClickHouse
+#       (its S3 client only calls AWS's own STS address, ADR 0009).
 #   prefixes  `*` = whole bucket, else comma-separated key prefixes ("a/,b/").
 #   access    rw = list/get/put/delete (+multipart); rd = list/get/delete
 #             (readers that also clean up, e.g. the History Server cleaner);
@@ -64,6 +65,9 @@ data:
     # executors) write; the server only reads (UI), as in dev/prod.
     sa:argo-workflows-system:argo-workflows        argo-workflows-artifacts  *  rw
     sa:argo-workflows-system:argo-workflows-server argo-workflows-artifacts  *  ro
+    # ClickHouse native backups (dev/prod: archistrate-<env>-clickhouse-backups).
+    # The servers write and read them; the CronJob lists and expires them.
+    user:clickhouse-backup           clickhouse-backups        *  rw
   dirs.txt: |
     lakehouse warehouse/ delta/ spark-events/ checkpoints/
   # Console administrators (Keycloak realm role rustfs-admin): the built-in

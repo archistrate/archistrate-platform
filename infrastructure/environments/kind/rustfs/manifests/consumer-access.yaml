@@ -39,6 +39,31 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
+  name: rustfs-iam-clickhouse-backup-reader
+  namespace: rustfs
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+    resourceNames: ["rustfs-iam-clickhouse-backup-local-vault"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rustfs-iam-clickhouse-backup-reader
+  namespace: rustfs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rustfs-iam-clickhouse-backup-reader
+subjects:
+  - kind: ServiceAccount
+    name: external-secrets-rustfs
+    namespace: clickhouse
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
   name: rustfs-oidc-keycloak-reader
   namespace: rustfs
 rules:

@@ -1,0 +1,42 @@
+# ---------------------------------------------------------------------------
+# ClickHouse backups (kind overlay, wave 4): the shared CronJob
+# (infrastructure/products/clickhouse/backup-job) + RustFS bucket
+# clickhouse-backups, as the static IAM user clickhouse-backup. ClickHouse can't
+# use web identity with RustFS (ADR 0009 decision 7).
+# Operations: platforms/clickhouse/README.md §10.
+# ---------------------------------------------------------------------------
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: clickhouse
+resources:
+  - ../../../../../products/clickhouse/backup-job
+  - external-secrets.yaml
+images:
+  - name: python
+    newName: ghcr.io/archistrate/images/python
+    newTag: "3.13-slim"
+patches:
+  - target: { kind: CronJob, name: clickhouse-backup }
+    patch: |
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: clickhouse-backup
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: backup
+                    env:
+                      - name: S3_URL
+                        value: https://rustfs-svc.rustfs.svc.cluster.local:9000/clickhouse-backups
+                      - name: S3_CA_FILE
+                        value: /ca/ca.crt
+                      - name: AWS_REGION
+                        value: us-east-1
+                      - name: AWS_ACCESS_KEY_ID
+                        valueFrom: { secretKeyRef: { name: clickhouse-backup-job, key: access-key-id } }
+                      - name: AWS_SECRET_ACCESS_KEY
+                        valueFrom: { secretKeyRef: { name: clickhouse-backup-job, key: secret-access-key } }

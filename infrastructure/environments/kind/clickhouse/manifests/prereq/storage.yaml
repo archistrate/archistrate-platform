@@ -4,7 +4,7 @@
 # kind's own dynamic provisioner (rancher.io/local-path) with Retain, so there
 # are no static PVs, no extraMounts and no kind rebuild. The data sits on the
 # VM's disk: it survives pod and PVC deletion, but not a kind rebuild. Backups
-# in RustFS do (Step C.2b). PVC sizes are labels here, not quotas.
+# in RustFS do. PVC sizes are labels here, not quotas.
 # ---------------------------------------------------------------------------
 apiVersion: storage.k8s.io/v1
 kind: StorageClass

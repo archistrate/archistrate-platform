@@ -55,7 +55,7 @@ kind/scripts/quickstart.sh up --without monitoring        # leaves only the core
 | `substrate` | Agent Substrate, which runs kagent's agents | monitoring, agentgateway |
 | `kagent` | kagent: agents and UI | substrate, agentgateway |
 | `spark` | Spark operator and History Server | polaris, argo-workflows, kafka |
-| `clickhouse` | ClickHouse: a shared 2-replica analytics database (alpha operator) | kafka |
+| `clickhouse` | ClickHouse: a shared 2-replica analytics database (alpha operator), also in Grafana | kafka, monitoring |
 | `opensearch` | OpenSearch and Dashboards (RAG, traces) | kafka, kagent, agentgateway, substrate |
 | `jaeger` | Jaeger tracing UI | opensearch, agentgateway |
 | `agentregistry` | Agent Registry | kagent, agentgateway, substrate |

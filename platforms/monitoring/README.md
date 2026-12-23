@@ -67,6 +67,8 @@ dashboard ConfigMaps are inert without Grafana. See §2 "Switching modes". The r
 | --- | --- | --- |
 | Login | `auth.generic_oauth` (Keycloak, PKCE, `auto_login`), scopes `openid profile email microprofile-jwt` | `environments/<env>/monitoring/stack-values.yaml` |
 | Roles | `role_attribute_path` on the `groups` claim (realm roles), `role_attribute_strict: true`, `allow_assign_grafana_admin: true`; re-synced on every login | same |
+| Organizations | `org_mapping`: `grafana-*` → Main Org., `clickhouse-*` → organization `ClickHouse`, which the clickhouse tier's Job creates together with its data source ([platforms/clickhouse §11](../clickhouse/README.md#11-grafana)) | same |
+| Plugins | the ClickHouse data source, copied in by an init container from a platform-built image. The first line to check when Grafana doesn't start after an upgrade: `plugin.json` states the Grafana versions it supports | same, [images/clickhouse](../../infrastructure/images/clickhouse/images.yaml) |
 | Logout | `signout_redirect_url` → Keycloak end-session with `id_token_hint` (single sign-out) | same |
 | Database | `postgres` on `grafana-db-rw.monitoring.svc`, `ssl_mode: verify-full` with the CNPG CA (`grafana-db-ca`, only `ca.crt` mounted); user/password from CNPG's `grafana-db-app` | same + `db-cluster-values.yaml` |
 | Dashboards | sidecar loads ConfigMaps labelled `grafana_dashboard: "1"` from **all** namespaces | chart default (`searchNamespace: ALL`) |

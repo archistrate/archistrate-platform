@@ -1,0 +1,168 @@
+{{- /*
+Rendered only when the Prometheus Operator CRDs exist (monitoring tier deployed);
+Argo CD passes the destination cluster's API versions to Helm.
+
+PodMonitors, not ServiceMonitors, for the servers and Keeper: the metrics ports are
+only on Services that the alpha operator generates, and nothing of ours should depend
+on their names. Every field the CRD would default is explicit, or Argo CD stays
+OutOfSync (metricRelabelings is an atomic list).
+*/ -}}
+{{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PodMonitor" }}
+{{- $keep := printf "ClickHouseProfileEvents_(%s)|ClickHouse(Metrics|AsyncMetrics)_.*|up" (join "|" .Values.profileEvents) }}
+{{- range $role := list "clickhouse-server" "clickhouse-keeper" }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $role }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    release: {{ $.Values.releaseLabel }}
+    app.kubernetes.io/part-of: clickhouse-platform
+spec:
+  selector:
+    matchLabels:
+      clickhouse.com/role: {{ $role }}
+  namespaceSelector:
+    matchNames:
+      - {{ $.Release.Namespace }}
+  podMetricsEndpoints:
+    - path: /metrics
+      port: prometheus
+      interval: {{ $.Values.interval }}
+      metricRelabelings:
+        - action: keep
+          sourceLabels: [__name__]
+          separator: ;
+          regex: {{ $keep | quote }}
+        # One series per CPU core, disk and network device; node-exporter has them.
+        - action: drop
+          sourceLabels: [__name__]
+          separator: ;
+          regex: ClickHouseAsyncMetrics_(OS|Block|Network|CPUFrequencyMHz|Temperature|EDAC).*
+{{ printf "---" }}
+{{- end }}
+# The operator serves metrics over HTTPS and checks the caller's token. (Its chart has a
+# ServiceMonitor too, but that one fails where the CRD doesn't exist.)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: clickhouse-operator
+  namespace: {{ .Values.operatorNamespace }}
+  labels:
+    release: {{ .Values.releaseLabel }}
+    app.kubernetes.io/part-of: clickhouse-platform
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse-operator
+      control-plane: controller-manager
+  endpoints:
+    - path: /metrics
+      port: https
+      scheme: https
+      interval: {{ .Values.interval }}
+      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tlsConfig:
+        serverName: clickhouse-operator-metrics-service.{{ .Values.operatorNamespace }}.svc
+        ca:
+          secret:
+            name: metrics-server-cert
+            key: ca.crt
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: clickhouse-operator-metrics-reader-prometheus
+  labels:
+    app.kubernetes.io/part-of: clickhouse-platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: clickhouse-operator-metrics-reader
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.prometheus.serviceAccount }}
+    namespace: {{ .Values.prometheus.namespace }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: clickhouse
+  namespace: {{ .Release.Namespace }}
+  labels:
+    release: {{ .Values.releaseLabel }}
+    app.kubernetes.io/part-of: clickhouse-platform
+spec:
+  groups:
+    # The custom resources and Argo CD stay Healthy in most of these cases, so an
+    # alert is the only sign. The off switch (0 replicas) raises none of them.
+    - name: clickhouse
+      rules:
+        - alert: ClickHouseTargetDown
+          expr: up{namespace="{{ .Release.Namespace }}", container=~"clickhouse-(server|keeper)"} == 0
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ "{{ $labels.pod }}" }} has not answered Prometheus for 5 minutes.'
+        # A pod that can't be scheduled or doesn't become ready isn't a scrape target.
+        # Every replica has its own StatefulSet.
+        - alert: ClickHouseReplicaMissing
+          expr: >-
+            kube_statefulset_status_replicas_ready{namespace="{{ .Release.Namespace }}"}
+            < kube_statefulset_replicas{namespace="{{ .Release.Namespace }}"}
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ "{{ $labels.statefulset }}" }} has had no ready pod for 5 minutes. The others keep serving, but the next failure can stop inserts.'
+        # At 90 % of its memory limit a Keeper refuses writes, and soon it is OOM-killed.
+        # max_over_time: a Keeper in an OOM loop starts below the limit each time.
+        - alert: ClickHouseKeeperMemoryLimit
+          expr: max_over_time(ClickHouseAsyncMetrics_KeeperIsExceedingMemorySoftLimitHit{namespace="{{ .Release.Namespace }}"}[5m]) > 0
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: '{{ "{{ $labels.pod }}" }} is at its memory limit and refuses writes. When most Keepers do, all tables turn read-only.'
+        - alert: ClickHouseReplicaReadOnly
+          expr: ClickHouseMetrics_ReadonlyReplica{namespace="{{ .Release.Namespace }}"} > 0
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: '{{ "{{ $labels.pod }}" }} has read-only tables, which refuse inserts. Keeper has no quorum or refuses writes (system.replicas, system.zookeeper_connection).'
+        - alert: ClickHouseReplicaLagging
+          expr: ClickHouseAsyncMetrics_ReplicasMaxAbsoluteDelay{namespace="{{ .Release.Namespace }}"} > 300
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ "{{ $labels.pod }}" }} is more than 5 minutes behind the other replica (system.replication_queue shows why).'
+        - alert: ClickHouseTooManyParts
+          expr: ClickHouseAsyncMetrics_MaxPartCountForPartition{namespace="{{ .Release.Namespace }}"} > 600
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: 'A partition on {{ "{{ $labels.pod }}" }} has over 600 parts. Inserts are slowed down from 1000 on; insert in larger batches.'
+        - alert: ClickHouseDiskAlmostFull
+          expr: >-
+            ClickHouseAsyncMetrics_FilesystemMainPathAvailableBytes{namespace="{{ .Release.Namespace }}"}
+            / ClickHouseAsyncMetrics_FilesystemMainPathTotalBytes{namespace="{{ .Release.Namespace }}"} < 0.15
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Less than 15% of the data volume of {{ "{{ $labels.pod }}" }} is free.'
+        - alert: ClickHouseKeeperNoLeader
+          expr: sum by (namespace) (ClickHouseAsyncMetrics_KeeperIsLeader{namespace="{{ .Release.Namespace }}"}) != 1
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: Keeper has no leader (or two). Replicated tables refuse inserts without one.
+        - alert: ClickHouseBackupMissing
+          # Until the first success there is no last_successful_time: count from the
+          # CronJob's creation, or backups that never worked would raise nothing.
+          expr: >-
+            time() - (kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="clickhouse-backup"}
+            or kube_cronjob_created{namespace="{{ .Release.Namespace }}", cronjob="clickhouse-backup"})
+            > {{ mul .Values.backupMaxAgeHours 3600 }}
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: 'No successful ClickHouse backup for {{ .Values.backupMaxAgeHours }} hours (platforms/clickhouse/README.md §10).'
+{{- end }}

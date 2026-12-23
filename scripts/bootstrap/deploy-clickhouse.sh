@@ -14,6 +14,8 @@
 #   default-password           built-in user `default` (inside the pods only)
 #   platform-admin-password    access Job and break-glass user platform_admin
 #   platform-smoke-password    SQL user platform_smoke (scripts/clickhouse/check.sh)
+#   platform-backup-password   SQL user platform_backup (CronJob clickhouse-backup)
+#   grafana-password           SQL user grafana (Grafana's data source)
 #   ex11-markets-password, ex11-markets-ch-sink-password, ex11-markets-console-password
 #                              SQL users of the Kafka lab (workloads 11-kafka-markets)
 #   oidc-client-secret         Keycloak client `clickhouse` (Kafka ingestion)
@@ -23,7 +25,8 @@
 #   keeper-identity-password   NEVER change it: Keeper's data is readable only
 #                              with the identity that wrote it
 #   collection-name-salt       NEVER change it while Kafka tables exist: part of
-#                              the name of every Kafka collection
+#                              the name of every Kafka collection, and of the
+#                              backup collection
 #   named-collections-key      NEVER change it: AES key of the named collections
 #                              in Keeper (32 hex characters)
 #
@@ -76,7 +79,8 @@ seed_if_absent() {  # <key> <value>
 }
 
 echo "==> Ensuring ClickHouse vault keys (generated once)..."
-for key in default-password platform-admin-password platform-smoke-password oidc-client-secret collection-name-salt \
+for key in default-password platform-admin-password platform-smoke-password platform-backup-password grafana-password \
+           oidc-client-secret collection-name-salt \
            ex11-markets-password ex11-markets-ch-sink-password ex11-markets-console-password \
            interserver-password management-password cluster-secret keeper-identity-password; do
   seed_if_absent "$key" "$(openssl rand -hex 24)"

@@ -214,6 +214,22 @@ grafana:
         name: grafana-oidc-client
         key: client-secret
 
+  # The ClickHouse data source plugin, from a platform-built image (nothing is
+  # downloaded at run time; images/clickhouse/grafana-datasource).
+  extraInitContainers:
+    - name: clickhouse-plugin
+      image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/archistrate-dev/grafana-clickhouse-datasource:4.26.0
+      command: ["sh", "-c", "mkdir -p /var/lib/grafana/plugins && cp -r /plugin/. /var/lib/grafana/plugins/"]
+      volumeMounts:
+        - name: storage
+          mountPath: /var/lib/grafana
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: ["ALL"] }
   # Only the CNPG CA certificate (never the CA key in the same Secret).
   extraSecretMounts:
     - name: grafana-db-ca
@@ -275,6 +291,16 @@ grafana:
         contains(groups || `[]`, 'grafana-editor') && 'Editor' ||
         contains(groups || `[]`, 'grafana-viewer') && 'Viewer' || ''
       role_attribute_strict: true
+      # Grafana OSS can't limit a data source to a role, so ClickHouse has its own
+      # organization, for the realm roles clickhouse-*. The grafana-* roles have to
+      # be listed too: a user with any match here gets ONLY the matching
+      # organizations (1 = Main Org.). The Job clickhouse-grafana (clickhouse tier)
+      # creates `ClickHouse`. Until it exists, Grafana ignores the whole mapping,
+      # so the grafana-* roles keep working and clickhouse-* alone can't sign in.
+      org_attribute_path: groups
+      org_mapping: >-
+        grafana-admin:1:Admin grafana-editor:1:Editor grafana-viewer:1:Viewer
+        clickhouse-admin:ClickHouse:Admin clickhouse-user:ClickHouse:Editor
       allow_assign_grafana_admin: true
       allow_sign_up: true
       auto_login: true
