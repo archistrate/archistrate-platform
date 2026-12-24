@@ -175,5 +175,6 @@ deprecated/        retired material, kept for reference
 ## License
 
 [Apache License 2.0](LICENSE) ([ADR 0007](docs/adr/0007-licensing.md)). Third-party charts, manifests and images keep
-their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [NOTICE](NOTICE). Contributions are
-welcome under the DCO ([CONTRIBUTING.md](CONTRIBUTING.md)).
+their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [NOTICE](NOTICE). The license does not
+cover the "Archistrate" name; see [TRADEMARKS.md](TRADEMARKS.md). Contributions are welcome under the DCO
+([CONTRIBUTING.md](CONTRIBUTING.md)).

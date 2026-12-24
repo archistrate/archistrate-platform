@@ -52,7 +52,7 @@ Two facts shape the choice more than the table does:
   included in closed or differently licensed products, no CLA is needed while this repository stays Apache-2.0. A
   CLA becomes necessary only for a repository under a copyleft or source-available license that the owner wants to
   dual-license.
-* **Trademark policy** (withdrawn 2026-12-24, see "Amendment"): `TRADEMARKS.md` reserves "Archistrate" and the logo. Forks and redistributions keep the
+* **Trademark policy:** `TRADEMARKS.md` reserves "Archistrate" and the logo. Forks and redistributions keep the
   license but must not use the name for their own products or imply endorsement.
 * **Third-party notices:** a top-level `NOTICE` and `THIRD_PARTY_NOTICES.md` list everything this repository
   redistributes (vendored charts, chart patches, vendored manifests, mirrored and platform-built images) and its
@@ -75,11 +75,7 @@ Two facts shape the choice more than the table does:
 * The owner should consider a USPTO trademark filing for "Archistrate" (class 9 downloadable software, class 42
   SaaS). This is outside the repository, and this ADR does not depend on it.
 
-## Amendment (2026-12-24): no trademark policy for now
-The owner makes the repositories public without a trademark filing. `TRADEMARKS.md` and the trademark lines in `NOTICE`
-and the READMEs are removed, and an open PR keeps them for later. Apache-2.0 §6 still grants no rights to the name.
-
 ## References
-* `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, README "License"
+* `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `TRADEMARKS.md`, `CONTRIBUTING.md`, README "License"
 * [ADR 0005](0005-vendored-charts-and-patch-policy.md) (vendored charts and the patch policy)
 * Roadmap Step 0.8a/0.8c, D18, Step 11.4
