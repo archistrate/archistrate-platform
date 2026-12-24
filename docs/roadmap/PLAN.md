@@ -942,6 +942,24 @@ README. Its history is carried over with `git filter-repo`.
 * Discovery: either a tenant file per repo (explicit), or an Argo CD **SCM-provider generator** filtered by a GitHub
   topic, still bound to a tenant project (★ explicit first).
 
+### 3.5 The product repo: `archistrate-autonomous` (private, D59)
+The owner decided on it on 2026-12-24. It is created at 7.0; until then there is nothing to put into it.
+
+| Repo | Test | Examples from this plan |
+|---|---|---|
+| `archistrate-platform` (public) | Does the cluster have to enforce or provide it? | tenancy (Phase 1), model routing at the gateway (3), event backbone (4), guardrail policies and contract schemas (5) |
+| `archistrate-workloads` (public) | Would a stranger copy it to build their own workload? | `examples/`, the `ledger` app (2.3), golden-path templates (2.5), general MCP servers (6), the Copilot harness (3.4) |
+| `archistrate-autonomous` (private) | Does it encode how *our* agents work, or would a customer pay for it? | the SDLC state machine, prompts, loop control and evals (7), the recovery agents (9), the SaaS control plane (S.2) |
+
+* **Dependencies point down only:** autonomous → workloads → platform. The product uses *released* artifacts of the other two
+  (contract tag, charts, images, crates), never their source paths, and neither public repo depends on it.
+* A capability that the product lacks is built in the platform first, as a general one. The platform thus stays complete
+  without the product.
+* **When in doubt, start private.** Private code can be published later. Published Apache-2.0 code can't be taken back.
+* It is one more tenant for the platform (Phase 1), which also proves that tenancy works for a repo it can't see.
+* Open: whether the product is the autonomous software development process or the platform itself (S.0, 11.4). The
+  boundary holds either way.
+
 ---
 
 ## 4. Phased plan
@@ -1264,23 +1282,89 @@ hostname move alone touches ~200 files) · R · deps: 0.1b · (can run in parall
   after `cnpg-backups.sh backup` lost the newest backups of 3 DBs (now `backup` waits). The Cloudflare tunnel route
   is dashboard-managed and must be re-pointed to `archistrate-gateway` by the owner.
 
-**0.8c Make the repos public** · S · E (human-led flip) · deps: 0.8a, 0.8b, the owner's trademark filing
-* *Owner gate (2026-12-19):* not before the USPTO intent-to-use application for "Archistrate" is filed (serial number
-  received). Until then the repos, GHCR packages and quickstart stay private; 0.8b and other private work continue.
-* *Gates (from the 0.8a audit):*
-  * Restrict the Cloudflare Tunnel to the webhook path. Today it targets the shared gateway, so hostname-less routes
-    are internet-reachable, and the mock-OAuth signing key becomes public with the repo. Nothing trusts mock-OAuth
-    tokens today; keep it that way, or rotate the key out of Git first.
-  * Keep the `kagent/claude-harness` mirror private (it bundles the proprietary Claude Code CLI; ADR 0007).
-    `images/kagent-claude-harness` was found **public** in 0.8b1 (kind's atelet needed anonymous pulls); kind now
-    pulls Claude from upstream. A public package can't be made private again, so delete it (owner, deferred
-    2026-12-19), and check that a re-mirrored copy comes back private.
+**0.8c Make the repos public** · split into 0.8c1 / 0.8c2 / 0.8c3 (2026-12-24) · deps: 0.8a, 0.8b
+* *Owner decision (2026-12-24):* no trademark filing first. This replaces the gate of 2026-12-19. `TRADEMARKS.md` and the
+  notices are removed, and an open PR in each repo keeps them for later (ADR 0007 "Amendment").
+* *Going public can't be undone.* GitHub publishes the whole history, every PR and its comments, and the `refs/pull/*`
+  that only GitHub Support can purge. A text that must stay private has to be dealt with before the flip.
+
+**0.8c1 Prepare the repos** · S · E · deps: none
+* Trademark notices out, and the PRs that keep them. READMEs: broader introduction, current architecture diagram and
+  application count (ClickHouse is missing), status of archistrate-workloads.
+* `.gitattributes` in archistrate-workloads: GitHub skips `examples/` in the language bar as documentation.
+* Repo descriptions and topics. Organization profile: repo `archistrate/.github` with `profile/README.md`, private until
+  the flip. It links the owner's commits (`/commits?author=senglehardt`) and profile; devenv is linked only if it's public. `archistrate.dev` has no
+  website yet (the name doesn't resolve), so the organization and the repos link to it only once it does.
+* Secret scan of every ref and all PR text, repeated right before the flip. Result of 2026-12-24 (698 commits): nothing
+  new since 0.8a.
+
+**0.8c2 🔒 kind credentials out of Git** · M · R · deps: 0.8c1
+* **Why:** with the repo public, everyone knows the committed `change-me-*` values. Whoever reaches the gateway of a
+  running cluster could sign in as an admin of every product.
+* *Tasks:*
+  * Seed the Keycloak tier like every other tier: `scripts/bootstrap/deploy-keycloak.sh` generates `keycloak-local-vault`
+    (bootstrap admin, operator client, database passwords, `platform-admin`, `limited-user`), and `local-vaults.sh` stops
+    excluding it. The realm import takes the users' passwords from that Secret (`spec.placeholders` of the operator's
+    `KeycloakRealmImport`; check it first), and `quickstart.sh` prints them.
+  * Generate the OIDC client secrets that are still in Git, always both sides at once: `argocd`, `argo-workflows`,
+    `agentgateway`, `agentgateway-ui` (and its cookie secret), `kafka-app`. The same for the Argo Events webhook token.
+  * Rotate them on the owner's cluster. Keycloak reads its bootstrap admin only on the first start, so existing users and
+    clients also change through `kcadm`. Afterwards take a backup; older ones contain the old credentials.
+  * Remove the mock-OAuth key and route if nothing uses them, and `kind/keycloak-app-instance.yaml` (`password: admin`).
+  * dev and prod: the Argo CD client secret comes from AWS Secrets Manager, not from the values file (before D.1).
+  * CI fails on a new `change-me-` value in a Secret or a realm import. Update AUTH.md, IDENTITIES.md, QUICKSTART.md and
+    the rule about placeholders in both `AGENTS.md`.
+* *Done when:* no committed value signs in anywhere on the owner's cluster, a fresh `quickstart.sh` prints generated
+  passwords, SSO works on every web UI, and the regression run (0.9) passes.
+
+**0.8c3 The flip** · S · E (human-led) · deps: 0.8c1, 0.8c2, 0.9a
+* *Gates:*
+  * **Owner:** the upstream report that the C.3 handoff asks for is sent, and upstream agrees to the disclosure.
+  * The Cloudflare Tunnel has no route to the shared gateway. Remove the route until the webhook receiver exists. People's
+    sign-in never used it (0.8d).
+  * `images/kagent-claude-harness` stays private (it bundles the proprietary Claude Code CLI; ADR 0007).
+* *Tasks, in this order:*
+  * GHCR packages public, except that one. GitHub has no API for it, so it is one page per package.
+  * `archistrate-platform`, then `archistrate-workloads` and `.github`.
+  * Secret scanning with push protection, Dependabot alerts, private vulnerability reporting. Fork PRs need an approval
+    for every outside contributor. Two-factor authentication required in the organization.
   * When secret scanning flags the dead OpenAI key in `docs/kagent.md` history (2026-03-14, #4), close the alert as
-    revoked (OpenAI already rejects it). History is not rewritten (0.8a handoff).
-* *Tasks:* make the GHCR packages public (except the private ones above), then `archistrate-platform` (and the workloads repo if E.0 created it).
-  Turn on secret scanning with push protection, Dependabot alerts and private vulnerability reporting. Check that the
-  README renders, the quickstart works from the public repo without tokens, and the heat map shows the history (§1.2).
-* *Done when:* the repos are public and the security features are on.
+    revoked. History is not rewritten (0.8a handoff).
+  * Revoke the read tokens that only private repos needed (`ARGOCD_REPO_TOKEN`, `ARGOCD_WORKLOADS_REPO_TOKEN`).
+  * Check as a stranger, signed out: READMEs render, links work, `quickstart.sh` runs without tokens, one example cycle
+    passes, and the heat map shows the history (§1.2).
+* *Done when:* the repos are public, the security features are on, and the stranger check passes.
+
+**0.8d The web UIs from the owner's phone, away from home** · S · E (human-led) · deps: 0.8c2
+* **Why:** `*.kind.archistrate.dev` resolves to the Mac's LAN address, so the UIs open only on the home network. The tunnel
+  serves one hostname, for webhooks.
+* ★ Tailscale on the Mac as a subnet router for the Mac's own LAN address (`/32`), and Tailscale on the phone. Hostnames,
+  certificates and Keycloak stay as they are, and nothing becomes public. Alternative: Cloudflare One private routing.
+* Not chosen: a public tunnel route per UI. It would put every sign-in page on the internet.
+* *Done when:* the phone signs in to one UI over cellular, and the same URL doesn't answer with the VPN off.
+
+**0.9 Continuous regression: what was verified stays verified** · deps: E.8 · 0.9a before 0.8c3
+* **Why:** every K, C and E step was verified once, by a session. Nothing runs those checks again, so a later platform
+  change can break an example without anyone noticing.
+* **0.9a The suite, by hand** · M · R. `scripts/verify-all.sh` in archistrate-workloads runs, one after another: Argo CD
+  health, `scripts/clickhouse/check.sh` with every flag except `--failover`, the Spark and Kafka smoke tests, then
+  deploy → verify → teardown of every example. Before and after each suite it compares applications, restarts and
+  leftovers. Output: one JSON file with both commits, the result and the time of each suite. A lock (a Lease) keeps two
+  sessions or runs from using the cluster at once.
+  * To solve: `04-registry` needs a person's device-flow sign-in, so it gets a throwaway test identity. `08-approval-gate`
+    waits 30 minutes for its timeout, so the quick mode skips that check.
+* **0.9b Weekly, not nightly** · S · E. The full run is expected to take over an hour (`08-approval-gate` alone took 33
+  minutes), so the owner starts it by hand, plus at most once a week from a timer on the workstation or the Mac. It runs
+  against `main` and opens or updates one GitHub issue when a suite fails. Not a self-hosted GitHub runner: on a public
+  repo a fork's PR could run code on the LAN (§5).
+* **0.9c Before a merge, optional** · M · R. A map from paths to suites (`kafka/` → `11-kafka-markets`, `07-ambient-agent`). The
+  runner tests the branch on request and posts the commit status `live-verify` in both repos. It isn't a
+  required check; the handoff template asks for the suites of the changed paths.
+* **0.9d Fresh cluster, weekly** · M · R · deps: 1.0. A kind cluster from nothing with a small profile, which finds what an
+  existing cluster hides: ordering, missing seeds, deadlocks.
+* **Every new step adds its suite.** A step isn't done until its checks run in 0.9a. Phase 7's evals (7.8) and the platform
+  contract (§3.1) build on the same runner.
+* *Done when:* a deliberately broken grant fails the right suite, and the weekly run reports it.
 
 ### Phase E: Examples. Scripted, Argo CD–integrated agents you can deploy and tear down (starts right after 0.2)
 **Goal:** experiment with real agents, MCP servers, policies and identity integrations **now**, before tenancy, the
@@ -2412,6 +2496,9 @@ tenancy).
   golden-path deploy.
 
 ### Phase 7: Agentic software developer (sub-plan)
+* **Where it lives:** the private `archistrate-autonomous` (§3.5, D59), created at 7.0. General pieces, such as MCP servers
+  and golden-path templates, stay in archistrate-workloads.
+
 **7.0 🔒 ADR: SDLC state machine** · M · R
 * States: `requested → planned → (approved) → repo-ready → implementing → pr-open → ci → preview-verified → reviewed →
   merged → deployed → verified → done`. Failures can lead to `revert` or `escalate`.
@@ -2560,6 +2647,9 @@ No Element client exists on the platform today. We **deploy and configure** the 
 of the plan (12.1).
 
 ### Phase 9: Recovery-aware SRE agents (Postgres first, then general; §1.15)
+* **Where it lives:** the agents (9.3–9.5) in `archistrate-autonomous` (§3.5). Inventory, signals and restore workflows
+  (9.0–9.2) in archistrate-platform.
+
 **9.0 Recovery inventory & gap audit** · M · R
 * For every stateful store (CNPG, RustFS/S3, Kafka, OpenSearch, Keycloak, Substrate snapshots, vault/AWS SM, Git):
   its recovery source, RPO/RTO, and whether a restore has been tested.
@@ -2688,6 +2778,7 @@ tenant (§1.5 terminology note).
   OpenSearch) are shared or split per model.
 
 **S.2 🔒 ADR: SaaS control plane and web application** · L · R · deps: S.1
+* Code and design live in `archistrate-autonomous` (§3.5).
 * Signup and onboarding, a customer admin console, and a tenant-provisioning API. The API renders customer tenant
   definitions, or Terraform for silos, into Git, so GitOps stays the delivery path.
 * Customer identity: federation to the customer's own IdP (SSO, SCIM).
@@ -2768,7 +2859,7 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | D15 | First notification channels | ntfy + email ★, Matrix in Phase 8 | ★ |
 | D16 | Event schema registry | JSON Schema in Git + CI ★ / Apicurio | ★ now, Apicurio later |
 | D17 | GitHub event ingress to kind | Cloudflare Tunnel ★ / polling / smee | ★ (comes with the domain, Step 0.7); polling as fallback |
-| D18 | Repo visibility | platform + workloads (incl. `examples/`) **public** ★ / private | ★ (portfolio); GitHub-hosted runners only. Made public in Step 0.8c, after the license review (0.8a) and the portable quickstart (0.8b) |
+| D18 | Repo visibility | platform + workloads (incl. `examples/`) **public** ★ / private | ★ (portfolio); GitHub-hosted runners only. Made public in Step 0.8c, after the license review (0.8a) and the portable quickstart (0.8b). A product repo is private (D59) |
 | D19 | Reference app domain | financial-services ledger ★ / other | ★ (your FS background) |
 | D21 | Logging pipeline | Fluent Bit → OpenSearch ★ / Loki | ★ (reuses OpenSearch; recovery agents need logs) |
 | D22 | CNPG generation strategy | decided by the 1.5 spike | — |
@@ -2796,6 +2887,8 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | D55 | Lab on/off mechanism | compacted control topic + `SparkApplication` create/delete ★ / scale Deployments with Argo CD `ignoreDifferences` | ★ survives restarts, no `selfHeal` fight, Kafka-native; confirmed in K.0 (2026-12-20) |
 | D56 | ClickHouse lake access | native `s3()` + named collection and `DataLakeCatalog` (Polaris REST) ★ / FUSE-mount the bucket into `user_files` | ★ no privileged pods, no POSIX-on-S3; read-only; 26.8 LTS; Iceberg with vended credentials, `s3()` with a static key on kind (web identity can't work); decided in ADR 0009, built in C.4 |
 | D57 | People's SQL access to ClickHouse | personal SQL users (password ★ or client cert) via kgateway for DBeaver/`clickhouse-client` + Grafana SSO / JWT SSO (Cloud and Private only) | ★ open-source ClickHouse has no JWT sign-in; password users, both routes on 443; Grafana (own organization) stays the SSO path; decided in ADR 0009 |
+| D58 | Strategy text in the public roadmap | leave it, and write new strategy in a private place ★ / rewrite the history into new repos and lose the PRs | ★ nothing in it is secret, and the PRs are part of the portfolio; confirmed by the owner (2026-12-24) |
+| D59 | Third repo for the product | private `archistrate-autonomous`, created at 7.0 ★ / now / keep archistrate-workloads private instead | ★ §3.5, confirmed by the owner (2026-12-24); the workloads building blocks are empty today, so the cut costs nothing |
 
 ---
 
@@ -2836,7 +2929,11 @@ Resolved decisions are in the tables at the top of this file. No open decision b
 | 0.8a | done (2026-12-19) | merged as #140 (branch `se3/0.8a-license`). 0.8 split into 0.8a/b/c (portable quickstart before the public flip). [ADR 0007](../adr/0007-licensing.md) accepted: Apache-2.0 (docs too), DCO, `TRADEMARKS.md`; workloads license decided at E.0. `NOTICE` + `THIRD_PARTY_NOTICES.md` (26 charts, 64 mirrored + 4 built images; Grafana AGPL unmodified; `claude-harness` mirror stays private). History scan of all refs: 0 verified secrets (one dead OpenAI key in #4, not rewritten). 0.8c gates added. See [handoffs/0.8a.md](handoffs/0.8a.md). |
 | 0.8b1 | done (2026-12-19) | branch `se3/0.8b-quickstart` (not merged). 0.8b split into 0.8b1 / 0.8b2. [`quickstart.sh`](../../kind/scripts/quickstart.sh) + [QUICKSTART.md](../../QUICKSTART.md): full set by default, `--without` cascades. The local CA is trusted in-cluster (trust-manager Bundle `kind-gateway-ca`, 9 OIDC clients); owner tokens are optional; one managed `/etc/hosts` block; the owner profile moved to devenv. Mac, fresh clone with only repo/GHCR tokens: 140/140 Synced/Healthy, Keycloak login on all 10 UIs. The Mac now runs the stranger cluster. See [handoffs/0.8b1.md](handoffs/0.8b1.md). |
 | 0.8b2 | done (2026-12-20) | branch `se3/0.8b2-archistrate-rename` (not merged). Cluster `archistrate`, `archistrate-gateway`, `archistrate-tls` (90 files). Mac owner rebuild: Let's Encrypt, 140/140 Synced/Healthy, 6 DBs restored and archiving, Keycloak login on all 10 UIs. The 0.8b1 pre-delete backups of 3 DBs lacked their end WAL: restored by PITR (kagent to 2026-12-18 22:35Z). `cnpg-backups.sh backup` now waits for the end WAL. Owner: re-point the tunnel route to `archistrate-gateway`. See [handoffs/0.8b2.md](handoffs/0.8b2.md). |
-| 0.8c | not started | public flip + security features. Postponed until the owner files the USPTO intent-to-use application (owner gate, 2026-12-19). |
+| 0.8c1 | in progress | branches `se3/0.8c-public-prep` in both repos (2026-12-24). The trademark filing is no longer a gate. |
+| 0.8c2 | not started | kind credentials out of Git, rotation on the owner's cluster |
+| 0.8c3 | not started | the flip; gates: owner's upstream report, tunnel route, 0.9a |
+| 0.8d | not started | the web UIs from the phone, over a VPN (added 2026-12-24) |
+| 0.9a – 0.9d | not started | continuous regression (added 2026-12-24); 0.9a before the flip |
 | E.0 | done (2026-12-19) | merged as #145 (branch `se3/E.0-workloads-examples`); workloads fixes in archistrate-workloads#1; round-trip re-run from workloads `main` `37a528b`. Private `archistrate/archistrate-workloads` (Apache-2.0 + DCO, its ADR 0001), §3.2 layout, CI `ci-ok` (shellcheck, yamllint, kind/dev/prod render + kubeconform, Rust when present), ruleset `main`. `examples/_lib` + `00-smoke`: deploy/verify (3 negative AppProject checks)/teardown round-trip with zero leftovers on the Mac. Kind-only `examples` AppProject live (Helm rev 3). Argo CD reads the workloads repo with the platform's fine-grained token (extended to the repo). Spike → 1.4b. See [handoffs/E.0.md](handoffs/E.0.md). |
 | E.1a | done (2026-12-19) | merged as #148 (branch `se3/E.1a-kagent-app-namespaces`); root re-enabled, 141/141 Synced/Healthy on `main`. [ADR 0008](../adr/0008-kagent-agents-in-application-namespaces.md) **Accepted**. Platform-owned agent namespace `ex-01-hello-agent` (kagent prereq + watch list), Substrate grant, `kagent/shared-openai`, Harness/WorkerPool in the `examples` whitelist and `ex-*` in the `kind` project (found in the build; Helm rev 5). Mac: a scratch Agent answered a `kagent-users`-only throwaway user through `invoke-agent-as.sh`; no extra NetworkPolicy. Teardown finding: sessions pin actor templates and tags (→ E.1b). See [handoffs/E.1a.md](handoffs/E.1a.md). |
 | E.1b | done (2026-12-20) | merged as #149 + archistrate/archistrate-workloads#2 (branches `se3/E.1b-hello-agent`). Workloads `examples/01-hello-agent`: Argo CD syncs SA + WorkerPool + Harness + Agent (`kagent/shared-openai`) into `ex-01-hello-agent`; throwaway user `ex-01-hello-agent` (`kagent-users`, password in a labelled Secret); new `_lib/substrate.sh`, `_lib/kagent.sh`. Platform: `scripts/kagent/sessions-as.sh` (list/delete a user's sessions via `/mcp`), sign-in shared with `invoke-agent-as.sh`. Mac: deploy → verify (10/10, incl. 2 negative 401s) → teardown (sessions first; template, golden tag, session actor and worker pod gone in ~15 s) → zero leftovers; teardown idempotent. Golden tags are named by uid (`status.actorTemplateUid`). See [handoffs/E.1b.md](handoffs/E.1b.md). |

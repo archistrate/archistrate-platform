@@ -8,5 +8,3 @@ vendored Kubernetes manifests and references to mirrored container images),
 each under its own license. Vendored chart directories keep their upstream
 LICENSE and NOTICE files. Local modifications to vendored charts are recorded
 as patches in infrastructure/chart-patches/. See THIRD_PARTY_NOTICES.md.
-
-"Archistrate" is a trademark of Steven Englehardt. See TRADEMARKS.md.

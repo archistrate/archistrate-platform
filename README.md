@@ -1,12 +1,14 @@
 # Archistrate Platform
 
-**A GitOps-managed Kubernetes platform for running autonomous AI agents securely, with identity, data, messaging and
-observability built in.**
+**A GitOps-managed data platform that runs autonomous workloads, including AI agents, securely and as first-class
+citizens. Identity, data, messaging, streaming and observability are built in.**
 
-Archistrate gives agents what a production service gets: an identity, least-privilege access to tools and data, an
-audit trail, and a platform it can be rebuilt on from Git. It assembles proven open-source products (Argo CD,
-Keycloak, kagent, Agent Substrate, agentgateway, CloudNativePG, Kafka, OpenSearch and more) into one cluster that
-Argo CD reconciles from this repository.
+Archistrate brings the foundations of an enterprise data platform together: databases, a lakehouse, streaming, search,
+single sign-on, secrets and observability. It scales out, you extend it with your own products and workloads, and it
+runs on open-source software, from one machine to the cloud. Agents get what a production service gets: an identity,
+least-privilege access to tools and data, an audit trail, and a platform it can be rebuilt on from Git. It assembles
+proven open-source products (Argo CD, Keycloak, kagent, Agent Substrate, agentgateway, CloudNativePG, Kafka,
+OpenSearch and more) into one cluster that Argo CD reconciles from this repository.
 
 > 🎬 **Demo:** _coming soon: a short recording of a kind cluster bootstrapping from Git and an agent answering a
 > question over RAG with its own identity._
@@ -173,6 +175,5 @@ deprecated/        retired material, kept for reference
 ## License
 
 [Apache License 2.0](LICENSE) ([ADR 0007](docs/adr/0007-licensing.md)). Third-party charts, manifests and images keep
-their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [NOTICE](NOTICE). The license does not
-cover the "Archistrate" name; see [TRADEMARKS.md](TRADEMARKS.md). Contributions are welcome under the DCO
-([CONTRIBUTING.md](CONTRIBUTING.md)).
+their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [NOTICE](NOTICE). Contributions are
+welcome under the DCO ([CONTRIBUTING.md](CONTRIBUTING.md)).
