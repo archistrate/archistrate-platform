@@ -18,4 +18,4 @@ images:
       args:
         MCP_SERVER_VERSION: "0.12.0"
         PYTHON_VERSION: "3.13"
-    digest: ""
+    digest: "sha256:bd9b736c7d12f650b5dcdd62aa3a1497675bf570a57c2e6a71fa626e8b4b1bae"

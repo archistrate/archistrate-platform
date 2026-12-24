@@ -48,4 +48,4 @@ images:
         PLUGIN_VERSION: "4.26.0"
         SHA256_AMD64: "664b63f865010ae24fd7cc619b9338021ab0cc9e94ccfd538c4d96a18895784f"
         SHA256_ARM64: "088dc5cbf0f95dcf6715b63da7b7c52e96bc1fb4f1fd67f0a082ac5a0e4ffcf4"
-    digest: ""
+    digest: "sha256:780264d005fd3f073ead1fb299e6fe23c738b9c28609e748f184c56f18b775f6"
