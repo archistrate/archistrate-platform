@@ -1326,13 +1326,11 @@ hostname move alone touches ~200 files) · R · deps: 0.1b · (can run in parall
 * **Pull request numbers:** the platform repo was published as a new repository with its commit history. Numbers up to #192
   in this plan, the handoffs and the commit messages refer to the private original, not to PRs of the public repo.
 * **The owner chose not to wait for 0.9a.** App health and sign-in on the web UIs were checked instead.
+* **Also done:** the 8 packages under `workloads/` are public. `GHCR_TOKEN` (classic, only `write:packages`) and
+  `MIRROR_IMAGES_PR_TOKEN` (fine-grained: contents and pull requests of this repo) are set, and both image workflows pass;
+  renew them before they expire. The organization requires two-factor authentication. The tunnel is off (`cloudflared`
+  scaled to 0) until the webhook receiver exists; people's sign-in never used it.
 * *Left:*
-  * The 8 packages under `workloads/` public.
-  * The repo secrets `GHCR_TOKEN` (classic, only `write:packages`) and `MIRROR_IMAGES_PR_TOKEN` (fine-grained: contents and
-    pull requests of this repo), or the weekly image runs fail.
-  * Two-factor authentication required in the organization. Argo CD deploys what is on `main`, so a stolen account could
-    change the cluster.
-  * The tunnel's route to the shared gateway removed until the webhook receiver exists. People's sign-in never used it.
   * The read tokens that only private repos needed revoked (`ARGOCD_REPO_TOKEN`, `ARGOCD_WORKLOADS_REPO_TOKEN`).
   * The stranger check on a fresh machine: `quickstart.sh` without tokens, and one example cycle.
 
