@@ -687,8 +687,7 @@ kubectl -n kagent get agents.api.kagent.dev,harnesses,workerpools,remotemcpserve
 - **Namespace moves:** if the DB or oauth2-proxy previously synced into `kagent`,
   delete the stale objects there (`kubectl delete cluster kagent-db -n kagent`)
   so Argo CD doesn't leave orphaned PVCs/pods behind.
-- **Secrets are placeholders** (`change-me-…`) for local dev. Rotate them and, in
-  dev/prod, source the OIDC client/cookie secrets and the OpenAI key from a real
+- **Secrets are generated** per kind cluster (`kagent-local-vault`). In dev/prod, source the OIDC client/cookie secrets and the OpenAI key from a real
   vault / `ExternalSecret` rather than inline in Git.
 - **Upgrade order:** upgrade the substrate tier first (its version-skew policy
   treats kagent as a client), then kagent; bump the harness digests in

@@ -40,7 +40,6 @@ TLS_DIR="${TLS_DIR:-$STATE_DIR/tls}"
 OVERLAY="$STATE_DIR/quickstart-values.yaml"
 LOCAL_MOUNT="$REPO_ROOT/local_mount"
 LOGIN_USER="platform-admin"
-LOGIN_PASSWORD="change-me-platform-admin"
 
 die() { echo "Error: $*" >&2; exit 1; }
 usage() { sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
@@ -259,10 +258,11 @@ wait_for_apps() {
 }
 
 print_summary() {
-    local t url
+    local t url password
+    password="$(kubectl -n keycloak get secret keycloak-local-vault -o jsonpath='{.data.platform-admin-password}' | base64 -d)"
     echo
     echo "=== Archistrate is up ==="
-    echo "Sign in with Keycloak as $LOGIN_USER / $LOGIN_PASSWORD (kind test user; see infrastructure/IDENTITIES.md)."
+    echo "Sign in with Keycloak as $LOGIN_USER / $password (generated for this cluster; see infrastructure/IDENTITIES.md)."
     for t in core $OPTIONAL_TIERS; do
         in_list "$t" "$REMOVED" && continue
         for url in $(tier_url "$t"); do echo "  $url"; done

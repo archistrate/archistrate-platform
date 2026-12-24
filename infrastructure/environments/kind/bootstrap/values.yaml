@@ -252,11 +252,13 @@ argo-cd:
       # certificate (scripts/bootstrap/deploy-cert-manager.sh) or the local kind CA's, so
       # argocd-server verifies it against its system CA bundle plus the local CA (server.env).
       oidc.tls.insecure.skip.verify: "false"
+      # The client secret comes from Secret argocd/argocd-oidc-client, written by
+      # scripts/bootstrap/deploy-keycloak.sh (generated, not in Git).
       oidc.config: |
         name: Keycloak
         issuer: https://iam.kind.archistrate.dev/realms/platform
         clientID: argocd
-        clientSecret: $oidc.keycloak.clientSecret
+        clientSecret: $argocd-oidc-client:client-secret
         requestedScopes: ["openid", "profile", "email"]
         requestedIDTokenClaims:
           groups:
@@ -271,10 +273,3 @@ argo-cd:
         g, argocd-admins, role:admin
         g, argocd-viewers, role:readonly
       scopes: "[groups]"
-    secret:
-      # LOCAL DEV: seed the OIDC client secret into argocd-secret so the config
-      # above resolves $oidc.keycloak.clientSecret. Must match the `argocd`
-      # client secret in the Keycloak realm import (realm-import.yaml). In
-      # dev/prod, source this from a vault / ExternalSecret instead of Git.
-      extra:
-        oidc.keycloak.clientSecret: "change-me-argocd-oidc-client-secret"

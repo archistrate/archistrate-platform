@@ -10,8 +10,8 @@
 # its old root credentials, a restored Grafana its admin password, restored
 # Keycloak clients their old client secrets, and so on.
 #
-#   snapshot   save every `*-local-vault` Secret (all namespaces, except the
-#              GitOps-managed keycloak vault) to $LOCAL_VAULTS_DIR
+#   snapshot   save every `*-local-vault` Secret (all namespaces) to
+#              $LOCAL_VAULTS_DIR
 #   restore    re-create each saved vault Secret that does not exist yet,
 #              waiting (bounded) for its namespace from the Argo CD prereq
 #              waves. Optional namespace arguments restore only those
@@ -40,8 +40,6 @@ ONLY_NAMESPACES=" ${*:3} "
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIR="${LOCAL_VAULTS_DIR:-$REPO_ROOT/local_mount/local-vaults}"
 TIMEOUT="${LOCAL_VAULTS_TIMEOUT:-300}"
-# GitOps-managed (committed mock values), never snapshotted or restored.
-EXCLUDE_NAMESPACES=" keycloak "
 
 if [[ "$ENVIRONMENT" != "kind" ]]; then
   echo "==> local-vaults [$ENVIRONMENT]: nothing to do — secrets live in AWS Secrets Manager."
@@ -54,7 +52,7 @@ snapshot() {
   mkdir -p "$DIR"; chmod 700 "$DIR"
   local n=0 ns name
   while read -r ns name; do
-    [[ -z "$name" || "$EXCLUDE_NAMESPACES" == *" $ns "* ]] && continue
+    [[ -z "$name" ]] && continue
     ( umask 077
       kubectl -n "$ns" get secret "$name" -o json \
         | yq -p json -o yaml '{"apiVersion": "v1", "kind": "Secret",

@@ -317,7 +317,7 @@ Same shape as Argo Workflows: agentgateway owns the `agentgateway-ui`
 and its oauth2-proxy only admits users whose `microprofile-jwt` `groups` claim
 contains realm role `agentgateway-ui-viewer`. The realm import adds that role,
 group `agentgateway-ui-users`, the scope mapping, and (kind only) the seeded
-`limited-user` / `change-me-limited-user` (least privilege: this group
+`limited-user` (least privilege: this group
 only). The seeded `platform-admin` is in the group too.
 
 ## OpenSearch Dashboards SSO (product-owned client)
@@ -626,11 +626,23 @@ Add hosts entries (the keycloak secret-seeder / bootstrap does this):
 ```
 
 - Keycloak console: `https://iam.kind.archistrate.dev` (admin from `keycloak-bootstrap-admin`).
-- Apps: kind seeds `platform-admin` / `change-me-platform-admin` (admin in every
-  product) and `limited-user` / `change-me-limited-user` (least
-  privilege). Your own users and M2M clients:
+- Apps: kind seeds `platform-admin` (admin in every product) and
+  `limited-user` (least privilege) with generated passwords (keys
+  `<user>-password` of Secret `keycloak/keycloak-local-vault`). Your own users and M2M clients:
   [infrastructure/IDENTITIES.md](../../infrastructure/IDENTITIES.md).
 - Argo CD: `https://cd.argo.kind.archistrate.dev` — "LOG IN VIA KEYCLOAK" **or** the local admin.
+
+### Rotating the kind credentials
+
+```bash
+scripts/bootstrap/rotate-keycloak-credentials.sh   # new values in the vault and in Keycloak
+scripts/bootstrap/cnpg-backups.sh backup           # older backups hold the old credentials
+```
+
+It covers the master admin, the operator client, `platform-admin`, `limited-user`, the `argocd` client and the database
+passwords. For another product's OIDC client: remove its key from `<product>-local-vault`, re-run
+`deploy-<product>.sh`, and restart the workloads that read the Secret at startup (argo-server, the oauth2-proxies). The
+operator updates the client in Keycloak.
 
 ---
 
@@ -682,7 +694,8 @@ kubectl -n keycloak get keycloak,cluster,statefulset,networkpolicy
   [UPGRADING.md](../../infrastructure/UPGRADING.md) "Special case — operator with
   NO Helm chart (Keycloak)". Review the CRD diff; keep the operator at sync-wave
   `0`.
-- **Secrets are placeholders** (`change-me-…`). Rotate them and, in dev/prod,
+- **Secrets are generated** per kind cluster by
+  [deploy-keycloak.sh](../../scripts/bootstrap/deploy-keycloak.sh). In dev/prod,
   swap the ESO SecretStore provider to a real vault and provision the OIDC client
   secret via `KeycloakOIDCClient`/vault rather than inline in Git.
 - **Realm import** only works against the **real DB** (not `dev-file`) and is

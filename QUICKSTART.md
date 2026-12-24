@@ -30,8 +30,12 @@ export OPENAI_API_KEY=<key>      # optional: kagent's OpenAI models stay unavail
 kind/scripts/quickstart.sh up    # 30–60 min; deletes an existing cluster named archistrate (asks first)
 ```
 
-At the end it prints the URLs. Sign in through Keycloak as **`platform-admin`** / **`change-me-platform-admin`**, a
-kind-only test user that is an admin in every product (see [IDENTITIES.md](infrastructure/IDENTITIES.md)).
+At the end it prints the URLs and the password of **`platform-admin`**, a kind-only test user that is an admin in every
+product (see [IDENTITIES.md](infrastructure/IDENTITIES.md)). The password is generated for your cluster. To read it later:
+
+```bash
+kubectl -n keycloak get secret keycloak-local-vault -o jsonpath='{.data.platform-admin-password}' | base64 -d; echo
+```
 
 ## Choosing what to install
 

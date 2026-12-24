@@ -2,9 +2,9 @@
 # Argo Workflows server SSO (Keycloak OIDC) — credentials + SSO RBAC (kind).
 #
 # argo-server-sso: read by the argo-server from its OWN namespace
-# (server.sso.clientId/clientSecret in argo-workflows-values.yaml). kind keeps a
-# local dev Secret whose client-secret matches the Keycloak client
-# (manifests/keycloak-client.yaml); dev/prod source it via ESO instead.
+# (server.sso.clientId/clientSecret in argo-workflows-values.yaml). ESO reads it
+# from argo-workflows-local-vault, like the Keycloak client
+# (manifests/keycloak-client.yaml). argo-server reads it only at startup.
 #
 # SSO RBAC (server.sso.rbac.enabled): after login the argo-server picks the
 # ServiceAccount whose `rbac-rule` matches the user's claims (highest
@@ -22,15 +22,90 @@
 # ---------------------------------------------------------------------------
 ---
 apiVersion: v1
-kind: Secret
+kind: ServiceAccount
+metadata:
+  name: external-secrets-argo-workflows
+  namespace: argo-workflows-system
+---
+# ESO reads only the vault Secret, plus the list/watch the Kubernetes provider requires.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: external-secrets-vault-reader
+  namespace: argo-workflows-system
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+    resourceNames: ["argo-workflows-local-vault"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: external-secrets-vault-reader
+  namespace: argo-workflows-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: external-secrets-vault-reader
+subjects:
+  - kind: ServiceAccount
+    name: external-secrets-argo-workflows
+    namespace: argo-workflows-system
+  - kind: ServiceAccount
+    name: external-secrets-argo-workflows-keycloak
+    namespace: keycloak
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: argo-workflows-local
+  namespace: argo-workflows-system
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: argo-workflows-system
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: external-secrets-argo-workflows
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
 metadata:
   name: argo-server-sso
   namespace: argo-workflows-system
-type: Opaque
-stringData:
-  client-id: argo-workflows
-  # LOCAL DEV secret — must match keycloak-client.yaml.
-  client-secret: change-me-argo-workflows-oidc-client-secret
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: argo-workflows-local
+    kind: SecretStore
+  target:
+    name: argo-server-sso
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    template:
+      engineVersion: v2
+      mergePolicy: Replace
+      data:
+        client-id: "argo-workflows"
+        client-secret: "{{ .clientSecret }}"
+  data:
+    - secretKey: clientSecret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: argo-workflows-local-vault
+        property: argo-workflows-oidc-client-secret
 ---
 apiVersion: v1
 kind: ServiceAccount

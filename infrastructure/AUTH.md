@@ -147,7 +147,7 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Keycloak** (admin) | Admin → Keycloak console / `kcadm` | Username/password, master realm | `keycloak-bootstrap-admin` via ESO (`keycloak-local-vault` → AWS SM `archistrate-<env>/keycloak`) | Master-realm admin (break-glass) | — |
 | **Keycloak operator** | Operator → Keycloak Admin API (`client-admin-api:v2`) | Client credentials, master realm | `keycloak-admin` (`operator-client-id/secret`) via ESO | Master-realm service account | `keycloak-operator` (master realm) |
 | **Keycloak → Postgres** | Keycloak JDBC → CNPG `keycloak-db` | SCRAM-SHA-256 (`pg_hba host all all all scram-sha-256`), no TLS yet | `keycloak-db-app` via ESO | DB owner role + **NetworkPolicy** (only Keycloak/CNPG pods reach :5432) | — |
-| **Argo CD** (UI/CLI) | Human → argocd-server | OIDC auth code (native in Argo CD) | `oidc.keycloak.clientSecret` in `argocd-secret` (inline values on kind; AWS SM in dev/prod) | `policy.csv`: group `argocd-admins` → `role:admin`, `argocd-viewers` → `role:readonly`; no default role (other users see nothing) | `argocd` (realm import, STANDARD + group mapper) |
+| **Argo CD** (UI/CLI) | Human → argocd-server | OIDC auth code (native in Argo CD) | Secret `argocd/argocd-oidc-client` on kind (generated, `deploy-keycloak.sh`); `oidc.keycloak.clientSecret` in `argocd-secret` in dev/prod (AWS SM) | `policy.csv`: group `argocd-admins` → `role:admin`, `argocd-viewers` → `role:readonly`; no default role (other users see nothing) | `argocd` (realm import, STANDARD + group mapper) |
 | **Argo CD** break-glass | Human → argocd-server | Local `admin` password | `argocd-initial-admin-secret` (generated) | Built-in admin | — |
 | **Argo CD** → Git | repo-server → GitHub | HTTPS token | Repo credential Secret created by `deploy-argo-cd.sh` from `ARGOCD_REPO_TOKEN` | GitHub token scope | — |
 | **Argo CD** → cluster | application-controller → K8s API | ServiceAccount token | K8s | Per-product namespaced `Role` (prereq `argocd-rbac.yaml`) + narrow bootstrap `ClusterRole` + **AppProjects** | — |
@@ -1205,7 +1205,7 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
 | Issuer | `https://iam.kind.archistrate.dev/realms/platform` | `https://iam.dev.example.com/...` / `https://iam.example.com/...` |
 | Edge TLS | Owner (`CLOUDFLARE_API_TOKEN`): Let's Encrypt wildcard via DNS-01 ([deploy-cloudflare-dns-tls.sh](../kind/scripts/deploy-cloudflare-dns-tls.sh)), issued by the bootstrap (`scripts/bootstrap/deploy-cert-manager.sh`) and restored from a saved copy on rebuilds. Everyone else ([QUICKSTART.md](../QUICKSTART.md)): a per-machine local CA, name-constrained to `kind.archistrate.dev` (`deploy-kgateway.sh`, `use-cluster.sh trust-ca`). OIDC clients verify the issuer (no skip-verify) against the system roots **plus** the local CA (trust-manager Bundle `kind-gateway-ca`) | CA-signed; no skip-verify |
 | In-cluster issuer resolution | CoreDNS rewrite `iam.kind.archistrate.dev` → kgateway | real DNS |
-| Client / proxy secrets | inline `change-me-*` or ESO over `*-local-vault` | ESO from AWS Secrets Manager `archistrate-<env>/<product>` |
+| Client / proxy secrets | ESO over `*-local-vault`, generated per cluster by `scripts/bootstrap/deploy-<product>.sh` | ESO from AWS Secrets Manager `archistrate-<env>/<product>` |
 | Users | seeded `platform-admin` (admin group of every product), `limited-user` (agentgateway UI only); personal users from an untracked script ([IDENTITIES.md](IDENTITIES.md)) | none seeded — federate a corporate IdP into groups |
 | JWKS fetch | in-cluster `keycloak-service:8080` (HTTP) | same (public JWKS optional once CA trusted) |
 | Cloud identity | n/a | EKS Pod Identity |
@@ -1262,7 +1262,8 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
   `import.managed.client=no-delete` (and leave other kinds unmanaged) so it never
   deletes product-owned `KeycloakOIDCClient`s; authenticate with the operator
   service account (`keycloak-admin`).
-- kind secrets are committed placeholders (`change-me-*`) by design.
+- kind secrets are generated per cluster and never committed (CI rejects a `change-me-*` value). The vaults are plain
+  Kubernetes Secrets, so whoever reads Secrets in the cluster reads them.
 - Spark Connect: end-user identity stops at the gateway — the server reaches
   Polaris/Kafka as the shared `spark` identity (no per-user catalog ACLs, no
   OBO). Per-team isolation = a team namespace + its own Keycloak client and

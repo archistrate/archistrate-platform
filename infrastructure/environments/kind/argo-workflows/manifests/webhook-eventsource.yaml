@@ -11,18 +11,32 @@
 #     -H "Authorization: Bearer <token>" -d '{"hello":"world"}'
 #
 # Requests without the bearer token are rejected (the route is reachable from
-# outside the cluster). kind keeps a local dev Secret; dev/prod use ESO.
+# outside the cluster). ESO reads the token from
+# argo-workflows-local-vault through the SecretStore in sso.yaml.
 # ---------------------------------------------------------------------------
 ---
-apiVersion: v1
-kind: Secret
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
 metadata:
   name: argo-events-webhook-auth
   namespace: argo-workflows-system
-type: Opaque
-stringData:
-  # LOCAL DEV token.
-  token: change-me-argo-events-webhook-token
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: argo-workflows-local
+    kind: SecretStore
+  target:
+    name: argo-events-webhook-auth
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: token
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: argo-workflows-local-vault
+        property: argo-events-webhook-token
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: EventSource

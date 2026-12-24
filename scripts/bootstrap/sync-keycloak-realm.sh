@@ -264,6 +264,17 @@ for i in $(seq 0 $((n - 1))); do
 done
 
 # --- 4) users (kind / --with-users only) --------------------------------------
+# `${NAME}` values of the realm import come from the Secret in spec.placeholders.
+resolve_placeholder() {
+  local name secret key value
+  [[ "$1" =~ ^\$\{([A-Z0-9_]+)\}$ ]] || { printf '%s' "$1"; return 0; }
+  name="${BASH_REMATCH[1]}"
+  secret="$(N="$name" yq -r '.spec.placeholders[strenv(N)].secret.name' "$REALM_FILE")"
+  key="$(N="$name" yq -r '.spec.placeholders[strenv(N)].secret.key' "$REALM_FILE")"
+  value="$(kubectl -n "$NS" get secret "$secret" -o "go-template={{ index .data \"$key\" }}" | base64 -d)"
+  [[ -n "$value" ]] || { echo "Error: placeholder $name: key $key of Secret $NS/$secret is empty." >&2; return 1; }
+  printf '%s' "$value"
+}
 n="$(yq -r '.spec.realm.users // [] | length' "$REALM_FILE")"
 if [[ "$WITH_USERS" == "1" && "$n" != "0" ]]; then
   echo "--> users"
@@ -279,7 +290,11 @@ if [[ "$WITH_USERS" == "1" && "$n" != "0" ]]; then
       ev="$(yq -r ".spec.realm.users[$i].emailVerified // \"\"" "$REALM_FILE")"; [[ -n "$ev" ]] && args+=(-s "emailVerified=$ev")
       mut create users -r "$REALM" "${args[@]}"
       pw="$(yq -r ".spec.realm.users[$i].credentials[0].value // \"\"" "$REALM_FILE")"
-      [[ -n "$pw" ]] && mut set-password -r "$REALM" --username "$user" --new-password "$pw"
+      if [[ -n "$pw" && "$DRY_RUN" == "1" ]]; then
+        echo "    [dry-run] set the password of $user"
+      elif [[ -n "$pw" ]]; then
+        kc set-password -r "$REALM" --username "$user" --new-password "$(resolve_placeholder "$pw")" >/dev/null
+      fi
       [[ "$DRY_RUN" == "1" ]] || uid="$(kc get users -r "$REALM" -q "username=$user" -q exact=true --fields id --format csv --noquotes | head -1)"
     else
       echo "    = user $user (password untouched)"

@@ -318,7 +318,7 @@ events into Workflows.
 | | kind | dev / prod |
 | --- | --- | --- |
 | Endpoint | `https://events.argo.kind.archistrate.dev/trigger` | `https://events.dev.example.com/trigger` / `https://events.example.com/trigger` |
-| Token source | local dev `Secret` `argo-events-webhook-auth` (`change-me-argo-events-webhook-token`) — **local only, public in Git** | ESO `ExternalSecret` `argo-events-webhook-auth` from AWS Secrets Manager `archistrate-<env>/argo-workflows` key `webhook-token` (synced before the EventSource) |
+| Token source | ESO `ExternalSecret` `argo-events-webhook-auth` from `argo-workflows-local-vault` (generated) | ESO `ExternalSecret` `argo-events-webhook-auth` from AWS Secrets Manager `archistrate-<env>/argo-workflows` key `webhook-token` (synced before the EventSource) |
 | Before first sync | nothing | add `webhook-token` to the AWS SM secret, or the EventSource never becomes Healthy and RollingSync stalls before networking |
 
 Further hardening when a Sensor is added:
@@ -334,8 +334,9 @@ Further hardening when a Sensor is added:
 Test (kind):
 
 ```bash
+TOKEN=$(kubectl -n argo-workflows-system get secret argo-events-webhook-auth -o jsonpath='{.data.token}' | base64 -d)
 curl -k -X POST https://events.argo.kind.archistrate.dev/trigger \
-  -H "Authorization: Bearer change-me-argo-events-webhook-token" -d '{"hello":"world"}'   # accepted
+  -H "Authorization: Bearer $TOKEN" -d '{"hello":"world"}'   # accepted
 curl -k -X POST https://events.argo.kind.archistrate.dev/trigger -d '{}'                                  # rejected
 ```
 
@@ -396,8 +397,8 @@ user gets **no access**, the same model as Argo CD (`argocd-admins` /
 | Issuer | `https://iam.kind.archistrate.dev/realms/platform` (CoreDNS rewrite in-cluster) | `https://iam.dev.example.com/realms/platform` / `https://iam.example.com/realms/platform` |
 | UI | `https://workflows.argo.kind.archistrate.dev/argo-workflows` | `https://workflows.dev.example.com/argo-workflows` / `https://workflows.example.com/argo-workflows` |
 | TLS | Let's Encrypt gateway cert, `insecureSkipVerify: false` | CA-signed, `insecureSkipVerify: false` |
-| Client secret | local dev `Secret`s (`change-me-argo-workflows-oidc-client-secret`) in both namespaces — must match | ESO from AWS Secrets Manager `archistrate-<env>/argo-workflows` key `oidc-client-secret` into **both** `argo-workflows-oidc-client` (keycloak) and `argo-server-sso` |
-| Test user | `platform-admin` / `change-me-platform-admin` (member of `argo-workflows-admins`) | federate/assign real users to `argo-workflows-admins` |
+| Client secret | ESO from `argo-workflows-local-vault` (generated) into both namespaces | ESO from AWS Secrets Manager `archistrate-<env>/argo-workflows` key `oidc-client-secret` into **both** `argo-workflows-oidc-client` (keycloak) and `argo-server-sso` |
+| Test user | `platform-admin`, generated password ([IDENTITIES.md](../../infrastructure/IDENTITIES.md)) (member of `argo-workflows-admins`) | federate/assign real users to `argo-workflows-admins` |
 
 > **Existing realms.** `KeycloakRealmImport` only **creates** a realm — it does
 > not update one that already exists. On a cluster whose `platform` realm was

@@ -19,12 +19,10 @@
 # below; apply additions to an existing realm once with kcadm
 # (platforms/keycloak/README.md "Updating an existing realm").
 #
-# SECURITY NOTE: the client `secret` is inlined here for LOCAL dev convenience.
-# In dev/prod, provision the client with the `KeycloakOIDCClient` CRD using
-# `auth.secretRef` (or a vault-injected value) so the secret never lands in Git.
-# The matching value must also be present in Argo CD's `argocd-secret` under the
-# key `oidc.keycloak.clientSecret` (see environments/kind/bootstrap/values.yaml
-# and platforms/keycloak/README.md "Argo CD SSO").
+# SECRETS: `${...}` values are filled in by the import Job from Secret
+# keycloak-realm-seed (spec.placeholders; db-secrets.yaml). Nothing secret is in
+# this file. Argo CD reads the same `argocd` client secret from
+# argocd/argocd-oidc-client; scripts/bootstrap/deploy-keycloak.sh writes both.
 # ---------------------------------------------------------------------------
 apiVersion: k8s.keycloak.org/v2beta1
 kind: KeycloakRealmImport
@@ -33,6 +31,19 @@ metadata:
   namespace: keycloak
 spec:
   keycloakCRName: keycloak
+  placeholders:
+    ARGOCD_OIDC_CLIENT_SECRET:
+      secret:
+        name: keycloak-realm-seed
+        key: argocd-oidc-client-secret
+    PLATFORM_ADMIN_PASSWORD:
+      secret:
+        name: keycloak-realm-seed
+        key: platform-admin-password
+    LIMITED_USER_PASSWORD:
+      secret:
+        name: keycloak-realm-seed
+        key: limited-user-password
   realm:
     realm: platform
     enabled: true
@@ -45,8 +56,7 @@ spec:
         publicClient: false
         standardFlowEnabled: true
         directAccessGrantsEnabled: false
-        # LOCAL DEV secret — replace via KeycloakOIDCClient/secretRef in dev/prod.
-        secret: change-me-argocd-oidc-client-secret
+        secret: ${ARGOCD_OIDC_CLIENT_SECRET}
         redirectUris:
           - "https://cd.argo.kind.archistrate.dev/auth/callback"
           - "http://cd.argo.kind.archistrate.dev/auth/callback"
@@ -285,7 +295,7 @@ spec:
           - /kafka-admins
         credentials:
           - type: password
-            value: change-me-platform-admin
+            value: ${PLATFORM_ADMIN_PASSWORD}
             temporary: false
       - username: limited-user
         enabled: true
@@ -297,5 +307,5 @@ spec:
           - /agentgateway-ui-users
         credentials:
           - type: password
-            value: change-me-limited-user
+            value: ${LIMITED_USER_PASSWORD}
             temporary: false
