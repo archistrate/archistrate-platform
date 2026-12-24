@@ -6,9 +6,10 @@
 * **Workloads:** `examples/04-registry` publishes example 02's `notes-mcp` and `notes-agent` (02 needn't run). `catalog-agent`
   finds them. It sources 02's `probe.sh`: if a later step moves that file, update `04-registry/lib.sh`.
 * `_lib/registry.sh`: `/v0/apply` answers 200 even when an entry fails, so it now checks each entry. New `scripts/test.sh` in CI.
-* **Commits of the verify session:** platform: this handoff and the §8 row. Workloads, both small:
+* **Commits of the verify session:** platform: this handoff and the §8 row. Workloads, all small:
   * `1ee6c41`: use 02's `probe_cleanup` directly, because E.3 taught it to delete the probe pod; the wrapper here was redundant.
-  * README: the answer an actor really gets when it tries to publish (next section).
+  * `9662cfa`, README: the answer an actor really gets when it tries to publish (next section).
+  * `c03a635`: silence a shellcheck false positive in `registry_test.sh` that only CI's version reports.
 * The rebase conflicted only where E.3 added its own entries (§8, namespaces, watch list, grants, READMEs, AGENTS.md); both sides kept.
 
 ## How it was verified (Mac, arm64, Argo CD, the shared OpenAI model, a person's device-flow sign-in for deploy and teardown)
