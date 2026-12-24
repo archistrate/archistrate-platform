@@ -19,9 +19,9 @@ images:
     role: server
     source: "docker.io/apache/polaris"
     tag: "1.8.0"
-    digest: ""
+    digest: "sha256:347615e736cab2c9be0d8c464552ac930be4755302bb0aeb745216bbae99ba5b"
   - name: polaris-admin-tool
     role: bootstrap
     source: "docker.io/apache/polaris-admin-tool"
     tag: "1.8.0"
-    digest: ""
+    digest: "sha256:34dde19bb321aef5925a14ba90b69e26e982a5dcbda76a9d0cfc1aac1534ba4e"

@@ -38,14 +38,14 @@ images:
     role: dashboards
     source: "docker.io/opensearchproject/opensearch-dashboards"
     tag: "3.9.0"
-    digest: ""
+    digest: "sha256:46c649e9c4412a56f49bd052c2ca458a2a4933e1706a1843b832b0806e3885dc"
   - name: busybox
     role: init-helper
     source: "docker.io/library/busybox"
     tag: "1.37.0"
-    digest: ""
+    digest: "sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028"
   - name: python
     role: config-job
     source: "docker.io/library/python"
     tag: "3.13-slim"
-    digest: ""
+    digest: "sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"

@@ -27,39 +27,39 @@ images:
     role: operator
     source: "quay.io/prometheus-operator/prometheus-operator"
     tag: "v0.95.2"
-    digest: ""
+    digest: "sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
   - name: prometheus-config-reloader
     role: operator
     source: "quay.io/prometheus-operator/prometheus-config-reloader"
     tag: "v0.95.2"
-    digest: ""
+    digest: "sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
   - name: prometheus
     role: prometheus
     source: "quay.io/prometheus/prometheus"
     tag: "v3.16.0-distroless"
-    digest: ""
+    digest: "sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
   - name: alertmanager
     role: alertmanager
     source: "quay.io/prometheus/alertmanager"
     tag: "v0.35.0"
-    digest: ""
+    digest: "sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
   - name: grafana
     role: grafana
     source: "docker.io/grafana/grafana"
     tag: "13.3.1-distroless"
-    digest: ""
+    digest: "sha256:54e297ac67e2b72572f926892f4e06074dc4f79f2a56ed9a9ca9a88a46f28733"
   - name: k8s-sidecar
     role: grafana
     source: "quay.io/kiwigrid/k8s-sidecar"
     tag: "2.14.3"
-    digest: ""
+    digest: "sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880"
   - name: kube-state-metrics
     role: exporter
     source: "registry.k8s.io/kube-state-metrics/kube-state-metrics"
     tag: "v2.20.0"
-    digest: ""
+    digest: "sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
   - name: node-exporter
     role: exporter
     source: "quay.io/prometheus/node-exporter"
     tag: "v1.12.1-distroless"
-    digest: ""
+    digest: "sha256:8c9bac11973b94b59be88d6e11fee4429aa743c8846cdc75d65b18db33f6a106"

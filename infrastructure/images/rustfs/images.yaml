@@ -17,9 +17,9 @@ images:
     role: object-store
     source: "docker.io/rustfs/rustfs"
     tag: "1.0.7"
-    digest: ""
+    digest: "sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"
   - name: rc
     role: iam-provisioning
     source: "docker.io/rustfs/rc"
     tag: "v0.1.38"
-    digest: ""
+    digest: "sha256:3c080aff53f0d3b06554fd08711d05c80be40bd7e56001874d7df5e18d5ec88a"

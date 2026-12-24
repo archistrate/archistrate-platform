@@ -30,7 +30,7 @@ images:
     role: operator
     source: "docker.io/apache/spark-kubernetes-operator"
     tag: "1.0.0"
-    digest: ""
+    digest: "sha256:349da72f95c2b7d1882729106f7b4a659803a8b6e8fd9be35ee3b8544ba7616b"
   - name: spark
     role: runtime
     source: "docker.io/apache/spark"

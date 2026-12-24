@@ -22,4 +22,4 @@ images:
     source: "ghcr.io/agentregistry-dev/agentregistry/server"
     tag: "v0.4.0"
     # Mirrored to: <registry.target>/images/agentregistry-server:<tag>
-    digest: ""
+    digest: "sha256:a2f69bd36fcdb8000d9a72fd6eef88f0c4aebc17ff3c55ea3ed174ae0bb12e3c"

@@ -14,4 +14,4 @@ images:
     source: "quay.io/keycloak/keycloak-operator"
     tag: "26.7.3"
     # Mirrored to: <registry.target>/images/keycloak-operator:<tag>
-    digest: ""
+    digest: "sha256:3172bf49511c60ca59df3a9d93945415ed35d2af51a775a0d723d766d0437d5c"
