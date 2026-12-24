@@ -5,7 +5,9 @@
   `kind-argo-workflows-approval-gates`): namespace `ex-08-approval-gate-workflows`, approver SSO account, two admission policies, quota.
   Agent namespace `ex-08-approval-gate`. `WorkflowTemplate` in the `examples` AppProject.
 * **Workloads:** agent → agentgateway → `approval-mcp` (Rust, one tool) → workflow notify / approval (30 min) / publish; ntfy inside the example.
-* **Fixes of the verify session:** one, in workloads: the route `approval-mcp-actors` syncs after its policy (wave 2). The image is the build's.
+* **Fix of the verify session:** the route `approval-mcp-actors` syncs after its policy (wave 2). Merged as #187 and archistrate/archistrate-workloads#26.
+* **Then the form** (`se3/E.8-approval-form`; platform docs only): the owner sent the preselected `reject` twice, unread. Now the field is
+  `approve-or-reject` and starts with `choose`. New image; `verify.sh` **53/53**, one check more; the owner approved with the new form.
 
 ## How it was verified (Mac, arm64, Argo CD, real Keycloak, kagent 1.0.0, Substrate and model)
 * **`helm upgrade argocd`** (revision 11) added only `WorkflowTemplate`; no Argo CD pod was replaced. Both policies refuse in the gate's namespace only.
@@ -18,12 +20,11 @@
 * Argo's archive has the finished requests, for 5 days. One still waiting at teardown is deleted and not archived.
 
 ## Open issues
-* **Approvers overlook the choice.** The form starts with `reject` and doesn't ask for a choice; the owner sent it unchanged twice. It fails safe. A neutral
-  first value (`choose`) would show that a choice is needed, but changes ADR 0011 decision 4: the owner decides.
+* **Argo's form has no buttons.** Sent on `choose`, the request ends unpublished and the agent must ask again. The hub's page (5.3) gets two buttons.
 * **"The same request" means the same words.** The model sometimes adds a period or copies an instruction into the text. That is a new request, which again needs a person.
 * **`02-mcp-actor-jwt` and `03-per-user-tools` have the same sync-wave gap** (route and policy both in wave 1): for a moment, any user of the realm could pass. Not fixed here.
-* Any `helm upgrade argocd` from a branch without E.8 removes `WorkflowTemplate` again.
+* **After a merge, refresh the root app until it shows the new commit, then turn its sync on.** After #187 it first synced the old `main` it had cached,
+  and deleted the new gate app and its namespace for some seconds. They were empty; an app with data would lose it.
 
 ## Next action
-**Owner:** merge the platform PR, then turn the root's sync back on **right away** (four apps track the branch). Expect 162/162. Then the workloads PR.
-`kubectl -n argocd patch app kind-applicationsets --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'`
+None. E.9 is next in Phase E.

@@ -247,8 +247,10 @@ parameters and the form of the name. Then, in the application's `WorkflowTemplat
 
 - **Set a default that doesn't approve.** A `suspend` with a `duration` ends by *resuming*, so silence must yield
   another value than the approving one. Make the decision a `supplied` output with `default: no-answer`.
-- **Give the suspend step one input with the same name,** with an `enum` and the rejection as its default. The UI
-  sends every input back as an output, so a second input breaks the form.
+- **Give the suspend step one input with the same name,** with an `enum`. The UI sends every input back as an output, so
+  a second input breaks the form.
+- **Make the choice obvious.** The form is a dropdown, and the parameter's name is its only label: name it
+  `approve-or-reject`, and make `choose` its default. Approvers send a preselected answer without noticing.
 - **Quote both sides of `when`:** unquoted, `no-answer == approve` is a subtraction, and the workflow ends with an error.
 - **Check the approval again in the gated step:** the decision, and the labels `workflows.argoproj.io/action`
   (`Resume`), `/actor` and `/actor-preferred-username`.

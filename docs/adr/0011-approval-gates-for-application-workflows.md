@@ -43,7 +43,8 @@ namespaces, which nobody may), and an application would decide itself who approv
 3. **One approver account per gate,** `argo-workflows-sso-<gate>-approver` in `argo-workflows-system`, chosen by a realm
    role that only approvers have. Its Role covers this namespace: read, update and patch workflows. No create, no delete.
 4. **Silence is a rejection.** The decision is a supplied output of the suspend step. Its default isn't the approving
-   value, and the form preselects the rejection.
+   value. The form preselects neither answer: it starts with `choose`, which counts as a rejection too (changed
+   2026-12-24; it used to preselect the rejection, see Verification).
 5. **The gated step checks for itself** that the decision is an approval and that argo-server's labels name a signed-in
    person. It also makes its action happen once per request.
 6. **A quota on stored workflows** bounds what a flood of requests can do to the approvers.
@@ -55,6 +56,8 @@ kind only: dev and prod have no application gate yet.
 * A new gate is a platform PR: a namespace, an account, a Role, two policies, a quota. The policies name the template and
   its parameters, so an application that changes those needs a platform PR too. That is intended: it changes what a
   person is asked to approve.
+* An approver uses their own Keycloak account, and an administrator adds it to the approvers' group beforehand. The
+  notification has the link, never credentials.
 * The approvers need the link. The UI doesn't list the requests, and the application sends the notification.
 * The RESUME button above the graph sends no decision, so it never approves. The approver uses the step's own button.
 * A user in several groups gets one account. The approver's precedence (2) is above the admin's (1), so an Argo Workflows
@@ -74,8 +77,10 @@ a timeout (2 minutes instead of 30), a forged decision, and 26 refused variants 
 removed, the forged workflow ran its gated step. Argo's archive had the decisions.
 
 On the kind cluster (2026-12-24, arm64, Argo CD, kagent, Substrate and a real model): 52 checks, with the full 30 minutes.
-The owner also decided in a browser. Two of three requests ended as rejected, because the form starts with the rejection
-and doesn't ask for a choice. That is the safe side of decision 4, and its price.
+The owner also decided in a browser. Two of three requests ended as rejected, because the form preselected the rejection
+and he sent it unchanged. So the field is now called `approve-or-reject` and starts with `choose`. Argo's form can't do
+more: it has no buttons and no required fields, and shows the request only behind a question mark. The HITL hub's page
+(5.3) will.
 
 ## References
 * [platforms/argo-workflows/README.md](../../platforms/argo-workflows/README.md#approval-gates-of-applications)
