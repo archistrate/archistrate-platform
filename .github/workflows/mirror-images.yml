@@ -48,6 +48,11 @@ concurrency:
 
 jobs:
   mirror:
+    # Merging a digest PR changes infrastructure/images/** too. Builds aren't
+    # reproducible, so building again would open the next digest PR, forever.
+    if: >-
+      github.event_name != 'push' ||
+      !startsWith(github.event.head_commit.message, 'chore(images): update ')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
