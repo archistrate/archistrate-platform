@@ -20,6 +20,7 @@ each one is drafted for approval before the build step that depends on it.
 | [0008](0008-kagent-agents-in-application-namespaces.md) | Run kagent Agents in application namespaces | Proposed |
 | [0009](0009-clickhouse-product-design.md) | ClickHouse product design | Accepted |
 | [0010](0010-data-plane-grants-for-application-namespaces.md) | Data-plane grants for application namespaces | Accepted |
+| [0011](0011-approval-gates-for-application-workflows.md) | Approval gates for application workflows | Accepted |
 
 ## Template
 

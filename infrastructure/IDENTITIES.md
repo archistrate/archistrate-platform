@@ -69,6 +69,7 @@ product only checks a different group or role in the token.
 | --- | --- | --- | --- |
 | Argo CD (`https://cd.argo.kind.archistrate.dev`, "LOG IN VIA KEYCLOAK") | `argocd-admins` (admin) or `argocd-viewers` (read-only) | signs in but sees **nothing** (`policy.default: ""`) | — |
 | Argo Workflows (`https://workflows.argo.kind.archistrate.dev`) | `argo-workflows-admins` (admin) or `argo-workflows-viewers` (read-only) | **no access**: no SSO ServiceAccount matches, every request is denied | — |
+| An approval gate in Argo Workflows (kind: `ex-08-approval-gate`, while the example is deployed) | `ex-08-approval-gate-approvers` | can't see or decide its requests | use a separate user: an `argo-workflows-admins` member loses the admin view while in this group. The UI's list doesn't show the requests; open the link in the notification |
 | kagent (`https://kagent.kind.archistrate.dev`) | `kagent-users` | denied by oauth2-proxy | — |
 | agentgateway UI (`https://agentgateway.kind.archistrate.dev`) | `agentgateway-ui-users` | denied by oauth2-proxy | — |
 | OpenSearch Dashboards (`https://opensearch.kind.archistrate.dev`) | `opensearch-admins` (all access) or `opensearch-users` (read-only) | no OpenSearch role, so no data | — |

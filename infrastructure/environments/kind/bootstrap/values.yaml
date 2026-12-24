@@ -176,6 +176,8 @@ additionalProjects:
       - {group: argoproj.io, kind: EventBus}
       - {group: argoproj.io, kind: EventSource}
       - {group: argoproj.io, kind: Sensor}
+      # The steps of an approval gate (ADR 0011). Not Workflow: nothing in Git starts one.
+      - {group: argoproj.io, kind: WorkflowTemplate}
       # Scraped only when labelled release: kube-prometheus-stack.
       - {group: monitoring.coreos.com, kind: PodMonitor}
 

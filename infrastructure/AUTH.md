@@ -151,7 +151,7 @@ redirect to Keycloak and authorize on the same realm groups/roles.
 | **Argo CD** break-glass | Human → argocd-server | Local `admin` password | `argocd-initial-admin-secret` (generated) | Built-in admin | — |
 | **Argo CD** → Git | repo-server → GitHub | HTTPS token | Repo credential Secret created by `deploy-argo-cd.sh` from `ARGOCD_REPO_TOKEN` | GitHub token scope | — |
 | **Argo CD** → cluster | application-controller → K8s API | ServiceAccount token | K8s | Per-product namespaced `Role` (prereq `argocd-rbac.yaml`) + narrow bootstrap `ClusterRole` + **AppProjects** | — |
-| **Argo Workflows** (UI/API) | Human → argo-server | OIDC auth code (native SSO) **or** `client` mode (K8s bearer token, break-glass) | `argo-server-sso` (inline on kind; ESO `archistrate-<env>/argo-workflows` `oidc-client-secret`) | `rbac-rule` annotations on ServiceAccounts: realm role `argo-workflows-admin` → admin SA; `argo-workflows-viewer` → read-only SA; everyone else → **no access** (no SA matches) | `argo-workflows` (STANDARD, `microprofile-jwt`) |
+| **Argo Workflows** (UI/API) | Human → argo-server | OIDC auth code (native SSO) **or** `client` mode (K8s bearer token, break-glass) | `argo-server-sso` (inline on kind; ESO `archistrate-<env>/argo-workflows` `oidc-client-secret`) | `rbac-rule` annotations on ServiceAccounts: realm role `argo-workflows-admin` → admin SA; `argo-workflows-viewer` → read-only SA; a gate's approver role → that gate's approver SA (§3.2); everyone else → **no access** (no SA matches) | `argo-workflows` (STANDARD, `microprofile-jwt`) |
 | **Argo Workflows** → S3 (dev/prod) | controller/server → S3 | **EKS Pod Identity** (`useSDKCreds: true`) | Terraform `pod-identity-role` associations | IAM policy on the bucket | — |
 | **Argo Events** webhook | External caller → `events.<host>/trigger` | Static **bearer token** (`authSecret`) | `argo-events-webhook-auth` (inline on kind; AWS SM `webhook-token`) | Possession of token | — |
 | **kagent** (UI) | Human → oauth2-proxy → kagent UI | OIDC auth code at **oauth2-proxy** | `kagent-oauth2-proxy` via ESO (`kagent-local-vault` → AWS SM `archistrate-<env>/kagent`) | Proxy `allowed-group: kagent-user` (group `kagent-users`); **NetworkPolicy**: UI reachable only from oauth2-proxy | `kagent` (STANDARD, `microprofile-jwt`) |
@@ -350,7 +350,13 @@ sequenceDiagram
 | AuthZ | `argo-workflows-sso-admin` (`'argo-workflows-admin' in groups`, precedence 1) / `argo-workflows-sso-readonly` (`'argo-workflows-viewer' in groups`, precedence 0); no match → denied. + RoleBindings | [kind/argo-workflows/manifests/sso.yaml](environments/kind/argo-workflows/manifests/sso.yaml) |
 | Client | `argo-workflows` (STANDARD) | [kind/argo-workflows/manifests/keycloak-client.yaml](environments/kind/argo-workflows/manifests/keycloak-client.yaml) |
 | Realm | role `argo-workflows-admin`, group `argo-workflows-admins`, `scopeMappings` | realm-import.yaml |
-| Break-glass | `client` mode: paste a K8s bearer token | values |
+| Approvers of an application's gate (kind) | A realm role per gate, matched by `argo-workflows-sso-<gate>-approver` (precedence 2) → read and update workflows in the gate's own namespace only. First one: `ex-08-approval-gate-approver` ([ADR 0011](../docs/adr/0011-approval-gates-for-application-workflows.md)) | [kind/argo-workflows/manifests/approval-gates.yaml](environments/kind/argo-workflows/manifests/approval-gates.yaml) |
+| What may run and who may resume in a gate (kind) | `ValidatingAdmissionPolicy` `<gate>-submit` (one template, its parameters, no status, no labels) and `<gate>-decide` (only the controller and the approver account may update). RBAC alone isn't enough: whoever may create a Workflow could create it already approved | same file |
+| Break-glass | `client` mode: paste a K8s bearer token. In a gate it opens nothing more: the policies apply to every caller | values |
+
+The approver's name is argo-server's: on a resume it writes username, user id and action
+from the verified login into the workflow's labels. A session lasts 10 hours with the
+roles it started with, so taking a role away doesn't end an open one.
 
 ### 3.3 oauth2-proxy in front of the app — kagent and agentgateway UI
 
@@ -840,7 +846,7 @@ sequenceDiagram
 | | Setting | File |
 | --- | --- | --- |
 | Identity | Actor JWT per actor (substrate). `actorJwt: {audiences: [opensearch], expirationSeconds: 900}` on each RemoteMCPServer; all actorJwt servers on one origin must use identical settings (one token per origin and header) | [kind/opensearch/manifests/kagent-rag.yaml](environments/kind/opensearch/manifests/kagent-rag.yaml) |
-| Trust | `Bundle substrate-ca-bundle` (substrate tier) → namespaces labelled `platform.archistrate.dev/substrate-trust-bundle=true` (`opensearch`, `agentregistry`, `ex-02-mcp-actor-jwt`). The source ConfigMap is published by the substrate bootstrap Job | [kind/substrate/manifests/trust-bundle.yaml](environments/kind/substrate/manifests/trust-bundle.yaml) |
+| Trust | `Bundle substrate-ca-bundle` (substrate tier) → namespaces labelled `platform.archistrate.dev/substrate-trust-bundle=true` (`opensearch`, `agentregistry`, `ex-02-mcp-actor-jwt`, `ex-08-approval-gate-workflows`). The source ConfigMap is published by the substrate bootstrap Job | [kind/substrate/manifests/trust-bundle.yaml](environments/kind/substrate/manifests/trust-bundle.yaml) |
 | Routes + authz | `HTTPRoute opensearch-mcp-actors` (`/mcp/actors/opensearch{,-ml}`), `AgentgatewayBackend substrate-idp` (TLS, SNI/SAN `idp.ate-system.svc`), `AgentgatewayPolicy opensearch-mcp-actors` (route-level JWT **replaces** the Gateway's Keycloak policy; CEL atespace check). Keycloak callers keep `/mcp/opensearch{,-ml}` | [kind/opensearch/manifests/agentgateway-mcp.yaml](environments/kind/opensearch/manifests/agentgateway-mcp.yaml) |
 | OpenSearch | `openid_substrate_actor_auth_domain` (order 4); `platform_rag_read` users `actor/kagent/*`; keys from `http://agentgateway…:8080/substrate-idp/openid/v1/jwks` (route `substrate-idp-jwks`; agentgateway does the TLS), so no CA file and no startup ordering | [kind/opensearch/manifests/security/securityconfig.yaml](environments/kind/opensearch/manifests/security/securityconfig.yaml), [cluster-values.yaml](environments/kind/opensearch/cluster-values.yaml) |
 | MCP server | no own credentials; `OPENSEARCH_DYNAMIC_CONNECTION=false` so callers can't redirect the forwarded token | [kind/opensearch/manifests/mcp-server.yaml](environments/kind/opensearch/manifests/mcp-server.yaml) |

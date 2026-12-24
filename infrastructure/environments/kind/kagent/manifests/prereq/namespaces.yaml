@@ -127,3 +127,16 @@ metadata:
     platform.archistrate.dev/agent-namespace: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
+---
+# archistrate-workloads examples/08-approval-gate (Phase E): the Agent only. Its workflows
+# run in ex-08-approval-gate-workflows, which kagent doesn't watch
+# (argo-workflows/manifests/approval-gates.yaml, ADR 0011).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ex-08-approval-gate
+  labels:
+    kubernetes.io/metadata.name: ex-08-approval-gate
+    platform.archistrate.dev/agent-namespace: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

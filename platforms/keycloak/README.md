@@ -301,7 +301,9 @@ user's effective **realm roles**. The realm import adds the realm-level pieces
 Argo Workflows needs: realm role `argo-workflows-admin` (group
 `argo-workflows-admins`; kind also adds the seeded `platform-admin` user to
 it) and `argo-workflows-viewer` (group `argo-workflows-viewers`). Users with
-neither role get no access. The realm's built-in default client scopes are
+neither role get no access. An application's approval gate adds a role of its own (kind:
+`ex-08-approval-gate-approver`, created by that example's `deploy.sh`, not in the realm
+import). The realm's built-in default client scopes are
 still **not** overridden.
 Because `KeycloakRealmImport` only creates realms, an already-imported realm
 gets them from `scripts/bootstrap/sync-keycloak-realm.sh <env>` — see

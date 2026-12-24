@@ -9,6 +9,7 @@
 #   - argo-workflows (controller + server + CRDs)   — wave 1
 #   - keycloak-client + sso (Keycloak OIDC client in `keycloak`; argo-server
 #     SSO Secret + SSO-RBAC ServiceAccounts)       — wave 0
+#   - approval-gates (applications' gates, ADR 0011) — wave 0
 #   - eventbus                                      — wave 1
 #   - webhook-eventsource (needs the EventBus)      — wave 2
 #   - networking (HTTPRoutes; needs all backends)   — wave 3
@@ -133,6 +134,19 @@ spec:
             type: path
             path: infrastructure/environments/kind/argo-workflows/manifests
             directoryInclude: sso.yaml
+          # Namespaces, approvers and admission policies of applications' approval gates
+          # (ADR 0011). The policies come before the controller could run anything there.
+          - name: kind-argo-workflows-approval-gates
+            namespace: argo-workflows-system
+            wave: "0"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/argo-workflows/manifests
+            directoryInclude: approval-gates.yaml
           - name: kind-argo-workflows-eventbus
             namespace: argo-workflows-system
             wave: "1"

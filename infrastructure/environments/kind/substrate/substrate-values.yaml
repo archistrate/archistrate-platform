@@ -144,6 +144,9 @@ credentialProvider:
     - atespace: ex-07-ambient-agent
       allowedNamespaces:
         - kagent
+    - atespace: ex-08-approval-gate
+      allowedNamespaces:
+        - kagent
     # For solo.io book lab
     - atespace: book-workbench 
       allowedNamespaces:

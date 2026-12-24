@@ -1,0 +1,221 @@
+# ---------------------------------------------------------------------------
+# Approval gates of applications (ADR 0011, kind).
+#
+# A gate is a namespace in which an application's workflows wait for a person. The
+# controller runs workflows in every namespace, and the application owns its
+# WorkflowTemplate. What it can't own is here, because whoever owns it decides who may
+# approve:
+#   * the namespace. kagent must not watch it: in an agent namespace, kagent's bundled
+#     tool server may do everything, so any agent with its tools could approve;
+#   * the approver's ServiceAccount. argo-server looks for SSO accounts only in its own
+#     namespace, and gives each user ONE of them (the highest precedence that matches);
+#   * the admission policies. RBAC isn't enough: a Workflow has no status subresource, so
+#     whoever may create one could create it with its approval step already done.
+#
+# argo-server runs with --namespaced, so the UI's list doesn't show these workflows. Their
+# own page does, and so does resuming: /argo-workflows/workflows/<namespace>/<name>.
+# ---------------------------------------------------------------------------
+# archistrate-workloads examples/08-approval-gate (Phase E): publish-notice.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ex-08-approval-gate-workflows
+  labels:
+    kubernetes.io/metadata.name: ex-08-approval-gate-workflows
+    # The example's tool server is behind agentgateway, for actors (kagent README §3).
+    platform.archistrate.dev/substrate-trust-bundle: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+# Argo CD's own rights here cover RBAC only; the quota below needs this.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-appcontroller-quota
+  namespace: ex-08-approval-gate-workflows
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["resourcequotas"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-appcontroller-quota
+  namespace: ex-08-approval-gate-workflows
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-appcontroller-quota
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd
+---
+# Stored workflows, finished ones included (they stay for a day): a flood of requests
+# must not bury the approvers.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: workflows
+  namespace: ex-08-approval-gate-workflows
+spec:
+  hard:
+    count/workflows.argoproj.io: "50"
+---
+# Who may approve: people with the realm role ex-08-approval-gate-approver. Precedence 2 is
+# above the admin's (sso.yaml), so an Argo Workflows admin who gets this role loses the
+# admin's rights in the UI while they have it. Use a separate user.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argo-workflows-sso-ex-08-approver
+  namespace: argo-workflows-system
+  annotations:
+    workflows.argoproj.io/rbac-rule: "'ex-08-approval-gate-approver' in (get($env, 'groups') ?? [])"
+    workflows.argoproj.io/rbac-rule-precedence: "2"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argo-workflows-sso-ex-08-approver.service-account-token
+  namespace: argo-workflows-system
+  annotations:
+    kubernetes.io/service-account.name: argo-workflows-sso-ex-08-approver
+type: kubernetes.io/service-account-token
+---
+# Resume, set and stop are updates or patches of the workflow. No create, no delete.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: workflow-approver
+  namespace: ex-08-approval-gate-workflows
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["workflows"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["workflowtemplates"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: workflow-approver
+  namespace: ex-08-approval-gate-workflows
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: workflow-approver
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sso-ex-08-approver
+    namespace: argo-workflows-system
+---
+# What may be submitted, whoever submits it: the one template with its two parameters.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ex-08-approval-gate-submit
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["argoproj.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE"]
+        resources: ["workflows"]
+  variables:
+    - name: parameters
+      expression: >-
+        has(object.spec.arguments) && has(object.spec.arguments.parameters)
+        ? object.spec.arguments.parameters : []
+  validations:
+    # Argo keeps the state of every step in here, also of the approval.
+    - expression: "!has(object.status)"
+      message: "a new workflow must not have a status"
+    - expression: >-
+        has(object.spec.workflowTemplateRef)
+        && object.spec.workflowTemplateRef.all(k, k == 'name')
+        && object.spec.workflowTemplateRef.name == 'publish-notice'
+        && object.spec.all(k, k in ['workflowTemplateRef', 'arguments'])
+      message: "only the WorkflowTemplate publish-notice may run here, without other spec fields"
+    - expression: >-
+        has(object.spec.arguments)
+        && object.spec.arguments.all(k, k == 'parameters')
+        && variables.parameters.size() == 2
+        && ['title', 'text'].all(n, variables.parameters.exists_one(p, p.name == n))
+        && variables.parameters.all(p, p.all(k, k in ['name', 'value']))
+      message: "exactly the parameters title and text are allowed, each with a value"
+    # Argo expands {{...}}, also in the value of a parameter.
+    - expression: >-
+        variables.parameters.all(p, has(p.value) && type(p.value) == string
+        && p.value.size() > 0 && p.value.size() <= (p.name == 'title' ? 80 : 500)
+        && !p.value.contains('{{') && !p.value.contains('}}'))
+      message: "title (up to 80 characters) and text (up to 500) must be strings without {{ or }}"
+    - expression: >-
+        !has(object.metadata.generateName) && object.metadata.name.matches('^notice-[0-9a-f]{20}$')
+      message: "the name must be the id of the request"
+    # argo-server writes the approver's name into labels. Nobody may bring their own.
+    - expression: >-
+        !has(object.metadata.labels) && !has(object.metadata.finalizers) && !has(object.metadata.ownerReferences)
+        && (!has(object.metadata.annotations)
+        || object.metadata.annotations.all(k, k == 'examples.platform.archistrate.dev/requested-by'))
+      message: "labels, finalizers, owners and other annotations are not allowed"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ex-08-approval-gate-submit
+spec:
+  policyName: ex-08-approval-gate-submit
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ex-08-approval-gate-workflows
+---
+# Who may change a workflow, and so resume it: the controller, and argo-server on behalf
+# of an approver. Not argo-server's own account, and no administrator. What was asked for
+# never changes after that.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ex-08-approval-gate-decide
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["argoproj.io"]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["workflows"]
+  validations:
+    - expression: >-
+        request.userInfo.username in [
+        'system:serviceaccount:argo-workflows-system:argo-workflows-workflow-controller',
+        'system:serviceaccount:argo-workflows-system:argo-workflows-sso-ex-08-approver']
+      message: "only the workflow controller and a signed-in approver may change a workflow here"
+    - expression: >-
+        object.spec.workflowTemplateRef == oldObject.spec.workflowTemplateRef
+        && object.spec.arguments == oldObject.spec.arguments
+      message: "the template and the parameters of a request can't change"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ex-08-approval-gate-decide
+spec:
+  policyName: ex-08-approval-gate-decide
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ex-08-approval-gate-workflows

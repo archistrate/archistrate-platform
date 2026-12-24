@@ -171,8 +171,8 @@ or session references them. A session left behind keeps its suspended actor,
 template and tag until `config.sessions.idleTtl` (3 days on kind). The
 namespace and its empty atespace stay. Today's agent namespaces:
 `ex-01-hello-agent`, `ex-02-mcp-actor-jwt`, `ex-03-per-user-tools`,
-`ex-04-registry`, `ex-05-edge-exposure`, `ex-06-egress-and-secrets` and
-`ex-07-ambient-agent`
+`ex-04-registry`, `ex-05-edge-exposure`, `ex-06-egress-and-secrets`,
+`ex-07-ambient-agent` and `ex-08-approval-gate`
 (archistrate-workloads examples, kind only; the `kind` AppProject lists `ex-*`
 so the chart can render its Roles there). Step 1.4b
 generates them from tenant grants.
@@ -181,7 +181,10 @@ Consequences to know:
 
 - The chart also renders `kagent-tools-cluster-admin-role` (all verbs on all
   namespaced kinds) into every watched namespace, as it does for `kagent`.
-  The bundled tools MCP server can act inside agent namespaces.
+  The bundled tools MCP server can act inside agent namespaces. So anything that must be
+  safe from other agents, such as a workflow that waits for a person's approval, belongs
+  in a namespace that kagent doesn't watch
+  ([ADR 0011](../../docs/adr/0011-approval-gates-for-application-workflows.md)).
 - kagent 1.0's user authorizer is the default `NoopAuthorizer`: any caller
   that passes SSO (`kagent-user`) may invoke any Agent in any watched
   namespace. Restricting that is Pattern B below. A machine that should start

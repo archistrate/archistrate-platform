@@ -25,6 +25,7 @@ same ApplicationSet) for robustness and exposure:
 - **`storage.yaml`** (wave `0`) — a dedicated `StorageClass` + 3 local PVs backing JetStream.
 - **`keycloak-client.yaml`** (wave `0`, lands in `keycloak`) — the product-owned Keycloak `KeycloakOIDCClient` (`argo-workflows`) + its client secret.
 - **`sso.yaml`** (wave `0`) — the `argo-server-sso` credentials Secret + the SSO-RBAC ServiceAccounts (admin / read-only). See [SSO (Keycloak OIDC)](#sso-keycloak-oidc).
+- **`approval-gates.yaml`** (wave `0`) — the approval gates of applications: namespace, approver, admission policies. See [Approval gates of applications](#approval-gates-of-applications).
 - **`eventbus.yaml`** (wave `1`) — a JetStream `EventBus` (`default`, 3 replicas) + a `PodDisruptionBudget` (minAvailable 2).
 - **`webhook-eventsource.yaml`** (wave `2`) — the `webhook` `EventSource` (bearer-token protected) + its auth Secret. See [Webhook EventSource & security](#webhook-eventsource--security).
 - **`networking.yaml`** (wave `3`) — kgateway `HTTPRoute`s (Workflows UI with `/argo-workflows` prefix strip, Events webhook, root + HTTP→HTTPS redirects) and a kgateway `TrafficPolicy` disabling timeouts on the long-lived UI stream.
@@ -89,6 +90,7 @@ infrastructure/
 │       ├── storage.yaml                              # JetStream StorageClass + 3 local PVs (wave 0)
 │       ├── keycloak-client.yaml                      # KeycloakOIDCClient argo-workflows + secret (wave 0, ns keycloak)
 │       ├── sso.yaml                                  # argo-server-sso + SSO-RBAC ServiceAccounts (wave 0)
+│       ├── approval-gates.yaml                       # applications' approval gates (wave 0, ADR 0011)
 │       ├── eventbus.yaml                             # JetStream EventBus + PodDisruptionBudget (wave 1)
 │       ├── webhook-eventsource.yaml                  # webhook EventSource + bearer-token Secret (wave 2)
 │       └── networking.yaml                           # kgateway HTTPRoutes + TrafficPolicy (wave 3)
@@ -230,6 +232,36 @@ archistrate-workloads `examples/07-ambient-agent`. What it had to work around in
 - Argo CD has a health check for `EventBus` only: an Application stays Healthy while its
   `EventSource` or `Sensor` is broken. Check their `status.conditions`.
 
+### Approval gates of applications
+
+An application's workflow can wait for a person before it acts
+([ADR 0011](../../docs/adr/0011-approval-gates-for-application-workflows.md), kind only). The gate is
+a namespace of its own, and
+[`manifests/approval-gates.yaml`](../../infrastructure/environments/kind/argo-workflows/manifests/approval-gates.yaml)
+(Application `kind-argo-workflows-approval-gates`) holds what the application must not own:
+the namespace, the approver's SSO account and Role, a quota, and two admission policies. First user:
+archistrate-workloads `examples/08-approval-gate`.
+
+To add one, copy its block in that file and change the namespace, the realm role, the template's name, its
+parameters and the form of the name. Then, in the application's `WorkflowTemplate`:
+
+- **Set a default that doesn't approve.** A `suspend` with a `duration` ends by *resuming*, so silence must yield
+  another value than the approving one. Make the decision a `supplied` output with `default: no-answer`.
+- **Give the suspend step one input with the same name,** with an `enum` and the rejection as its default. The UI
+  sends every input back as an output, so a second input breaks the form.
+- **Quote both sides of `when`:** unquoted, `no-answer == approve` is a subtraction, and the workflow ends with an error.
+- **Check the approval again in the gated step:** the decision, and the labels `workflows.argoproj.io/action`
+  (`Resume`), `/actor` and `/actor-preferred-username`.
+- **Turn log archiving off** (`archiveLogs: false`, also in each template's `archiveLocation`), unless its
+  ServiceAccounts have a RustFS grant.
+- **Give its ServiceAccounts `create` and `patch` on `workflowtaskresults`,** or its steps fail.
+- **Send the approvers a link:** `/argo-workflows/workflows/<namespace>/<name>`. The UI's lists show only
+  `argo-workflows-system`. In the graph they click the suspended step and its own RESUME button. The one above the
+  graph sends no decision.
+
+`argo submit` and the UI's Submit button don't work for such a namespace: with `--namespaced`, argo-server doesn't
+find its templates. The application creates the workflow through the Kubernetes API.
+
 ## Networking & exposure (kgateway)
 
 All routes attach to the shared `archistrate-gateway` (kgateway-system) on
@@ -350,8 +382,10 @@ user gets **no access**, the same model as Argo CD (`argocd-admins` /
 > `argo-workflows-system` only (the sole `controller.workflowNamespaces` entry).
 > argo-server runs with `--namespaced` (`server.extraArgs`) so the UI lists that
 > namespace instead of all namespaces, which would fail with `Permission denied,
-> you are not allowed to list workflows in namespace ""`. If more workflow
-> namespaces are added later, drop the flag and bind the SSO SAs in each one.
+> you are not allowed to list workflows in namespace ""`. The flag limits the lists,
+> not the rest: a workflow in another namespace opens and resumes through its own URL if
+> the user's SA has rights there ([Approval gates](#approval-gates-of-applications)). If users
+> should *browse* more namespaces later, drop the flag and bind the SSO SAs in each one.
 
 **Per environment.**
 
