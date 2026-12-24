@@ -70,6 +70,10 @@ tenant grants:
    that admits one Keycloak client and limits its rate (`kagent/manifests/agent-callers.yaml`). Rejected: a
    ReferenceGrant to `kagent-controller`, because the application could then route to every Agent; and a bearer token
    in the Sensor, because it expires after minutes.
+   **A schedule is such a machine too** (Step E.7b, 2026-12-23): the application raises an event on a schedule, and the
+   same client calls the same route. Rejected: kagent's `ScheduledRunService` (checked in the source of 1.0.0). Its
+   schedules are database rows outside Git. Creating one takes `kagent-user`. The controller starts the runs itself, so
+   the route's rate limit doesn't apply, and it doesn't check the creator's rights again when a schedule fires.
 
 ## Consequences
 * Agent examples get real Argo CD ownership of their Agents in `ex-*`. E.9's done-when check ("no admin-only steps

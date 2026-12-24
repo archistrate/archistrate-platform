@@ -503,6 +503,11 @@ kind only, ApplicationSet element `kind-kagent-agent-callers`):
   restart, until the session has expired. After that it is refused. So a retry never pays twice.
 - **The platform owns the route,** not the application. A ReferenceGrant to
   `kagent-controller` would let the application route to every Agent.
+- **A schedule uses the same route:** the application raises an event on a schedule
+  (07-ambient-agent has an Argo Events calendar). kagent's own schedules
+  (`ScheduledRunService`, "Schedules" in the UI) are for people. They run inside the
+  controller, past this rate limit, and go on after their creator has lost
+  `kagent-user`. Only the creator can see or delete them, and Argo CD can't.
 - **Its sessions belong to the client's service account.** Delete them with a token of
   that client: `AGENT_USER_TOKEN=... scripts/kagent/sessions-as.sh <client id> delete`.
 
