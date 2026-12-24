@@ -131,6 +131,9 @@ spec:
           - namespaceSelector:
               matchLabels:
                 kubernetes.io/metadata.name: ex-11-kafka-markets
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: ex-07-ambient-agent
         authentication:
           type: custom
           sasl: true

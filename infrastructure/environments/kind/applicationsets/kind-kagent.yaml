@@ -233,6 +233,18 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: edge-agents.yaml
+          # Machine callers of single Agents: a route, a policy and a rate limit each.
+          - name: kind-kagent-agent-callers
+            namespace: kagent-system
+            wave: "3"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: agent-callers.yaml
   template:
     metadata:
       name: kind-kagent-placeholder

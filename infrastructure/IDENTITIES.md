@@ -600,11 +600,13 @@ in its source):
 | Which tools and data may an **agent** use, whoever calls it? | Actor JWT + agentgateway route and tool policies per atespace, data-store roles (§7.4, §7.5) | in place (per namespace) |
 | Which tools and data may a **user** reach through an agent? | **User token passthrough**: `RemoteMCPServer.spec.tokenPassthrough`, so the tool receives the user's token, plus agentgateway policies on `jwt.groups` and data-store roles | verified on kind: example `kagent/opensearch-obo-agent` (Pattern A) |
 | Which **agents** may a user see and start? | kagent's pluggable `Authorizer` (design EP-1270): `list`/`get Agent` and `create Session` are checked with the Agent's namespace and name | the stock controller uses `NoopAuthorizer`, so this needs a custom build (Pattern B) or one kagent install per audience |
+| Which agent may a **machine** start? | A platform-owned agentgateway route to that Agent's A2A path, which admits one Keycloak client (`jwt.azp`) and limits its rate. The client has no `kagent-user` | in place on kind ([kagent README](../platforms/kagent/README.md#machine-callers-one-agent-one-client)) |
 
-**Not possible at the gateway.** Per-agent rules can't go on the kagent API
+**Not possible at the gateway for people.** Per-agent rules can't go on the kagent API
 route. The UI uses gRPC/Connect, `SessionService/CreateSession` carries the
 Agent in the request body, and follow-up messages name only the Session. So
-an agentgateway CEL rule can't tell which Agent a request is for.
+an agentgateway CEL rule can't tell which Agent a request is for. Machine callers
+use the A2A endpoint instead, whose path names the Agent.
 
 #### Pattern A: one agent, each user's own permissions (user token passthrough)
 

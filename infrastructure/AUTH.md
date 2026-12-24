@@ -421,6 +421,7 @@ sequenceDiagram
 | Routing | oauth2-proxy `UPSTREAM_URL`: `/` → UI, `/api/` → agentgateway, `/api/agentharnesses/` → UI (skip-auth path, no token) | [kind/kagent/values.yaml](environments/kind/kagent/values.yaml) |
 | Route + authz | `HTTPRoute kagent-controller-api` on Gateway `agentgateway`; `AgentgatewayPolicy kagent-controller-api` (CEL) | [kind/kagent/manifests/controller-gateway.yaml](environments/kind/kagent/manifests/controller-gateway.yaml) |
 | AuthN | Gateway-level `keycloak-jwt` (Strict) | [agentgateway keycloak-jwt-policy.yaml](environments/kind/agentgateway/manifests/keycloak-jwt-policy.yaml) |
+| Machine callers (kind) | One route per caller and Agent, `POST /agents/<ns>/<agent>` (kagent's A2A endpoint): CEL on the client (`jwt.azp`), no `kagent-user`, a rate limit. Same header stripping and token passthrough. First one: `ex-07-ambient-agent-waker` | [kind/kagent/manifests/agent-callers.yaml](environments/kind/kagent/manifests/agent-callers.yaml) |
 | Containment | `kagent-ui-ingress`, `kagent-controller-ingress` NetworkPolicies | [kind/kagent/manifests/networking.yaml](environments/kind/kagent/manifests/networking.yaml) |
 
 > **Remaining trust boundary:** the UI's server-side calls still reach the
@@ -752,7 +753,7 @@ sequenceDiagram
 | | Setting | File |
 | --- | --- | --- |
 | AuthN | `AgentgatewayPolicy keycloak-jwt` → Gateway `agentgateway`; `mode: Strict`; `mcp.provider: Keycloak` (MCP OAuth discovery); `audiences` unset on kind | [kind/agentgateway/manifests/keycloak-jwt-policy.yaml](environments/kind/agentgateway/manifests/keycloak-jwt-policy.yaml) |
-| AuthZ | Any valid realm token by default; per-route `AgentgatewayPolicy` CEL rules add role checks (e.g. `kagent-controller-api` requires `kagent-user`) | same, [kagent controller-gateway.yaml](environments/kind/kagent/manifests/controller-gateway.yaml) |
+| AuthZ | Any valid realm token by default; per-route `AgentgatewayPolicy` CEL rules add role checks (e.g. `kagent-controller-api` requires `kagent-user`) or admit one client (`agent-caller-*`: `jwt.azp`) | same, [kagent controller-gateway.yaml](environments/kind/kagent/manifests/controller-gateway.yaml) |
 | Own identity | `agentgateway` client (SERVICE_ACCOUNT, DIRECT_GRANT) for future egress / token exchange | [keycloak-client.yaml](environments/kind/agentgateway/manifests/keycloak-client.yaml) |
 | Admin plane | `:15000` bound on pod IP for the UI; **NetworkPolicy** `agentgateway-ui-admin` allows only oauth2-proxy | [ui.yaml](environments/kind/agentgateway/manifests/ui.yaml), [gateway.yaml](environments/kind/agentgateway/manifests/gateway.yaml) |
 

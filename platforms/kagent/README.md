@@ -171,7 +171,8 @@ or session references them. A session left behind keeps its suspended actor,
 template and tag until `config.sessions.idleTtl` (3 days on kind). The
 namespace and its empty atespace stay. Today's agent namespaces:
 `ex-01-hello-agent`, `ex-02-mcp-actor-jwt`, `ex-03-per-user-tools`,
-`ex-04-registry`, `ex-05-edge-exposure` and `ex-06-egress-and-secrets`
+`ex-04-registry`, `ex-05-edge-exposure`, `ex-06-egress-and-secrets` and
+`ex-07-ambient-agent`
 (archistrate-workloads examples, kind only; the `kind` AppProject lists `ex-*`
 so the chart can render its Roles there). Step 1.4b
 generates them from tenant grants.
@@ -183,7 +184,9 @@ Consequences to know:
   The bundled tools MCP server can act inside agent namespaces.
 - kagent 1.0's user authorizer is the default `NoopAuthorizer`: any caller
   that passes SSO (`kagent-user`) may invoke any Agent in any watched
-  namespace. Restricting that is Pattern B below.
+  namespace. Restricting that is Pattern B below. A machine that should start
+  one Agent gets its own route instead of `kagent-user`
+  ([below](#machine-callers-one-agent-one-client)).
 - Every agent namespace shares the one OpenAI key; per-actor budgets come with
   agentgateway-routed models (Phase 3).
 
@@ -481,6 +484,31 @@ The agent card (`.../.well-known/agent-card.json`) isn't published: it advertise
 the controller's own address. Example: archistrate-workloads
 `examples/05-edge-exposure`.
 
+### Machine callers: one Agent, one client
+
+A service that starts an Agent (an event, a pipeline) must not get `kagent-user`:
+that role opens every Agent. It gets a **platform-owned route to one Agent**
+([agent-callers.yaml](../../infrastructure/environments/kind/kagent/manifests/agent-callers.yaml),
+kind only, ApplicationSet element `kind-kagent-agent-callers`):
+
+- **The path names the Agent.** kagent's A2A endpoint is
+  `POST /agents/<namespace>/<agent>`. Unlike the gRPC/Connect API behind `/api`,
+  it lets agentgateway see which Agent a call is for. kagent refuses a body that
+  names another Agent, and a conversation that belongs to one.
+- **The policy admits one Keycloak client** (`jwt.azp`), a client-credentials client
+  without realm roles.
+- **A rate limit bounds the cost.** It counts requests per gateway replica, in memory.
+- **The caller sends a stable `messageId`.** kagent keys a new conversation by caller,
+  Agent and message id: a repeated send returns the first run's task, also after a
+  restart, until the session has expired. After that it is refused. So a retry never pays twice.
+- **The platform owns the route,** not the application. A ReferenceGrant to
+  `kagent-controller` would let the application route to every Agent.
+- **Its sessions belong to the client's service account.** Delete them with a token of
+  that client: `AGENT_USER_TOKEN=... scripts/kagent/sessions-as.sh <client id> delete`.
+
+To add one: a route and a policy in that file, named `agent-caller-<namespace>`.
+First user: archistrate-workloads `examples/07-ambient-agent`.
+
 The kagent vault's `OPENAI_API_KEY` is also read by the agentgateway tier for
 its OpenAI LLM-egress route (RoleBinding `external-secrets-secret-reader-agentgateway`).
 
@@ -507,7 +535,7 @@ the `kagent` and `kagent-system` namespaces are whitelisted in
  2  db-setup (Sync-hook Job: owner/readwrite logins, roles, schema)       [kagent-system]
  3  controller/UI/tools/oauth2-proxy (kagent chart)                       [kagent-system + kagent]
  3  runtime (Harness + substrate WorkerPool)                              [kagent]
- 3  networking, controller-gateway, edge-agents                           [kagent-system / kagent]
+ 3  networking, controller-gateway, edge-agents, agent-callers (kind)     [kagent-system / kagent]
 ```
 
 RollingSync gates the controller (wave 3) behind the DB identities (wave 2) and
@@ -603,6 +631,7 @@ infrastructure/
 │       ├── db-setup/                                     # overlay: DB identities Sync-hook Job
 │       ├── runtime/                                      # Harness + substrate WorkerPool
 │       ├── keycloak-client.yaml                          # kagent-owned KeycloakOIDCClient (→ keycloak ns)
+│       ├── agent-callers.yaml                            # routes for machine callers, one Agent each
 │       ├── storage.yaml                                  # kagent-db local PVs
 │       └── networking.yaml                               # HTTPRoute kagent.kind.archistrate.dev + HTTP→HTTPS
 ├── products/kagent/db-setup/                             # Job + vendored upstream setup.sql

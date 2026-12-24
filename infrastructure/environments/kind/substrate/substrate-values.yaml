@@ -141,6 +141,9 @@ credentialProvider:
       allowedNamespaces:
         - kagent
         - ex-06-egress-and-secrets
+    - atespace: ex-07-ambient-agent
+      allowedNamespaces:
+        - kagent
     # For solo.io book lab
     - atespace: book-workbench 
       allowedNamespaces:

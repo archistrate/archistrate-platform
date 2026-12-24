@@ -115,3 +115,15 @@ metadata:
     platform.archistrate.dev/agent-namespace: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
+---
+# archistrate-workloads examples/07-ambient-agent (Phase E). Its own Argo Events bus,
+# EventSource and Sensor run here too. Machine caller of its Agent: ../agent-callers.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ex-07-ambient-agent
+  labels:
+    kubernetes.io/metadata.name: ex-07-ambient-agent
+    platform.archistrate.dev/agent-namespace: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

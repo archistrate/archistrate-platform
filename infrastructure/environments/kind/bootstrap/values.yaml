@@ -171,6 +171,11 @@ additionalProjects:
       # kinds in a namespace that kafka/values.yaml (watchNamespaces) doesn't list.
       - {group: kafka.strimzi.io, kind: KafkaConnect}
       - {group: kafka.strimzi.io, kind: KafkaConnector}
+      # An application's own event bus, sources and triggers. The cluster-wide Argo Events
+      # controller runs them in the application's namespace, with its ServiceAccounts.
+      - {group: argoproj.io, kind: EventBus}
+      - {group: argoproj.io, kind: EventSource}
+      - {group: argoproj.io, kind: Sensor}
       # Scraped only when labelled release: kube-prometheus-stack.
       - {group: monitoring.coreos.com, kind: PodMonitor}
 

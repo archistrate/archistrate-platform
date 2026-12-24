@@ -64,6 +64,13 @@ tenant grants:
 5. **dev/prod** use the same mechanism per environment. Examples never run there (E.9), and tenant namespaces get
    it from the tenant chart (1.4b).
 
+6. **A machine that starts an Agent gets a platform-owned route to that one Agent** (added in Step E.7a, 2026-12-23).
+   kagent lets every accepted caller start every Agent, and the `kagent-user` role admits to all of them. So a machine
+   doesn't get that role. The platform adds an HTTPRoute for the Agent's A2A path in `kagent-system`, with a policy
+   that admits one Keycloak client and limits its rate (`kagent/manifests/agent-callers.yaml`). Rejected: a
+   ReferenceGrant to `kagent-controller`, because the application could then route to every Agent; and a bearer token
+   in the Sensor, because it expires after minutes.
+
 ## Consequences
 * Agent examples get real Argo CD ownership of their Agents in `ex-*`. E.9's done-when check ("no admin-only steps
   beyond creating the namespace") already matches, because the platform creates the namespace.

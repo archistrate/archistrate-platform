@@ -1,0 +1,92 @@
+# ---------------------------------------------------------------------------
+# Machine callers of single kagent Agents, through agentgateway (kind).
+#
+# kagent authorizes no one: every caller that reaches its controller may start any
+# Agent in any watched namespace (NoopAuthorizer, platforms/kagent/README.md). A
+# person needs `kagent-user` for that (controller-gateway.yaml). A machine that
+# should start ONE Agent gets a route here instead, and not that role:
+#   * the path names the Agent. kagent's A2A endpoint is /agents/<namespace>/<agent>;
+#     it refuses a body that names another Agent, and a conversation of another one;
+#   * the policy admits one Keycloak client (`azp`). The Gateway's Strict JWT policy
+#     has already verified the token;
+#   * the rate limit bounds what the caller can spend on the model.
+#
+# The platform owns these routes. A ReferenceGrant that let an application route to
+# kagent-controller itself would open every Agent to it, not only its own.
+#
+# The limits count requests (also retries and duplicates, which start no run), per
+# gateway replica, in memory: a restart of the gateway resets them.
+# ---------------------------------------------------------------------------
+# archistrate-workloads examples/07-ambient-agent (Phase E): the waker, called for
+# every event by an Argo Events Sensor.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agent-caller-ex-07-ambient-agent
+  namespace: kagent-system
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+  annotations:
+    # After its policy (wave 0), and deleted before it: with only the Gateway-wide
+    # keycloak-jwt, the route would admit every user of the realm.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      namespace: agentgateway
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /agents/ex-07-ambient-agent/triage-agent
+          method: POST
+      filters:
+        # As on kagent-controller-api: no impersonation of an agent or a user, and no
+        # use of someone's shared conversation.
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - X-Agent-Name
+              - X-User-Id
+              - X-Share-Token
+      # An agent's run is one request (stream:false).
+      timeouts:
+        request: 300s
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: kagent-controller
+          port: 8083
+          weight: 1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agent-caller-ex-07-ambient-agent
+  namespace: kagent-system
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: agent-caller-ex-07-ambient-agent
+  traffic:
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - "jwt.azp == 'ex-07-ambient-agent-waker'"
+    rateLimit:
+      local:
+        - requests: 4
+          unit: Minutes
+        - requests: 20
+          unit: Hours
+  # As on kagent-controller-api: the controller identifies the caller by the verified token.
+  backend:
+    auth:
+      passthrough: {}

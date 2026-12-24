@@ -208,6 +208,28 @@ bind-mounted into the worker by `deploy-kind.sh` (see `kind-config.yaml`
 In production, drop `storage.yaml` and point `persistence.storageClassName` at a
 cloud SSD class (dynamic provisioning).
 
+### Event pipelines of applications
+
+The controller is cluster-wide, so an application runs its **own** `EventBus`,
+`EventSource`s and `Sensor`s in its own namespace. They find a bus only in their own
+namespace, so they can't use this one. The application's Argo CD project must allow
+the three kinds (`examples` does, in the kind bootstrap values). First user:
+archistrate-workloads `examples/07-ambient-agent`. What it had to work around in v1.9.11:
+
+- the bus defaults to three stream replicas, so a one-replica bus needs `streamConfig: "replicas: 1"`;
+- sizes in `streamConfig` are plain numbers: `50MB` is read as 0, no limit;
+- `retryStrategy.factor` is a bare number: with quotes the Sensor is Ready and drops every event;
+- a Sensor doesn't start without a ServiceAccount token, even if it needs no rights;
+- the image runs as root, so `runAsNonRoot` needs a `runAsUser`;
+- the Kafka EventSource's default protocol version is too old for Kafka 4: set `version`;
+- the **Kafka trigger** turns off TLS verification whenever TLS is on, and reports success
+  before the broker has the record. Don't use it with credentials or for dead letters;
+- an HTTP trigger can send only a fixed `Authorization` header, so it can't call anything
+  that needs a Keycloak token;
+- a trigger's `rateLimit` lets ten requests through at once after a quiet time;
+- Argo CD has a health check for `EventBus` only: an Application stays Healthy while its
+  `EventSource` or `Sensor` is broken. Check their `status.conditions`.
+
 ## Networking & exposure (kgateway)
 
 All routes attach to the shared `archistrate-gateway` (kgateway-system) on

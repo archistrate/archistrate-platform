@@ -15,7 +15,10 @@
 # Usage:
 #   AGENT_USER_PASSWORD=... scripts/kagent/sessions-as.sh <username> list   [<namespace>/<agent>]
 #   AGENT_USER_PASSWORD=... scripts/kagent/sessions-as.sh <username> delete [<namespace>/<agent>]
-#   (prompts for the password when AGENT_USER_PASSWORD is unset)
+#   AGENT_USER_TOKEN=... scripts/kagent/sessions-as.sh <client id> list|delete [<namespace>/<agent>]
+#   (prompts for the password when neither is set)
+#     AGENT_USER_TOKEN  a token of the owner instead of a sign-in: for the sessions of a
+#              machine caller (client credentials; manifests/agent-callers.yaml), which can't sign in
 #     list     one line per session in any state: <id> <namespace>/<agent> <state>
 #     delete   deletes them (retries while a turn or another operation is in flight)
 #     <namespace>/<agent>  only that Agent's sessions (default: all of the user's)
@@ -32,13 +35,13 @@ USERNAME="$1"; ACTION="$2"; AGENT_REF="${3:-}"
 # shellcheck source-path=SCRIPTDIR source=lib-kagent-user.sh
 source "$(dirname "$0")/lib-kagent-user.sh"
 kagent_user_preflight
-if [[ -z "${AGENT_USER_PASSWORD:-}" ]]; then read -r -s -p "Password for $USERNAME (input hidden): " AGENT_USER_PASSWORD; echo >&2; fi
+if [[ -z "${AGENT_USER_TOKEN:-}" && -z "${AGENT_USER_PASSWORD:-}" ]]; then read -r -s -p "Password for $USERNAME (input hidden): " AGENT_USER_PASSWORD; echo >&2; fi
 
 KAGENT_TMP="$(mktemp -d)"; chmod 700 "$KAGENT_TMP"
 cleanup() { [[ -n "$KAGENT_PF_PID" ]] && kill "$KAGENT_PF_PID" 2>/dev/null; rm -rf "$KAGENT_TMP"; }
 trap cleanup EXIT
 
-kagent_user_signin "$USERNAME" "$AGENT_USER_PASSWORD"
+if [[ -n "${AGENT_USER_TOKEN:-}" ]]; then KAGENT_TOKEN="$AGENT_USER_TOKEN"; else kagent_user_signin "$USERNAME" "$AGENT_USER_PASSWORD"; fi
 kagent_port_forward
 
 # mcp_call <tool> <arguments JSON>: prints the tool's structured result; returns 1

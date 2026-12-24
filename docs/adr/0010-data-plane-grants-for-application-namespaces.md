@@ -61,7 +61,7 @@ data tier it uses. On kind, until Phase 1 generates them from tenant claims:
    | ClickHouse | a Secret per user, readable only by `<ns>/external-secrets-clickhouse` | `clickhouse/manifests/external-secrets.yaml` |
    | ClickHouse | clients on :8443 and :9440: every pod of the namespace | `clickhouse/manifests/networking.yaml` |
    | ClickHouse ← Kafka (optional) | a named collection for the application's topics, and `Read` on them for KafkaUser `clickhouse` | `clickhouse/manifests/kafka-integration.yaml`, `kafka/manifests/cluster/kafka-user.yaml` |
-   | Argo CD | `examples` whitelist: `StatefulSet`, `SecretStore`, `PodMonitor`, and since K.7b `KafkaConnect`, `KafkaConnector` (once, then `helm upgrade argocd`) | `bootstrap/values.yaml` |
+   | Argo CD | `examples` whitelist: `StatefulSet`, `SecretStore`, `PodMonitor`, since K.7b `KafkaConnect`, `KafkaConnector`, and since E.7a Argo Events' `EventBus`, `EventSource`, `Sensor` (once, then `helm upgrade argocd`) | `bootstrap/values.yaml` |
    | Monitoring | Prometheus `:9090` for **one named pod** (the application's UI backend), not the whole namespace: Prometheus has no authorization, so this is read access to every cluster metric (added in K.2) | `monitoring/manifests/networking.yaml` |
 
 3. **Network grants admit the whole namespace; authorization is per identity.** (Exception: Prometheus, which has
