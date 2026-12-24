@@ -44,6 +44,7 @@ TLS_DNS_NAMES=(
     "agentgateway.$KIND_DOMAIN" "opensearch.$KIND_DOMAIN" "polaris.$KIND_DOMAIN" "spark.$KIND_DOMAIN"
     "spark-connect.$KIND_DOMAIN" "grafana.$KIND_DOMAIN" "jaeger.$KIND_DOMAIN" "rustfs.$KIND_DOMAIN"
     "agentregistry.$KIND_DOMAIN" "clickhouse.$KIND_DOMAIN"
+    "ex-05-edge.$KIND_DOMAIN"
 )
 TLS_SAN="$(printf 'DNS:%s,' "${TLS_DNS_NAMES[@]}")"
 TLS_SAN="${TLS_SAN%,}"

@@ -171,7 +171,7 @@ or session references them. A session left behind keeps its suspended actor,
 template and tag until `config.sessions.idleTtl` (3 days on kind). The
 namespace and its empty atespace stay. Today's agent namespaces:
 `ex-01-hello-agent`, `ex-02-mcp-actor-jwt`, `ex-03-per-user-tools`,
-`ex-04-registry` and `ex-06-egress-and-secrets`
+`ex-04-registry`, `ex-05-edge-exposure` and `ex-06-egress-and-secrets`
 (archistrate-workloads examples, kind only; the `kind` AppProject lists `ex-*`
 so the chart can render its Roles there). Step 1.4b
 generates them from tenant grants.
@@ -460,6 +460,27 @@ actors at agentgateway. Restricting **who may start** them needs either:
 Full walkthrough, caveats and an authorizer sketch:
 [infrastructure/IDENTITIES.md §7.6](../../infrastructure/IDENTITIES.md#76-per-user-access-to-agents-and-tools-in-practice).
 
+### Agents that people reach from outside
+
+An application can publish one of its Agents on the edge gateway without giving
+the callers `kagent-user`, the role that opens every Agent. The work is split
+([edge-agents.yaml](../../infrastructure/environments/kind/kagent/manifests/edge-agents.yaml),
+kind only, ApplicationSet element `kind-kagent-edge-agents`):
+
+- **The platform owns the hop to the controller**: an agentgateway route for
+  exactly `POST /agents/<namespace>/<agent>`, kagent's A2A endpoint. Its policy
+  requires the application's audience and realm role, limits the rate and passes
+  the verified token on. A ReferenceGrant to `kagent-controller` would let the
+  application route to every Agent.
+- **The platform grants two references**: the application's `GatewayExtension` to
+  Keycloak's keys, and its edge route to the `agentgateway` Service.
+- **The application owns the edge**: hostname, route, JWT and role policy in its
+  own namespace (AUTH.md §3.7, §3.10).
+
+The agent card (`.../.well-known/agent-card.json`) isn't published: it advertises
+the controller's own address. Example: archistrate-workloads
+`examples/05-edge-exposure`.
+
 The kagent vault's `OPENAI_API_KEY` is also read by the agentgateway tier for
 its OpenAI LLM-egress route (RoleBinding `external-secrets-secret-reader-agentgateway`).
 
@@ -486,7 +507,7 @@ the `kagent` and `kagent-system` namespaces are whitelisted in
  2  db-setup (Sync-hook Job: owner/readwrite logins, roles, schema)       [kagent-system]
  3  controller/UI/tools/oauth2-proxy (kagent chart)                       [kagent-system + kagent]
  3  runtime (Harness + substrate WorkerPool)                              [kagent]
- 3  networking, controller-gateway                                        [kagent-system / kagent]
+ 3  networking, controller-gateway, edge-agents                           [kagent-system / kagent]
 ```
 
 RollingSync gates the controller (wave 3) behind the DB identities (wave 2) and

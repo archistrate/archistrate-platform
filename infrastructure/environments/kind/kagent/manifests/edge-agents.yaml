@@ -1,0 +1,144 @@
+# ---------------------------------------------------------------------------
+# Agents that people reach from outside, through the edge gateway (kind).
+#
+#   client -> kgateway -> agentgateway -> kagent-controller
+#             edge route   route below     trusts a token without verifying it
+#             (application)
+#
+# kagent authorizes no one: every caller that reaches its controller may start any
+# Agent in any watched namespace. So the platform owns the last hop, one route per
+# Agent. A ReferenceGrant to kagent-controller would open every Agent to the
+# application. The path names the Agent: kagent's A2A endpoint is
+# /agents/<namespace>/<agent>, and it refuses a body that names another one.
+#
+# The application's edge route checks the token first (audience and role). The policy
+# below checks both again, because pods inside the cluster reach agentgateway without
+# the edge. A user needs only the application's role, not `kagent-user`, which opens
+# every Agent.
+#
+# Grants per application namespace:
+#   keycloak       its GatewayExtensions may fetch the realm's signing keys
+#   agentgateway   its HTTPRoutes may forward to agentgateway. A ReferenceGrant can't
+#                  name single routes, so this covers every agentgateway route; each
+#                  one still enforces its own policy.
+# ---------------------------------------------------------------------------
+# archistrate-workloads examples/05-edge-exposure (Phase E).
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: ex-05-edge-exposure-jwks
+  namespace: keycloak
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  from:
+    - group: gateway.kgateway.dev
+      kind: GatewayExtension
+      namespace: ex-05-edge-exposure
+  to:
+    - group: ""
+      kind: Service
+      name: keycloak-service
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: ex-05-edge-exposure-agents
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: ex-05-edge-exposure
+  to:
+    - group: ""
+      kind: Service
+      name: agentgateway
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: edge-agent-ex-05-edge-exposure
+  namespace: kagent-system
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+  annotations:
+    # After its policy (wave 0), and deleted before it: with only the Gateway-wide
+    # keycloak-jwt, the route would admit every user of the realm.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      namespace: agentgateway
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /agents/ex-05-edge-exposure/edge-agent
+          method: POST
+      filters:
+        # As on kagent-controller-api: no impersonation of an agent or a user, and no
+        # use of someone's shared conversation.
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - X-Agent-Name
+              - X-User-Id
+              - X-Share-Token
+      # An agent's turn is one request, and a model can take minutes.
+      timeouts:
+        request: 300s
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: kagent-controller
+          port: 8083
+          weight: 1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: edge-agent-ex-05-edge-exposure
+  namespace: kagent-system
+  labels:
+    app.kubernetes.io/part-of: kagent-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: edge-agent-ex-05-edge-exposure
+  traffic:
+    # Replaces (not merges with) the Gateway-wide keycloak-jwt for this route: the
+    # same issuer and keys, and an audience.
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: https://iam.kind.archistrate.dev/realms/platform
+          audiences:
+            - ex-05-edge-exposure
+          jwks:
+            remote:
+              url: http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs
+              cacheDuration: 5m
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - "'ex-05-edge-exposure-user' in jwt.groups"
+    # Bounds what outside callers can spend on the model: all of them together, per
+    # gateway replica, in memory.
+    rateLimit:
+      local:
+        - requests: 10
+          unit: Minutes
+        - requests: 60
+          unit: Hours
+  # As on kagent-controller-api: the controller identifies the user by the verified token.
+  backend:
+    auth:
+      passthrough: {}

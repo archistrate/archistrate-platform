@@ -132,6 +132,9 @@ credentialProvider:
     - atespace: ex-04-registry
       allowedNamespaces:
         - kagent
+    - atespace: ex-05-edge-exposure
+      allowedNamespaces:
+        - kagent
     # Also a Secret of its own, for its EgressPolicy: Secret dummyjson-token only
     # (Role in credential-provider-rbac-kagent.yaml).
     - atespace: ex-06-egress-and-secrets

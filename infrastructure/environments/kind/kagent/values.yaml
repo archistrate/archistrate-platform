@@ -45,6 +45,7 @@ global:
     - ex-02-mcp-actor-jwt
     - ex-03-per-user-tools
     - ex-04-registry
+    - ex-05-edge-exposure
     - ex-06-egress-and-secrets
 
 registry: "ghcr.io/archistrate/images"

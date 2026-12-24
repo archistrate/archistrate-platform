@@ -221,6 +221,18 @@ spec:
             type: path
             path: infrastructure/environments/kind/kagent/manifests
             directoryInclude: controller-gateway.yaml
+          # Agents that people reach through the edge gateway: grants, a route and a policy each.
+          - name: kind-kagent-edge-agents
+            namespace: kagent-system
+            wave: "3"
+            repoURL: https://github.com/archistrate/archistrate-platform.git
+            targetRevision: main
+            project: kind
+            server: https://kubernetes.default.svc
+            valuesRef: values
+            type: path
+            path: infrastructure/environments/kind/kagent/manifests
+            directoryInclude: edge-agents.yaml
   template:
     metadata:
       name: kind-kagent-placeholder

@@ -528,6 +528,21 @@ sequenceDiagram
 - Verified on kind: no token → gRPC `UNAUTHENTICATED` (16), token without the
   role → `PERMISSION_DENIED` (7), with the role → reaches Spark Connect.
 
+**The same pattern for an application's own endpoint**: archistrate-workloads
+`examples/05-edge-exposure` (kind) puts an MCP server behind kgateway. It adds:
+
+- **An audience.** The `GatewayExtension` sets `audiences`, and a mapper on the
+  example's own client puts that audience into its access tokens. A token that
+  the same user got for another application is refused (403). Without it, as on
+  Spark Connect, any realm token with the role is accepted.
+- **The user, without the token.** `claimsToHeaders` passes `sub` and
+  `preferred_username` on, and kgateway drops the token (`forwardToken: false`).
+- **Policies before routes** (sync waves): a route without its `TrafficPolicy`
+  is open.
+
+kgateway admits a user to a route; it can't tell one MCP tool from another. For
+rules per tool, put agentgateway behind it (§3.10).
+
 ### 3.8 Native OIDC with realm roles — Grafana
 
 Grafana speaks OIDC itself (`auth.generic_oauth`), so — like Argo Workflows
@@ -667,6 +682,14 @@ Files:
 [keycloak-client.yaml](environments/kind/agentregistry/manifests/keycloak-client.yaml),
 [networking.yaml](environments/kind/agentregistry/manifests/networking.yaml);
 design in [platforms/agentregistry](../platforms/agentregistry/README.md).
+
+**The same split for one kagent Agent**: archistrate-workloads
+`examples/05-edge-exposure` publishes an Agent's A2A endpoint. kgateway checks
+audience and role and forwards the token (`forwardToken: true`). agentgateway
+checks both again, because pods reach it without the edge, limits the rate and
+passes the verified token to kagent's controller, which verifies nothing itself.
+The platform owns that last route and the two ReferenceGrants
+([kind/kagent/manifests/edge-agents.yaml](environments/kind/kagent/manifests/edge-agents.yaml)).
 
 ## 4. Machine-to-machine (M2M) patterns
 

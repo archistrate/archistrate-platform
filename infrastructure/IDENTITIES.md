@@ -689,6 +689,11 @@ two throwaway users. Its server gets the verified user in two headers and never
 the token. `verify.sh` repeats the checks without the model, with each user's own
 token.
 
+**From outside the cluster**, archistrate-workloads `examples/05-edge-exposure`
+publishes one Agent and one MCP server on the edge gateway. Its users need only the
+example's realm role, not `kagent-user`, and their tokens an audience of their own
+([kagent README](../platforms/kagent/README.md#agents-that-people-reach-from-outside)).
+
 #### User token passthrough is not OAuth OBO
 
 In the OAuth sense, **on-behalf-of (OBO)** means a middle tier **exchanges**

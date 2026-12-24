@@ -152,6 +152,10 @@ additionalProjects:
       - {group: gateway.networking.k8s.io, kind: GRPCRoute}
       - {group: agentgateway.dev, kind: AgentgatewayBackend}
       - {group: agentgateway.dev, kind: AgentgatewayPolicy}
+      # JWT and role checks on the application's own routes of the edge gateway (kgateway).
+      # Both act only inside their namespace.
+      - {group: gateway.kgateway.dev, kind: GatewayExtension}
+      - {group: gateway.kgateway.dev, kind: TrafficPolicy}
       # Agent runtime in a platform-owned agent namespace (ADR 0008).
       - {group: api.kagent.dev, kind: Harness}
       - {group: ate.dev, kind: WorkerPool}

@@ -91,6 +91,18 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
 ---
+# archistrate-workloads examples/05-edge-exposure (Phase E). The grants and the route
+# behind its public Agent: ../edge-agents.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ex-05-edge-exposure
+  labels:
+    kubernetes.io/metadata.name: ex-05-edge-exposure
+    platform.archistrate.dev/agent-namespace: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
 # archistrate-workloads examples/06-egress-and-secrets (Phase E). Its Agent calls an
 # outside site with a credential that stays in this namespace: Substrate reads that
 # one Secret (substrate/manifests/credential-provider-rbac-kagent.yaml).
