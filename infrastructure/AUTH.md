@@ -1154,7 +1154,7 @@ agentgateway, Argo Workflows) when there is no shared vault entry to keep in syn
 | AWS controllers & workloads | EKS Pod Identity, one IAM role per ServiceAccount (ESO, EBS CSI, LB controller, cluster-autoscaler, external-dns, `argo-workflows`, `argo-workflows-server`, `opensearch`, `spark`, `spark-history-server`, `polaris` → assumes `<prefix>-polaris-lakehouse-catalog`) | [terraform/modules/platform/main.tf](terraform/modules/platform/main.tf) |
 | Image pulls | Node-level (kind kubelet `config.json` → GHCR; EKS node role → ECR). No `imagePullSecrets`. | `kind/scripts/deploy-kind.sh`, Terraform node groups |
 | CI → AWS | GitHub Actions OIDC (`id-token: write`) → `vars.AWS_TERRAFORM_ROLE_ARN` | [.github/workflows/terraform-plan.yml](../.github/workflows/terraform-plan.yml) |
-| CI → GHCR | `GITHUB_TOKEN` (`packages: write`); PRs via `MIRROR_IMAGES_PR_TOKEN` | [.github/workflows/mirror-images.yml](../.github/workflows/mirror-images.yml) |
+| CI → GHCR | `GHCR_TOKEN` (classic PAT, only `write:packages`), else `GITHUB_TOKEN`; PRs via `MIRROR_IMAGES_PR_TOKEN` | [.github/workflows/mirror-images.yml](../.github/workflows/mirror-images.yml) |
 
 ### 5.5 Network-level controls
 
