@@ -122,7 +122,7 @@ Roles (realm import, every env; groups carry them):
 | `/v0` from the browser / `arctl` | oauth2-proxy (session or bearer) **and** agentgateway `keycloak-jwt` | agentgateway `agentregistry-api`: per HTTP method | [agentgateway.yaml](../../infrastructure/environments/kind/agentregistry/manifests/agentgateway.yaml) |
 | `/agentregistry/v0` in-cluster | agentgateway `keycloak-jwt` | same policy | same |
 | `/mcp/agentregistry` | agentgateway `keycloak-jwt` (+ MCP OAuth discovery) | `agentregistry-user`; tool allow-list | same |
-| `/mcp/actors/agentregistry` | Substrate actor JWT (`aud agentregistry`) | `sub` starts with `actor/kagent/`; tool allow-list | same |
+| `/mcp/actors/agentregistry` | Substrate actor JWT (`aud agentregistry`) | `sub` starts with `actor/<atespace>/` of a listed atespace (`kagent`; on kind also `ex-04-registry`, §7); tool allow-list | same |
 | server :8080 / :31313 directly | — | **NetworkPolicy**: :8080 from the proxy, `agentgateway`, Prometheus pods; :31313 from `agentgateway` | [networking.yaml](../../infrastructure/environments/kind/agentregistry/manifests/networking.yaml) |
 
 Mutating endpoints all live under `/v0`; everything else the proxy forwards
@@ -137,6 +137,10 @@ export ARCTL_API_TOKEN=$(scripts/agentregistry/agentregistry-token.sh)   # devic
 SSL_CERT_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/archistrate/tls/ca.crt" arctl --registry-url https://agentregistry.kind.archistrate.dev get prompts   # kind: local dev CA (deploy-kgateway.sh)
 ```
 
+`POST` and `DELETE /v0/apply` answer **200 even when an entry fails**: a script
+must check `.results[].status` for `failed` (deleting an absent entry also
+counts as `failed`, with the error `not found: …`).
+
 Tokens live 5 minutes. oauth2-proxy accepts them because
 `oidc-audience-claim: aud,azp` + `oidc-extra-audience: agentregistry-cli`
 (Keycloak puts the client in `azp`; `aud` is absent).
@@ -150,7 +154,7 @@ Tokens live 5 minutes. oauth2-proxy accepts them because
 | agentgateway | Gateway `agentgateway/agentgateway` (`http`, `from: All`), Gateway-wide `keycloak-jwt` | routes `agentregistry-api` (Host `agentregistry.<host>`, `/v0`), `agentregistry-api-internal` (`/agentregistry/v0`), `agentregistry-mcp`, `agentregistry-mcp-actors`; policies in `agentregistry` |
 | kgateway (out-of-band) | edge Gateway `archistrate-gateway`, cert SAN `agentregistry.kind.archistrate.dev` (`deploy-kgateway.sh`) | HTTPRoutes `agentregistry`, `agentregistry-http-to-https` |
 | kagent | `kagent` namespace, Harness `kagent`, `default-model-config`, `kagent-builtin-prompts` | `RemoteMCPServer agentregistry`, sample `Agent agentregistry-catalog-agent` |
-| substrate | actor JWT issuer `https://idp.ate-system.svc`, egress injection, `substrate-ca-bundle` (namespace label) | audience `agentregistry`; accepts atespace `kagent` |
+| substrate | actor JWT issuer `https://idp.ate-system.svc`, egress injection, `substrate-ca-bundle` (namespace label) | audience `agentregistry`; accepts atespace `kagent` and the listed agent namespaces (§7) |
 | postgres | CloudNativePG operator (+ Barman plugin on kind) | Cluster `agentregistry-db` |
 | rustfs (kind) | bucket `cnpg-agentregistry-db`, STS grant `sa:agentregistry:agentregistry-db`, `agentregistry` in the `rustfs-ingress` NetworkPolicy allow-list (:9000) | — |
 | monitoring (optional) | Prometheus selecting `release: kube-prometheus-stack` | ServiceMonitor `agentregistry`, PrometheusRule `agentregistry` |
@@ -174,6 +178,16 @@ Constraint: kagent rejects an Agent whose RemoteMCPServers on one origin
 the registry **and** the opensearch servers (`aud opensearch`) must use servers
 with identical settings, e.g. `audiences: [agentregistry, opensearch]` on all
 of them (each route still checks its own audience).
+
+**Agents in their own namespace** ([ADR 0008](../../docs/adr/0008-kagent-agents-in-application-namespaces.md))
+run in their own atespace, which the actor route refuses (403) until it is
+listed. To let one read the catalog, add `jwt.sub.startsWith('actor/<ns>/')` to
+policy `agentregistry-mcp-actors`
+([agentgateway.yaml](../../infrastructure/environments/kind/agentregistry/manifests/agentgateway.yaml)).
+The application then ships its own `RemoteMCPServer` with the same URL and
+`actorJwt` as above, and its namespace needs no `substrate-ca-bundle`. The grant
+is read-only: the REST API accepts only Keycloak tokens, so an actor can't
+publish. First one: archistrate-workloads `examples/04-registry` (kind).
 
 ## 8. Deploying agents and MCP servers from the registry (not enabled)
 

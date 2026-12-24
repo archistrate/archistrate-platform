@@ -129,6 +129,9 @@ credentialProvider:
     - atespace: ex-03-per-user-tools
       allowedNamespaces:
         - kagent
+    - atespace: ex-04-registry
+      allowedNamespaces:
+        - kagent
     # For solo.io book lab
     - atespace: book-workbench 
       allowedNamespaces:

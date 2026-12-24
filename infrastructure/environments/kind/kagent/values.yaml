@@ -44,6 +44,7 @@ global:
     - ex-01-hello-agent
     - ex-02-mcp-actor-jwt
     - ex-03-per-user-tools
+    - ex-04-registry
 
 registry: "ghcr.io/archistrate/images"
 tag: "1.0.0"

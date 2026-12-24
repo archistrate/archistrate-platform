@@ -27,7 +27,8 @@
 #                                 with realm role agentregistry-user
 #      /mcp/actors/agentregistry  kagent agents: Substrate Actor JWT (issuer
 #                                 https://idp.ate-system.svc, audience
-#                                 `agentregistry`, atespace `kagent`), minted
+#                                 `agentregistry`, atespace `kagent` or a
+#                                 listed agent namespace), minted
 #                                 and injected by substrate's egress gateway
 #                                 (RemoteMCPServer spec.actorJwt, kagent.yaml)
 #    agentregistry-mcp-tools pins the tool/prompt allow-list to today's
@@ -302,7 +303,11 @@ spec:
     authorization:
       action: Allow
       policy:
-        # Actors of the `kagent` atespace only (sub actor/<atespace>/<actor>);
-        # worker-for-actor/... tokens share the signing keys and are rejected.
+        # Actors of the listed atespaces only (sub actor/<atespace>/<actor>; the
+        # trailing slash matters); worker-for-actor/... tokens share the signing
+        # keys and are rejected. Any matching expression allows the request (OR).
+        # An agent namespace (ADR 0008) that reads the catalog gets one line here.
         matchExpressions:
           - "jwt.sub.startsWith('actor/kagent/')"
+          # archistrate-workloads examples/04-registry (Phase E)
+          - "jwt.sub.startsWith('actor/ex-04-registry/')"

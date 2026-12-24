@@ -77,3 +77,16 @@ metadata:
     platform.archistrate.dev/agent-namespace: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
+---
+# archistrate-workloads examples/04-registry (Phase E). Its agent reads the
+# catalog through the agentregistry tier's own actor route, which verifies the
+# token in namespace agentregistry, so it needs no substrate-ca-bundle here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ex-04-registry
+  labels:
+    kubernetes.io/metadata.name: ex-04-registry
+    platform.archistrate.dev/agent-namespace: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

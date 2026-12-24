@@ -652,7 +652,7 @@ that nothing goes around them:
   agentgateway, per [IDENTITIES.md §7.5](IDENTITIES.md#75-recipe-expose-an-mcp-server-with-tool-level-access):
   `/mcp/agentregistry` for Keycloak principals (`agentregistry-user`) and
   `/mcp/actors/agentregistry` for kagent agents (Substrate actor JWT, audience
-  `agentregistry`, atespace `kagent`). A backend `mcp.authorization` allow-list
+  `agentregistry`, atespace `kagent` or a listed agent namespace). A backend `mcp.authorization` allow-list
   pins today's read-only tools so an upstream write tool is never exposed
   silently.
 
