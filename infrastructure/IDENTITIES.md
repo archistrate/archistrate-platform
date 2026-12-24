@@ -494,6 +494,11 @@ spec:
   `IndexMappingTool`, `SearchIndexTool` and `CountTool`. `GetShardsTool` was
   rejected by agentgateway (JSON-RPC `-32602 unknown resource`, HTTP 400), and
   `CountTool` still worked.
+- **With actor tokens**, archistrate-workloads `examples/02-mcp-actor-jwt` checks
+  layers 2 to 4 on every run. It calls the gateway from raw Substrate actors that
+  ignore the Agent's tool list, because the model can't prove enforcement: it
+  never calls a tool it isn't offered. kagent's runtime also gives every model a
+  `bash` tool, so going around layer 1 takes one `curl`.
 
 #### Data-level rules (layer 5): the strongest
 

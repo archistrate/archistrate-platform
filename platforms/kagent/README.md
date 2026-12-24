@@ -134,6 +134,12 @@ in one PR (a missing namespace fails the controller sync):
    `credentialProvider.namespacePolicies`, so the egress gateway injects the
    shared OpenAI key.
 
+If the application puts its own MCP server behind agentgateway for its agents
+(actor JWTs, next sections), label the namespace
+`platform.archistrate.dev/substrate-trust-bundle=true` as well. trust-manager then
+copies `substrate-ca-bundle` into it, and the application's `AgentgatewayBackend`
+for `idp.ate-system.svc` verifies the key set's TLS with it.
+
 The **application** then owns everything inside the namespace and syncs it
 with its own Argo CD Application: a `Harness` (snapshot location
 `gs://ate-snapshots/<ns>/`), a `WorkerPool` with its worker ServiceAccount and
@@ -147,8 +153,9 @@ runtime-revision GC deletes the actor templates and golden tags once no Agent
 or session references them. A session left behind keeps its suspended actor,
 template and tag until `config.sessions.idleTtl` (3 days on kind). The
 namespace and its empty atespace stay. Today's agent namespaces:
-`ex-01-hello-agent` (archistrate-workloads examples, kind only; the `kind`
-AppProject lists `ex-*` so the chart can render its Roles there). Step 1.4b
+`ex-01-hello-agent` and `ex-02-mcp-actor-jwt` (archistrate-workloads examples,
+kind only; the `kind` AppProject lists `ex-*` so the chart can render its Roles
+there). Step 1.4b
 generates them from tenant grants.
 
 Consequences to know:
@@ -337,7 +344,9 @@ spec:
   `/mcp/actors/*` route (`opensearch-mcp-actors`) and the agentregistry tier's
   (`agentregistry-mcp-actors`, audience `agentregistry`,
   [platforms/agentregistry §7](../agentregistry/README.md#7-kagent-and-agent-substrate))
-  accept only substrate tokens for the `kagent` atespace. See
+  accept only substrate tokens for the `kagent` atespace. An application serves
+  its own atespace the same way, from its own namespace: archistrate-workloads
+  `examples/02-mcp-actor-jwt` is the pattern to copy. See
   [platforms/substrate §4.1](../substrate/README.md#41-per-agent-identity-actor-jwts-for-downstream-services).
 - `actorJwt` disables controller-side tool discovery: the runtime discovers
   tools with its own identity, so these servers show no catalog in the UI.
