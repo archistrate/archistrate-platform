@@ -13,4 +13,4 @@ images:
     role: operator
     source: "docker.io/opensearchproject/opensearch-operator"
     tag: "3.0.0"
-    digest: ""
+    digest: "sha256:99d4fb8144cd3555dcf0c2f5a9f89b310c43293227f2244e0aad05f7343d10d9"

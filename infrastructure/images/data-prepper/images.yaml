@@ -11,4 +11,4 @@ images:
     role: ingestion
     source: "docker.io/opensearchproject/data-prepper"
     tag: "2.16.0"
-    digest: ""
+    digest: "sha256:6e74ebeddfd66549f623e6f3b8131111b34e85695f54bd68aac7563e80d6b546"
