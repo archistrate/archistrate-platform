@@ -18,8 +18,8 @@ project owner. It runs on macOS (Docker Desktop) and Linux, on arm64 and amd64.
   `curl`, `git` (see [scripts/prereqs/](scripts/prereqs/README.md)).
 * `sudo`, once at the end: for the `/etc/hosts` block and for trusting the local CA. On Linux, the script may also
   raise two kernel limits (`vm.max_map_count`, inotify) with `sudo` before it creates the cluster.
-* Until the repository and its images are public, a read token for each:
-  `ARGOCD_REPO_TOKEN` (fine-grained, *Contents: read*) and `GHCR_USER`/`GHCR_TOKEN` (`read:packages`).
+* No tokens: the repository and its images are public. Only a private fork needs `ARGOCD_REPO_TOKEN` (fine-grained,
+  *Contents: read*).
 
 ## Run it
 
