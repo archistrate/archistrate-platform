@@ -74,11 +74,16 @@ jobs:
           fi
           echo "host=${TARGET%%/*}" >> "$GITHUB_OUTPUT"
 
+      # Packages created from another repository refuse this repo's GITHUB_TOKEN
+      # until each one grants it access. GHCR_TOKEN (classic PAT, only
+      # write:packages) covers all of them; a fork works without it.
       - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login "${{ steps.cfg.outputs.host }}" \
+          echo "$GHCR_TOKEN" | docker login "${{ steps.cfg.outputs.host }}" \
             --username "${{ github.actor }}" --password-stdin
-          echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login "${{ steps.cfg.outputs.host }}" \
+          echo "$GHCR_TOKEN" | crane auth login "${{ steps.cfg.outputs.host }}" \
             --username "${{ github.actor }}" --password-stdin
 
       - name: Build + push images, record digests
