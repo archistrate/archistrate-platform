@@ -70,7 +70,7 @@ data tier it uses. On kind, until Phase 1 generates them from tenant claims:
    with literal or prefixed ACLs on the application's topic scope (workloads ADR 0003), a RustFS policy named after its
    ServiceAccount, a Polaris principal role on its own Iceberg namespace, a ClickHouse user whose role covers only its
    own database. ClickHouse reads Kafka for every application with one identity, so there the named collection separates
-   them: its topics are fixed, and its name is known only to the application (ADR 0009 "As built (C.3)").
+   them: its topics are fixed (ADR 0009 "As built (C.3)").
 4. **The application owns its data objects and deletes them on teardown:** `KafkaTopic`s, `KafkaUser`s and
    `KeycloakOIDCClient`s (applied by its scripts in `kafka` and `keycloak`, the pre-tenancy compromise), the RustFS
    bucket and policies (imperatively with the root keys, because `grants.txt` is additive-only), its Polaris

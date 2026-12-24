@@ -704,6 +704,7 @@ Details: [platforms/clickhouse/README.md](../platforms/clickhouse/README.md), [A
 * **Prove a backup by restoring it.** Ship the drill as a command, compare counts on every replica, and run it with a
   few GiB of data under load: only that showed that a backup with default settings took all of the server's memory.
 * **What does a restored copy *do*?** A copy of a table that consumes from Kafka joins the original's consumer group.
+* **Generate names of stored connections** per cluster, from a key in the vault, and keep them out of Git and logs.
 * **Cloud identity of a shared server:** on EKS, every tenant's query runs with the server's Pod Identity. Find the
   setting that keeps it out of tenants' queries, and pin it. An environment variable with a static key simulates it on
   kind.

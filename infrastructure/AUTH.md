@@ -1074,6 +1074,8 @@ applications. The **named collections** in
 
 - **Every key is locked** (`"@overridable": false`), nested ones too. Otherwise a
   user could read another topic, or send the token or secret to a host of their own.
+- **The name is generated:** it ends in a hash that only the application's own
+  Secret contains.
 
 The same client is ClickHouse's identity at **Polaris** (principal
 `service-account-clickhouse`, role `lakehouse-reader`). It may read every Iceberg
@@ -1291,6 +1293,12 @@ See [platforms/cert-manager/README.md](../platforms/cert-manager/README.md) (CA 
   queries between the replicas (:9001) are plaintext inside the pod network; the
   alpha operator can't use TLS there (NetworkPolicy-restricted). SQL users have
   static passwords, not Keycloak identities.
+- ClickHouse: collections with credentials get generated names (§4.13), and
+  `remote_url_allow_hosts` limits the hosts and
+  buckets. On EKS the ARN of the role for the lake isn't secret, so an application
+  that creates tables could assume it through ClickHouse and read `delta/`: give the
+  role an external ID from the vault (Phase D). On EKS the servers' own identity may write the backup bucket;
+  `s3_allow_server_credentials_in_user_queries = 0 CONST` keeps it out of queries.
 - ClickHouse in Grafana: one shared SQL user, so no per-person audit or quota.
 - OpenSearch: Keycloak-JWT domain and Dashboards SSO not yet verified on the full
   kind cluster; Dashboards in-cluster hop is HTTP (NetworkPolicy-restricted);

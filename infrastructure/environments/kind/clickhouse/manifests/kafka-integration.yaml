@@ -1,0 +1,126 @@
+# ---------------------------------------------------------------------------
+# ClickHouse <- Kafka (kind): its OWN ApplicationSet element at the last wave,
+# so a cluster without the kafka tier degrades only this element.
+#
+# It writes ONE Secret, clickhouse-kafka-config: a server configuration file
+# with a named collection per Kafka grant. The servers mount it (optional) into
+# conf.d (cluster-values.yaml) and load a new version without a restart.
+#
+# Why server configuration, and not SQL in manifests/access/: ClickHouse refuses
+# sasl.oauthbearer.* in a named collection that is created with SQL.
+#
+# ADD A GRANT: one line in $grants below, the topic in KafkaUser `clickhouse`
+# (kafka/manifests/cluster/kafka-user.yaml), and NAMED COLLECTION + TABLE ENGINE
+# ON Kafka in the owner role (access/files/). The offline test compares the
+# three. platforms/clickhouse/README.md §9 has the steps.
+#
+# SECURITY: every table signs in to Kafka as the one identity `clickhouse`, whose
+# ACLs are the sum of all grants. So the collection is what keeps one application
+# away from another's topics:
+#   - EVERY key is "@overridable": false, also the nested ones (the attribute isn't
+#     inherited). Otherwise a user could change the topic, or send the client
+#     secret or token to a server of their own.
+#   - The name is generated: <collection>_<hash of the vault key
+#     collection-name-salt>. Only the application gets it. Keep it out of Git and
+#     logs.
+#
+# NEVER DELETE THE SECRET while a Kafka table exists (creationPolicy Orphan keeps
+# it when this element is pruned). After a restart without its collection, that
+# table can't load, and its whole database refuses DDL on that replica.
+#
+# Identity: Keycloak client `clickhouse` (keycloak-client.yaml), OAUTHBEARER on
+# the `internal` listener. The token comes from the public URL, through kgateway:
+# the brokers accept only that issuer.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets-kafka-ca
+  namespace: clickhouse
+---
+# The Strimzi cluster CA in `kafka` (read granted in
+# kafka/manifests/cluster/kafka-ca-readers.yaml).
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: kafka-cluster-ca
+  namespace: clickhouse
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: kafka
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: external-secrets-kafka-ca
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: clickhouse-kafka-config
+  namespace: clickhouse
+spec:
+  refreshInterval: "15m"
+  secretStoreRef:
+    name: clickhouse-local
+    kind: SecretStore
+  target:
+    name: clickhouse-kafka-config
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+    template:
+      engineVersion: v2
+      mergePolicy: Replace
+      data:
+        kafka.yaml: |
+          {{- $grants := list
+            (dict "collection" "kafka_platform_smoke" "topics" "clickhouse.smoke" "group" "clickhouse.platform_smoke")
+            (dict "collection" "kafka_ex11_markets" "topics" "ex11.markets.trades.v1" "group" "clickhouse.ex11_markets")
+          -}}
+          named_collections:
+          {{- range $grants }}
+            {{ .collection }}_{{ printf "%s/%s" $.salt .collection | sha256sum | trunc 32 }}:
+              "@hide_in_preprocessed": true
+              kafka_broker_list: { "@overridable": false, "#text": "kafka-kafka-bootstrap.kafka.svc.cluster.local:9096" }
+              kafka_topic_list: { "@overridable": false, "#text": "{{ .topics }}" }
+              kafka_group_name: { "@overridable": false, "#text": "{{ .group }}" }
+              kafka_security_protocol: { "@overridable": false, "#text": "SASL_SSL" }
+              kafka_sasl_mechanism: { "@overridable": false, "#text": "OAUTHBEARER" }
+              kafka:
+                sasl_oauthbearer_method: { "@overridable": false, "#text": "oidc" }
+                sasl_oauthbearer_client_id: { "@overridable": false, "#text": "clickhouse" }
+                sasl_oauthbearer_client_secret: { "@overridable": false, "#text": {{ $.clientSecret | toJson }} }
+                sasl_oauthbearer_token_endpoint_url: { "@overridable": false, "#text": "https://iam.kind.archistrate.dev/realms/platform/protocol/openid-connect/token" }
+                ssl_ca_pem: { "@overridable": false, "#text": {{ $.clusterCa | toJson }} }
+          {{- end }}
+  data:
+    - secretKey: clientSecret
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: clickhouse-local-vault
+        property: oidc-client-secret
+    - secretKey: salt
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: clickhouse-local-vault
+        property: collection-name-salt
+    - secretKey: clusterCa
+      sourceRef:
+        storeRef:
+          name: kafka-cluster-ca
+          kind: SecretStore
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: kafka-cluster-ca-cert
+        property: ca.crt
