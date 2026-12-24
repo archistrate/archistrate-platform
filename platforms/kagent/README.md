@@ -153,9 +153,9 @@ runtime-revision GC deletes the actor templates and golden tags once no Agent
 or session references them. A session left behind keeps its suspended actor,
 template and tag until `config.sessions.idleTtl` (3 days on kind). The
 namespace and its empty atespace stay. Today's agent namespaces:
-`ex-01-hello-agent` and `ex-02-mcp-actor-jwt` (archistrate-workloads examples,
-kind only; the `kind` AppProject lists `ex-*` so the chart can render its Roles
-there). Step 1.4b
+`ex-01-hello-agent`, `ex-02-mcp-actor-jwt` and `ex-03-per-user-tools`
+(archistrate-workloads examples, kind only; the `kind` AppProject lists `ex-*`
+so the chart can render its Roles there). Step 1.4b
 generates them from tenant grants.
 
 Consequences to know:

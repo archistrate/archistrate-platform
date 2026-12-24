@@ -126,6 +126,9 @@ credentialProvider:
     - atespace: ex-02-mcp-actor-jwt
       allowedNamespaces:
         - kagent
+    - atespace: ex-03-per-user-tools
+      allowedNamespaces:
+        - kagent
     # For solo.io book lab
     - atespace: book-workbench 
       allowedNamespaces:

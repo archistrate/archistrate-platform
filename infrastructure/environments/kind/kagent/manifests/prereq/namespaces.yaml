@@ -65,3 +65,15 @@ metadata:
     platform.archistrate.dev/substrate-trust-bundle: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
+---
+# archistrate-workloads examples/03-per-user-tools (Phase E). Its MCP route takes
+# Keycloak user tokens, so it needs no substrate-ca-bundle.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ex-03-per-user-tools
+  labels:
+    kubernetes.io/metadata.name: ex-03-per-user-tools
+    platform.archistrate.dev/agent-namespace: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"

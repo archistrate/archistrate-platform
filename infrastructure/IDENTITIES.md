@@ -634,7 +634,10 @@ data authorization then follow the user's groups, and the same agent gives a
    policy whose rules key on `jwt.groups` (§7.4), one realm role per
    capability.
 4. **Keycloak**: the capability roles and their groups in `realm-import.yaml`
-   (§7.5 step 6). Users get access through groups, as for any product.
+   (§7.5 step 6). Users get access through groups, as for any product. List each
+   role under `scopeMappings` (`microprofile-jwt`) too: operator-created clients,
+   `kagent` among them, have `fullScopeAllowed=false`, so an unmapped role never
+   reaches `jwt.groups` and everyone gets a 403.
 5. **Data store**: OpenSearch already maps realm roles in `roles_mapping.yml`.
    Add index-, document- or field-level security per role as needed.
 
@@ -673,6 +676,13 @@ The same question went to the same agent as three users:
 | `platform-admin` (`opensearch-admins`, `kagent-users`) | 200, `jwt.sub` = the user | cited answer from `RagSemanticSearch` |
 | reader (`kagent-users`, `opensearch-rag-readers`) | 200 | cited answer |
 | no access (`kagent-users` only) | **403** on both routes | "can't access the knowledge base from your account" |
+
+**A copyable example of the whole pattern**: archistrate-workloads
+`examples/03-per-user-tools`. It has its own MCP server in its own agent namespace,
+one realm role per capability, a route policy and tool rules on `jwt.groups`, and
+two throwaway users. Its server gets the verified user in two headers and never
+the token. `verify.sh` repeats the checks without the model, with each user's own
+token.
 
 #### User token passthrough is not OAuth OBO
 
