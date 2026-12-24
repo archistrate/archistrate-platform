@@ -534,7 +534,12 @@ do:
   Git, referenced from `spec.egressPolicyRefs`) for anything else, one exact
   origin at a time.
 - **Credentials:** `EgressPolicy` `authentication` replaces a placeholder
-  header at the gateway, so the script never sees the secret value.
+  header at the gateway, so the script never sees the secret value. But a grant
+  covers every path of the site: if one of them echoes request headers, the
+  script can read the credential there. Give credentials only to sites without
+  such a path. archistrate-workloads `examples/06-egress-and-secrets` tests this
+  layer on every run: the credential arrives, the sandbox doesn't hold it, and no
+  other site or IP address answers.
 - **Data:** a script that calls an MCP server or API goes through layers 3 to 5
   with the actor's token, like any tool call.
 

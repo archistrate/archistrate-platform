@@ -142,6 +142,21 @@ for `idp.ate-system.svc` verifies the key set's TLS with it. An agent that only
 *calls* a platform MCP server doesn't need the label; the platform lists its
 atespace on that server's route instead (Agent Registry: agentregistry README §7).
 
+If its agents call an outside site with a credential, the application keeps the
+Secret in its own namespace and references it from an `EgressPolicy`
+(`authentication.secretKeyRef`). The platform then grants two more things, for
+that one Secret:
+
+- the namespace itself in the grant of edit 3:
+  `{atespace: <ns>, allowedNamespaces: [kagent, <ns>]}`;
+- a Role `k8s-credential-provider-secret-reader` with `resourceNames: [<secret>]`
+  and its RoleBinding, in
+  [credential-provider-rbac-kagent.yaml](../../infrastructure/environments/kind/substrate/manifests/credential-provider-rbac-kagent.yaml).
+
+Without `resourceNames`, a policy in that namespace could send out any of its
+Secrets. First one: archistrate-workloads `examples/06-egress-and-secrets`, which
+also tests both grants.
+
 The **application** then owns everything inside the namespace and syncs it
 with its own Argo CD Application: a `Harness` (snapshot location
 `gs://ate-snapshots/<ns>/`), a `WorkerPool` with its worker ServiceAccount and
@@ -155,9 +170,10 @@ runtime-revision GC deletes the actor templates and golden tags once no Agent
 or session references them. A session left behind keeps its suspended actor,
 template and tag until `config.sessions.idleTtl` (3 days on kind). The
 namespace and its empty atespace stay. Today's agent namespaces:
-`ex-01-hello-agent`, `ex-02-mcp-actor-jwt`, `ex-03-per-user-tools` and
-`ex-04-registry` (archistrate-workloads examples, kind only; the `kind`
-AppProject lists `ex-*` so the chart can render its Roles there). Step 1.4b
+`ex-01-hello-agent`, `ex-02-mcp-actor-jwt`, `ex-03-per-user-tools`,
+`ex-04-registry` and `ex-06-egress-and-secrets`
+(archistrate-workloads examples, kind only; the `kind` AppProject lists `ex-*`
+so the chart can render its Roles there). Step 1.4b
 generates them from tenant grants.
 
 Consequences to know:

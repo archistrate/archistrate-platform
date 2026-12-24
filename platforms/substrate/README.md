@@ -290,7 +290,8 @@ Substrate's own policies are authoritative. This platform never widens them:
 - **Actor egress: substrate's default, no routes.** An actor has **no** egress
   unless its atespace's egress policy grants a destination, and the platform
   adds none: no `EgressPolicy` objects, no Harness/WorkerPool egress settings,
-  no chart default-allow. The only grants are the exact origins kagent compiles
+  no chart default-allow. (An application may ship its own `EgressPolicy` in its
+  agent namespace.) The only grants are the exact origins kagent compiles
   per agent from what that agent references:
 
   | Grant | Why | Agents |
@@ -315,9 +316,10 @@ Substrate's own policies are authoritative. This platform never widens them:
 - **Secrets.** Chart patch `0001-credential-provider-namespaced-secret-rbac`
   replaces upstream's cluster-wide Secret `get` ClusterRole for the
   credential provider with a namespaced Role per
-  `credentialProvider.namespacePolicies[].allowedNamespaces` (today only
-  `kagent`). No grant means no Secret access, enforced by Kubernetes RBAC as
-  well as by the provider. The platform sets `secretReaderRbac: false` and
+  `credentialProvider.namespacePolicies[].allowedNamespaces` (`kagent`; in an
+  agent namespace with a credential of its own, that one Secret). No grant means
+  no Secret access, enforced by Kubernetes RBAC as well as by the provider. The
+  platform sets `secretReaderRbac: false` and
   ships those Roles itself (`substrate/manifests/credential-provider-rbac*.yaml`):
   the `kagent` namespace belongs to a later ApplicationSet wave, so its Role
   is deployed by the kagent tier (`<env>-kagent.yaml`, step w0), before any
@@ -343,7 +345,7 @@ Substrate's own policies are authoritative. This platform never widens them:
 | Preview gates | `preview: [PerTemplateSnapshotLocation, GoldenEgressPolicy]` (substrate **and** atelet) | Harness `substrate.snapshotPolicy.location` |
 | Capacity | (`SandboxConfig gvisor-default`) | `WorkerPool kagent-default` in `kagent` with labels `kagent.dev/worker-pool-name/-namespace`; `Harness kagent` references it |
 | Network | Actor egress leaves via `atenet-egress` | kagent NetworkPolicies admit `ate-system/app=atenet-egress` to the controller |
-| Secret credentials | `credentialProvider.namespacePolicies: [{atespace: kagent, allowedNamespaces: [kagent]}]`, plus one `{atespace: <ns>, allowedNamespaces: [kagent]}` per kagent agent namespace ([ADR 0008](../../docs/adr/0008-kagent-agents-in-application-namespaces.md)) | ModelConfig API-key Secrets in `kagent` (`shared-openai` for agent namespaces) |
+| Secret credentials | `credentialProvider.namespacePolicies: [{atespace: kagent, allowedNamespaces: [kagent]}]`, plus one `{atespace: <ns>, allowedNamespaces: [kagent]}` per kagent agent namespace, with `<ns>` added if it injects a Secret of its own ([ADR 0008](../../docs/adr/0008-kagent-agents-in-application-namespaces.md)) | ModelConfig API-key Secrets in `kagent` (`shared-openai` for agent namespaces) |
 | Actor identity | issuer `https://idp.ate-system.svc`, `substrate-ca-bundle` | `RemoteMCPServer.spec.actorJwt` (opensearch tier's `kagent-rag.yaml`) |
 | Tracing | `otel.traces` (substrate + atelet values) → `jaeger-collector.jaeger.svc:4317`; the atenet router (agentgateway) joins each actor request to the caller's trace | `config.runtimeDefaults.telemetry` → kagent compiles the OTLP origin into each agent's egress grants (actor spans leave via `atenet-egress`); `config.telemetry` for the controller — [platforms/jaeger](../jaeger/README.md) |
 

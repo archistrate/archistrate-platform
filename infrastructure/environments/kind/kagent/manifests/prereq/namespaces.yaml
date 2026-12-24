@@ -90,3 +90,16 @@ metadata:
     platform.archistrate.dev/agent-namespace: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
+---
+# archistrate-workloads examples/06-egress-and-secrets (Phase E). Its Agent calls an
+# outside site with a credential that stays in this namespace: Substrate reads that
+# one Secret (substrate/manifests/credential-provider-rbac-kagent.yaml).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ex-06-egress-and-secrets
+  labels:
+    kubernetes.io/metadata.name: ex-06-egress-and-secrets
+    platform.archistrate.dev/agent-namespace: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
